@@ -402,7 +402,10 @@
                                                     FontSize="{DynamicResource Font12}"
                                                     Foreground="#AAAAAA"
                                                     Text="{Binding ReasonsText}"
-                                                    TextWrapping="Wrap" />
+                                                    TextWrapping="Wrap"
+                                                    ToolTip="{Binding DetailsText}"
+                                                    ToolTipService.IsEnabled="{Binding HasDetails}"
+                                                    ToolTipService.ShowDuration="60000" />
                                                 <TextBlock
                                                     Margin="0,6,0,0"
                                                     FontSize="{DynamicResource Font12}"

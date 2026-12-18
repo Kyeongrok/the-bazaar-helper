@@ -68,6 +68,24 @@ internal static class StateSerializer
 
             w.Key("board");
             WriteCards(w, player.Hand?.GetItems());
+
+            // 레벨에 따라 열린 보드 칸(예: Lv1은 4칸). 칸 번호를 그대로 보낸다.
+            w.Key("unlockedSockets");
+            w.BeginArray();
+            try
+            {
+                if (player.Hand?.Container is BazaarGameShared.Domain.Cards.SocketedContainer container)
+                {
+                    foreach (var socket in container.GetUnlockedSockets())
+                        w.Number(Convert.ToInt32(socket));
+                }
+            }
+            catch
+            {
+                // 옛 게임 버전 등: 비워 두면 앱이 10칸으로 본다.
+            }
+            w.EndArray();
+
             w.Key("stash");
             WriteCards(w, player.Stash?.GetItems());
 
@@ -261,6 +279,8 @@ internal static class StateSerializer
         public void Prop(string key, string? value) { Key(key); Value(value); }
         public void Prop(string key, long value) { Key(key); Raw(value.ToString(CultureInfo.InvariantCulture)); }
         public void Prop(string key, bool value) { Key(key); Raw(value ? "true" : "false"); }
+
+        public void Number(long value) { Raw(value.ToString(CultureInfo.InvariantCulture)); }
 
         public void Value(string? value)
         {

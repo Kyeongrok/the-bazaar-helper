@@ -85,24 +85,30 @@ internal sealed class ArtExporter
         try
         {
             // Addressables는 참조 횟수로 관리되므로 게임이 이미 들고 있는 에셋이어도 안전하게 한 번 더 잡았다 놓을 수 있다.
-            var dataHandle = Addressables.LoadAssetAsync<CardAssetDataSO>(artKey);
+            // 아이템·스킬은 CardAssetDataSO, 이벤트·상인·전투 조우는 EncounterAssetDataSO다. 종류를 모르니 ScriptableObject로 받아 나눈다.
+            var dataHandle = Addressables.LoadAssetAsync<ScriptableObject>(artKey);
             var data = await dataHandle.Task;
             try
             {
-                if (data == null || data.cardMaterialReference == null || !data.cardMaterialReference.RuntimeKeyIsValid())
-                    return;
-
-                var materialHandle = Addressables.LoadAssetAsync<Material>(data.cardMaterialReference.RuntimeKey);
-                var material = await materialHandle.Task;
-                try
+                if (data is CardAssetDataSO card && card.cardMaterialReference != null && card.cardMaterialReference.RuntimeKeyIsValid())
                 {
-                    var texture = PickArtTexture(material);
-                    if (texture != null)
-                        Save(material!, texture, PathOf(artKey));
+                    var materialHandle = Addressables.LoadAssetAsync<Material>(card.cardMaterialReference.RuntimeKey);
+                    var material = await materialHandle.Task;
+                    try
+                    {
+                        var texture = PickArtTexture(material);
+                        if (texture != null)
+                            Save(material!, texture, PathOf(artKey));
+                    }
+                    finally
+                    {
+                        Addressables.Release(materialHandle);
+                    }
                 }
-                finally
+                else if (data is EncounterAssetDataSO encounter && encounter.portraitTextureReference is Sprite sprite &&
+                         sprite != null && sprite.texture != null)
                 {
-                    Addressables.Release(materialHandle);
+                    SaveSprite(sprite, PathOf(artKey));
                 }
             }
             finally
@@ -137,6 +143,26 @@ internal sealed class ArtExporter
     /// 그래서 머티리얼 자체로 사각형을 한 번 그려(게임과 같은 셰이더로 합성) 저장한다.
     /// 그렇게 그린 결과가 거의 투명하면(셰이더가 메시 정보를 더 원하는 경우) 가장 큰 텍스처 한 장으로 대신한다.
     /// </summary>
+    /// <summary>조우 초상화(Sprite)를 저장한다. 아틀라스에 들어 있을 수 있어 Sprite 영역만 잘라 그린다.</summary>
+    private static void SaveSprite(Sprite sprite, string path)
+    {
+        var texture = sprite.texture;
+        var rect = sprite.textureRect;
+        var scale = Math.Min(1f, (float)MaxSize / Math.Max(rect.width, rect.height));
+        var w = Math.Max(1, (int)(rect.width * scale));
+        var h = Math.Max(1, (int)(rect.height * scale));
+        var uvScale = new Vector2(rect.width / texture.width, rect.height / texture.height);
+        var uvOffset = new Vector2(rect.x / texture.width, rect.y / texture.height);
+        var png = Render(w, h, rt => Graphics.Blit(texture, rt, uvScale, uvOffset), requireOpaque: false);
+        if (png is null)
+            return;
+        var tmp = path + ".tmp";
+        File.WriteAllBytes(tmp, png);
+        if (File.Exists(path))
+            File.Delete(path);
+        File.Move(tmp, path);
+    }
+
     private static void Save(Material material, Texture largest, string path)
     {
         var scale = Math.Min(1f, (float)MaxSize / Math.Max(largest.width, largest.height));

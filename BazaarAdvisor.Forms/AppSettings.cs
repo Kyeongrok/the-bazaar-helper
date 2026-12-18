@@ -34,6 +34,9 @@ public sealed class AppSettings
     public const double MinimumFontSizeOffset = -2;
     public const double MaximumFontSizeOffset = 10;
 
+    /// <summary>선택지에 카드 효과 문장(툴팁 내용)을 보일지. 게임에도 나오므로 기본은 끔.</summary>
+    public bool ShowCardEffects { get; set; }
+
     public static AppSettings Load()
     {
         try

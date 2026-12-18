@@ -78,7 +78,9 @@ public partial class AdvisorViewModel : ObservableObject
     private bool _hasPlacementPerformance;
 
     /// <summary>보드 폭(10칸) — 배치 추천 보드를 그릴 때 쓴다.</summary>
-    public double PlacementBoardWidth => RecommendationBoardSlots * PlacedRow.SlotWidth;
+    public double PlacementBoardWidth => _placementSlots * PlacedRow.SlotWidth;
+
+    private int _placementSlots = RecommendationBoardSlots;
 
     private const int RecommendationBoardSlots = 10;
 
@@ -100,6 +102,9 @@ public partial class AdvisorViewModel : ObservableObject
     private void ToggleBuild() => IsBuildExpanded = !IsBuildExpanded;
 
     private readonly BattleLog _battles;
+
+    /// <summary>선택지에 카드 효과 문장을 보일지(설정, 기본 끔).</summary>
+    public bool ShowCardEffects { get; set; }
 
     /// <summary>최근 전투 기록(최신이 먼저).</summary>
     public ObservableCollection<BattleRow> Battles { get; } = new();
@@ -314,11 +319,14 @@ public partial class AdvisorViewModel : ObservableObject
         var card = advice.Card;
         if (!card.IsItem && !card.IsSkill)
             return new OptionRow(advice, _presenter);
+        var board = snapshot.Board.Where(c => c.IsItem).Concat(snapshot.Skills);
+        // 카드 효과 문장은 게임 툴팁에도 나오므로 설정에서 켰을 때만 보인다(기본 끔).
+        if (!ShowCardEffects)
+            return new OptionRow(advice, _presenter, "", CardText.BoardInteraction(card, board, _cards));
         var lines = CardText.Lines(card, _cards, _presenter.Name).ToList();
         var stats = card.IsItem ? CombatEstimate.Format(CombatEstimate.OfCard(card, _cards)) : "";
         if (stats.Length > 0)
             lines.Add($"30초 동안: {stats}");
-        var board = snapshot.Board.Where(c => c.IsItem).Concat(snapshot.Skills);
         return new OptionRow(advice, _presenter, string.Join("\n", lines), CardText.BoardInteraction(card, board, _cards));
     }
 
@@ -333,8 +341,13 @@ public partial class AdvisorViewModel : ObservableObject
             rows.Add(new PlacedRow(placed, _presenter));
             socket = placed.Socket + placed.Width;
         }
-        if (socket < RecommendationBoardSlots && rows.Count > 0)
-            rows.Add(PlacedRow.Empty(RecommendationBoardSlots - socket));
+        if (_placementSlots != plan.Slots)
+        {
+            _placementSlots = plan.Slots;
+            OnPropertyChanged(nameof(PlacementBoardWidth));
+        }
+        if (socket < plan.Slots && rows.Count > 0)
+            rows.Add(PlacedRow.Empty(plan.Slots - socket));
         Replace(Placement, rows);
 
         var lines = new List<string>();

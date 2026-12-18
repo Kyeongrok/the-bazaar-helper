@@ -72,6 +72,14 @@ public sealed class FightForecast
     private static double ControlShare(BattleResult controller, int victimItems) =>
         victimItems <= 0 ? 0 : Math.Min(0.7, controller.ControlAt(30) / (30.0 * victimItems));
 
+    /// <summary>한 줄 요약: "이김 (14초 처치)".</summary>
+    public string Short() => Win switch
+    {
+        true => $"이김 ({MyKill:0}초 처치)",
+        false => $"질 위험 (상대가 {TheirKill:0}초에 처치)",
+        _ => "결판 안 남",
+    };
+
     public string Headline() => Win switch
     {
         true => $"이김 예상 · 내가 {MyKill:0}초에 처치" + (TheirKill is { } t ? $", 상대는 {t:0}초 걸림" : ", 상대는 나를 못 쓰러뜨림"),

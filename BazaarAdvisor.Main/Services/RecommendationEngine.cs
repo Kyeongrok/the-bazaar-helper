@@ -18,7 +18,36 @@ public sealed partial class RecommendationEngine
     private const double StashFactor = 0.7;
 
     /// <param name="cardName">카드 이름(영어)을 화면 언어로 바꾸는 함수. 점수 계산은 항상 영어 이름으로 한다.</param>
+    /// <summary>
+    /// 열린 보드 칸 수(레벨)를 이번 분석에 적용한다. 게임의 칸 번호는 가운데부터 열리므로(예: 3~6)
+    /// 첫 열린 칸을 0으로 맞춘 복사본으로 계산한다.
+    /// </summary>
     public AdvisorResult Analyze(GameSnapshot snapshot, BuildCatalog catalog, Func<string, string>? cardName = null)
+    {
+        var previous = t_boardSlots;
+        t_boardSlots = snapshot.BoardSlots;
+        try
+        {
+            var offset = snapshot.EffectiveSockets.Min();
+            return AnalyzeCore(offset > 0 ? Shifted(snapshot, offset) : snapshot, catalog, cardName);
+        }
+        finally
+        {
+            t_boardSlots = previous;
+        }
+    }
+
+    private static GameSnapshot Shifted(GameSnapshot snapshot, int offset)
+    {
+        var json = System.Text.Json.JsonSerializer.Serialize(snapshot);
+        var copy = System.Text.Json.JsonSerializer.Deserialize<GameSnapshot>(json)!;
+        foreach (var card in copy.Board)
+            if (card.Socket is { } s)
+                card.Socket = Math.Max(0, s - offset);
+        return copy;
+    }
+
+    private AdvisorResult AnalyzeCore(GameSnapshot snapshot, BuildCatalog catalog, Func<string, string>? cardName)
     {
         cardName ??= n => n;
         if (catalog.Builds.Count == 0)

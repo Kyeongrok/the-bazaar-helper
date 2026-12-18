@@ -34,6 +34,7 @@ public partial class MainWindowViewModel : ObservableObject
         _installer = installer;
         _settings = settings;
         _alwaysOnTop = settings.AlwaysOnTop;
+        _advisor.ShowCardEffects = settings.ShowCardEffects;
 
         _advisor.SnapshotApplied += snapshot =>
         {
@@ -176,6 +177,7 @@ public partial class MainWindowViewModel : ObservableObject
                     "언어", MessageBoxButton.OK, MessageBoxImage.Information);
             }
             _settings.Save();
+            _advisor.ShowCardEffects = _settings.ShowCardEffects;
             _advisor.Refresh();
             _guide.Rebuild();
         }

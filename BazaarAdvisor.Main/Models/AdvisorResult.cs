@@ -81,6 +81,9 @@ public sealed class OptionAdvice
     /// <summary>이 카드를 가졌을 때 30초 전투력이 얼마나 바뀌는지(시뮬레이션). 계산 안 했으면 null.</summary>
     public double? PowerGain { get; init; }
 
+    /// <summary>마우스를 올리면 보일 자세한 내용(예: 전투 예측의 상대 HP·피해·보드). 없으면 빈 문자열.</summary>
+    public string Details { get; init; } = "";
+
     /// <summary>아이템을 넣으려면 보드에서 빼야 하는 카드.</summary>
     public IReadOnlyList<CardInfo> Replaces { get; init; } = Array.Empty<CardInfo>();
 }
@@ -118,6 +121,9 @@ public sealed class PlacementPlan
 
     /// <summary>배치 이유(붙여 둘 쌍, 켜지는 시너지, 빈칸).</summary>
     public IReadOnlyList<string> Notes { get; init; } = Array.Empty<string>();
+
+    /// <summary>쓸 수 있는 보드 칸 수(레벨에 따라).</summary>
+    public int Slots { get; init; } = 10;
 
     /// <summary>지금 보드의 30초 전투 시뮬레이션(시뮬레이터가 없으면 null).</summary>
     public BattleResult? Current { get; init; }

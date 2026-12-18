@@ -24,6 +24,7 @@ public partial class SettingsDialog : Window
         GameDirectoryTextBox.Text = settings.GameDirectory;
         OpacitySlider.Value = settings.BackgroundOpacity;
         FontSizeSlider.Value = settings.FontSizeOffset;
+        ShowCardEffectsCheckBox.IsChecked = settings.ShowCardEffects;
         FontSizeText.Text = FontSizeLabel(settings.FontSizeOffset);
         OpacityText.Text = $"{settings.BackgroundOpacity:P0}";
         LanguageComboBox.SelectedItem = LanguageComboBox.Items
@@ -97,6 +98,7 @@ public partial class SettingsDialog : Window
         var dir = GameDirectoryTextBox.Text.Trim();
         _settings.GameDirectory = string.IsNullOrEmpty(dir) ? PluginInstaller.DefaultGameDirectory : dir;
         _settings.BackgroundOpacity = Math.Clamp(OpacitySlider.Value, AppSettings.MinimumBackgroundOpacity, 1.0);
+        _settings.ShowCardEffects = ShowCardEffectsCheckBox.IsChecked == true;
         _settings.FontSizeOffset = Math.Clamp(FontSizeSlider.Value, AppSettings.MinimumFontSizeOffset, AppSettings.MaximumFontSizeOffset);
         _settings.Language = (LanguageComboBox.SelectedItem as System.Windows.Controls.ComboBoxItem)?.Tag as string ?? "ko-KR";
         DialogResult = true;

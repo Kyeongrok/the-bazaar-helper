@@ -37,12 +37,18 @@ public sealed class BuildRow
 /// <summary>현재 선택지 한 장.</summary>
 public sealed class OptionRow
 {
+    /// <summary>마우스를 올리면 보일 자세한 내용.</summary>
+    public string DetailsText { get; }
+    public bool HasDetails { get; }
+
     /// <param name="effect">카드 설명(수치 채움) 여러 줄. 모르면 빈 문자열.</param>
     /// <param name="interaction">내 보드와 맞물리는 효과(예: 독 24회 → 피해 +480). 없으면 null.</param>
     public OptionRow(OptionAdvice advice, CardPresenter presenter, string effect = "", string? interaction = null)
     {
         EffectText = effect;
         HasEffect = effect.Length > 0;
+        DetailsText = advice.Details;
+        HasDetails = DetailsText.Length > 0;
         InteractionText = interaction ?? "";
         HasInteraction = InteractionText.Length > 0;
         var card = advice.Card;

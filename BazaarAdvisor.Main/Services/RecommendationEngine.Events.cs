@@ -14,6 +14,9 @@ public sealed partial class RecommendationEngine
 {
     private const int PoolSampleLimit = 120;
 
+    /// <summary>스킬은 공짜 영구 효과라 지금 보드에서 당장 안 쓰여도 기본 가치를 준다(전투력 단위).</summary>
+    internal const double SkillFloor = 150;
+
     private sealed class EventValuer
     {
         private readonly BattleSimulator _sim;
@@ -38,13 +41,40 @@ public sealed partial class RecommendationEngine
         /// <summary>이벤트·상인의 기대 전투력과, 나오면 좋은 것 상위 몇 개.</summary>
         public (double Expected, List<(CardEntry Entry, double Value)> Best, int PoolSize)? Evaluate(CardEntry entry, string? tier, int depth = 0)
         {
-            if (entry.SelectionContext is not { } context ||
-                !context.TryGetProperty("SpawnContext", out var spawn) ||
-                !spawn.TryGetProperty("Groups", out var groups) || groups.ValueKind != JsonValueKind.Array)
+            if (entry.SelectionContext is not { } context || !context.TryGetProperty("SpawnContext", out var spawn))
+                return null;
+            return EvaluateSpawn(spawn, tier, depth);
+        }
+
+        /// <summary>고르면 카드를 나눠 주는 단계(예: "무료 스킬 고르기", "무작위 스킬"). 능력의 SpawnContext로 평가한다.</summary>
+        public (double Expected, List<(CardEntry Entry, double Value)> Best, int PoolSize)? EvaluateDeal(CardEntry entry, string? tier, int depth)
+        {
+            if (entry.Abilities is not { ValueKind: JsonValueKind.Object } abilities)
+                return null;
+            foreach (var ability in abilities.EnumerateObject().Select(p => p.Value))
+            {
+                if (ability.TryGetProperty("Action", out var action) && Str(action, "$type") == "TActionGameDealCards" &&
+                    action.TryGetProperty("SpawnContext", out var spawn) && spawn.ValueKind == JsonValueKind.Object)
+                    return EvaluateSpawn(spawn, tier, depth);
+            }
+            return null;
+        }
+
+        private (double Expected, List<(CardEntry Entry, double Value)> Best, int PoolSize)? EvaluateSpawn(JsonElement spawn, string? tier, int depth)
+        {
+            if (!spawn.TryGetProperty("Groups", out var groups) || groups.ValueKind != JsonValueKind.Array)
                 return null;
 
-            double weighted = 0, totalWeight = 0;
-            var best = new Dictionary<string, (CardEntry Entry, double Value)>();
+            // 이벤트 자체 규칙: 나오는 등급(예: 브론즈만), 몇 개를 보여 주는지/주는지(Limit).
+            var allowedTier = tier;
+            if (spawn.TryGetProperty("Behaviors", out var behaviors) && behaviors.ValueKind == JsonValueKind.Array)
+                foreach (var b in behaviors.EnumerateArray())
+                    if (Str(b, "$type") == "TSpawnBehaviorTier" && !(b.TryGetProperty("IsNot", out var bn) && bn.ValueKind == JsonValueKind.True))
+                        allowedTier = Items(b, "Tiers").Select(x => x.GetString()).LastOrDefault() ?? allowedTier;
+            var limit = spawn.TryGetProperty("Limit", out var lim) && lim.ValueKind == JsonValueKind.Object ? (int)Num(lim, "Value") : 0;
+
+            // 후보마다 (값, 나올 확률). 그룹 비중을 그룹 안 후보 수로 나눈다.
+            var weighted = new List<(CardEntry Entry, double Value, double P)>();
             var poolSize = 0;
             foreach (var group in groups.EnumerateArray())
             {
@@ -53,22 +83,43 @@ public sealed partial class RecommendationEngine
                 var weight = group.TryGetProperty("RandomWeight", out var w) && w.ValueKind == JsonValueKind.Number ? w.GetDouble() : 1;
                 if (weight <= 0)
                     weight = 1;
-                var pool = Pool(group).ToList();
+                var pool = Pool(group, allowedTier).ToList();
                 if (pool.Count == 0)
                     continue;
                 poolSize += pool.Count;
-                var values = pool.Select(e => (Entry: e, Value: Value(e, tier, depth))).OrderByDescending(x => x.Value).ToList();
-                var groupValue = values.Take(3).Average(x => x.Value);
-                weighted += weight * groupValue;
-                totalWeight += weight;
-                foreach (var v in values.Take(3))
-                    if (v.Entry.Id is { } id)
-                        best[id] = v;
+                foreach (var e in pool)
+                    weighted.Add((e, Value(e, allowedTier, depth), weight / pool.Count));
             }
-            if (totalWeight <= 0)
+            if (weighted.Count == 0)
                 return null;
-            return (weighted / totalWeight, best.Values.OrderByDescending(x => x.Value).Take(3).ToList(), poolSize);
+
+            // 보이는 k개 중 가장 좋은 것을 고른다고 보고 기대값을 낸다(한 개만 주면 그냥 평균).
+            var k = limit > 0 ? limit : Math.Min(3, weighted.Count);
+            var total = weighted.Sum(x => x.P);
+            var sorted = weighted.OrderBy(x => x.Value).ToList();
+            double cdf = 0, expected = 0;
+            foreach (var x in sorted)
+            {
+                var before = Math.Pow(cdf, k);
+                cdf += x.P / total;
+                expected += x.Value * (Math.Pow(Math.Min(1, cdf), k) - before);
+            }
+            var best = weighted
+                .GroupBy(x => x.Entry.Id)
+                .Select(g => (g.First().Entry, g.First().Value))
+                .OrderByDescending(x => x.Value)
+                .Take(3)
+                .ToList();
+            return (expected, best, poolSize);
         }
+        /// <summary>전리품(이긴 상대의 아이템·스킬) 각각의 값, 좋은 순.</summary>
+        public List<(CardInfo Card, double Value)> Loot(IEnumerable<CardInfo> cards) =>
+            cards
+                .Select(c => (Card: c, Entry: _db.FindById(c.TemplateId) ?? _db.Find(c.DisplayName)))
+                .Where(x => x.Entry is not null)
+                .Select(x => (x.Card, Value: Value(x.Entry!, x.Card.Tier, 1)))
+                .OrderByDescending(x => x.Value)
+                .ToList();
 
         private double Value(CardEntry entry, string? tier, int depth)
         {
@@ -87,7 +138,7 @@ public sealed partial class RecommendationEngine
                 if (entry.Type == "Item")
                     value = ItemGain(card);
                 else if (entry.Type == "Skill")
-                    value = _sim.Run(_board, _skills.Append(card)).Power - _baseline.Power;
+                    value = SkillFloor + Math.Max(0, _sim.Run(_board, _skills.Append(card)).Power - _baseline.Power);
                 else if (entry.Type == "CombatEncounter" &&
                          FightForecast.Predict(_sim, _db, _snapshot, card) is { } fight)
                     value = fight.Win switch { true => 600, false => -600, _ => 0 };
@@ -95,6 +146,8 @@ public sealed partial class RecommendationEngine
                     value = _sim.Run(_board, _skills, upgrade: card).Power - _baseline.Power;
                 else if (depth < 2 && Evaluate(entry, tier, depth + 1) is { } inner)
                     value = inner.Expected;
+                else if (depth < 2 && EvaluateDeal(entry, tier, depth + 1) is { } dealt)
+                    value = dealt.Expected;
             }
             catch
             {
@@ -174,7 +227,7 @@ public sealed partial class RecommendationEngine
             return true;
         }
 
-        private IEnumerable<CardEntry> Pool(JsonElement group)
+        private IEnumerable<CardEntry> Pool(JsonElement group, string? maxTier)
         {
             if (!group.TryGetProperty("Filters", out var filters) || filters.ValueKind != JsonValueKind.Array)
                 return Enumerable.Empty<CardEntry>();
@@ -193,6 +246,7 @@ public sealed partial class RecommendationEngine
                             .Where(e => e.Type is "Item" or "Skill")
                             .Where(e => e.Heroes.Count == 0 || e.Heroes.Contains("Common") || e.Heroes.Contains(hero))
                             .Where(e => Constraint(constraints, e, hero))
+                            .Where(e => TierAllowed(e, maxTier))
                             .ToList();
                         // 후보가 많으면 고르게 일부만(계산 시간).
                         if (matches.Count > PoolSampleLimit)
@@ -206,6 +260,16 @@ public sealed partial class RecommendationEngine
                 }
             }
             return result;
+        }
+
+        /// <summary>그 등급에 나올 수 있는 카드인지: 시작 등급이 더 높으면(예: 다이아 전용) 못 나온다.</summary>
+        private static bool TierAllowed(CardEntry e, string? maxTier)
+        {
+            if (maxTier is null)
+                return true;
+            var max = Array.IndexOf(CardEntry.TierOrder, maxTier);
+            var start = Array.IndexOf(CardEntry.TierOrder, e.StartingTier ?? "Bronze");
+            return max < 0 || start <= max;
         }
 
         private static bool Constraint(JsonElement c, CardEntry e, string hero)

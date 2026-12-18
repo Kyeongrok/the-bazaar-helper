@@ -13,7 +13,10 @@ namespace BazaarAdvisor.Main.Services;
 /// </summary>
 public sealed partial class RecommendationEngine
 {
-    internal const int BoardSlots = 10;
+    /// <summary>이번 분석에서 쓸 수 있는 보드 칸 수(레벨에 따라 다름). Analyze가 스레드마다 정한다.</summary>
+    [ThreadStatic] private static int t_boardSlots;
+
+    internal static int BoardSlots => t_boardSlots > 0 ? t_boardSlots : 10;
 
     /// <summary>가이드에 없는 아이템의 가치. 빈칸(0)보다는 낫고 가이드 아이템(필러 2)보다는 낮다.</summary>
     private const double UnknownItemValue = 0.5;
@@ -130,6 +133,7 @@ public sealed partial class RecommendationEngine
 
         return new PlacementPlan
         {
+            Slots = BoardSlots,
             Current = currentResult,
             Planned = plannedResult,
             Board = placed,

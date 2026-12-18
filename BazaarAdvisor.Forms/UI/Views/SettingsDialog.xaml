@@ -4,7 +4,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     Title="설정"
     Width="520"
-    Height="510"
+    Height="550"
     Background="#1E1E1E"
     ResizeMode="NoResize"
     ShowInTaskbar="False"
@@ -172,6 +172,15 @@
                 <ComboBoxItem Content="English" Tag="en" />
             </ComboBox>
         </Grid>
+
+        <!--  선택지 카드 효과 문장(게임 툴팁과 같은 내용)  -->
+        <CheckBox
+            x:Name="ShowCardEffectsCheckBox"
+            Grid.Row="6"
+            Margin="0,52,0,0"
+            VerticalAlignment="Top"
+            Content="선택지에 카드 효과 문장 보이기 (게임 툴팁과 같은 내용)"
+            Foreground="#CCCCCC" />
 
         <TextBlock
             x:Name="StatePathText"

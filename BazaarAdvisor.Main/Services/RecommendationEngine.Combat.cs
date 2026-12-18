@@ -35,6 +35,7 @@ public sealed partial class RecommendationEngine
 
         EventValuer? valuer = null;
         var rescored = new List<(OptionAdvice Advice, double Score, double? Gain, string Text, List<CardInfo> Replaces)>();
+        var details = new Dictionary<CardInfo, string>();
         foreach (var option in options)
         {
             var card = option.Card;
@@ -43,9 +44,14 @@ public sealed partial class RecommendationEngine
             {
                 var myHp = snapshot.HealthMax > 0 ? snapshot.HealthMax : snapshot.Health;
                 // 이길 수 있는 싸움이 좋은 선택(보상), 질 싸움은 피한다. 빨리 이길수록 여유가 크다.
+                // 이기면 상대 보드에서 전리품을 고른다: 지금 내게 가장 도움 되는 것의 전투력을 더한다.
+                valuer ??= new EventValuer(_simulator, snapshot, board, skills, baseline);
+                var loot = valuer.Loot(fight.Monster.Items.Concat(fight.Monster.Skills));
+                var bestLoot = loot.Count > 0 ? loot[0] : default;
                 var fightScore = fight.Win switch
                 {
-                    true => 6 + Math.Max(0, ((fight.TheirKill ?? FightForecast.Horizon) - (fight.MyKill ?? 0)) / 5),
+                    true => 3 + Math.Max(0, ((fight.TheirKill ?? FightForecast.Horizon) - (fight.MyKill ?? 0)) / 10) +
+                            Math.Max(0, bestLoot.Value) / PowerPerPoint,
                     false => -6,
                     _ => 0,
                 };
@@ -65,7 +71,15 @@ public sealed partial class RecommendationEngine
                     IsGuess = false,
                     Affordable = option.Affordable,
                     Reasons = Array.Empty<string>(),
-                }, option.Score + fightScore, null, string.Join("\n", lines), new List<CardInfo>()));
+                }, option.Score + fightScore, null,
+                    fight.Short() + (fight.Win == true && bestLoot.Card is not null && bestLoot.Value > 0
+                        ? $" · 전리품: {cardName(bestLoot.Card.DisplayName)} +{bestLoot.Value:0}"
+                        : ""),
+                    new List<CardInfo>()));
+                if (loot.Count > 0)
+                    lines.Add("전리품 가치(전투력): " + string.Join(", ", loot.Take(5).Select(l =>
+                        $"{cardName(l.Card.DisplayName)} {(l.Value >= 0 ? "+" : "−")}{Math.Abs(l.Value):0}")));
+                details[option.Card] = string.Join("\n", lines);
                 continue;
             }
             if (!card.IsItem && !card.IsSkill && _simulator.IsUpgrade(card))
@@ -79,10 +93,11 @@ public sealed partial class RecommendationEngine
                 continue;
             }
             if (!card.IsItem && !card.IsSkill &&
-                (_simulator.Database.FindById(card.TemplateId) ?? _simulator.Database.Find(card.DisplayName)) is { SelectionContext: not null } eventEntry)
+                (_simulator.Database.FindById(card.TemplateId) ?? _simulator.Database.Find(card.DisplayName)) is { } eventEntry &&
+                (eventEntry.SelectionContext is not null || eventEntry.Abilities is not null))
             {
                 valuer ??= new EventValuer(_simulator, snapshot, board, skills, baseline);
-                if (valuer.Evaluate(eventEntry, card.Tier) is { } ev)
+                if ((valuer.Evaluate(eventEntry, card.Tier) ?? valuer.EvaluateDeal(eventEntry, card.Tier, 0)) is { } ev)
                 {
                     var evText = $"기대 전투력 {(ev.Expected >= 0 ? "+" : "−")}{Math.Abs(ev.Expected):0} (나올 수 있는 {ev.PoolSize}개를 시뮬레이션)";
                     if (ev.Best.Count > 0)
@@ -110,7 +125,12 @@ public sealed partial class RecommendationEngine
             }
 
             var gain = best.Power - baseline.Power;
+            if (card.IsSkill)
+                gain = SkillFloor + Math.Max(0, gain);
             var text = PowerText(baseline, best, replaces, cardName);
+            if (card.IsSkill)
+                text = (best.Power - baseline.Power >= 0.5 ? text : "지금 보드에서는 바로 쓰이지 않음") +
+                       $" · 스킬 기본 가치 +{SkillFloor:0}";
             rescored.Add((option, option.Score + Math.Max(-5, gain / PowerPerPoint), gain, text, replaces));
         }
 
@@ -133,6 +153,7 @@ public sealed partial class RecommendationEngine
                         : r.Advice.Reasons)
                     .ToList(),
                 PowerGain = r.Gain,
+                Details = details.TryGetValue(r.Advice.Card, out var d) ? d : "",
                 Replaces = r.Replaces,
             })
             .ToList();

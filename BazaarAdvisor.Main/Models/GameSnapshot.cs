@@ -18,6 +18,19 @@ public sealed class GameSnapshot
     [JsonPropertyName("attributes")] public Dictionary<string, int> Attributes { get; set; } = new();
     [JsonPropertyName("board")] public List<CardInfo> Board { get; set; } = new();
     [JsonPropertyName("stash")] public List<CardInfo> Stash { get; set; } = new();
+
+    /// <summary>열린 보드 칸 번호(레벨에 따라 늘어남). 옛 플러그인이면 비어 있다.</summary>
+    [JsonPropertyName("unlockedSockets")] public List<int> UnlockedSockets { get; set; } = new();
+
+    /// <summary>쓸 수 있는 보드 칸 수. 플러그인이 안 보내 주면 Lv1은 4칸(3~6번), 그 밖은 10칸으로 본다.</summary>
+    [JsonIgnore] public int BoardSlots => EffectiveSockets.Count;
+
+    /// <summary>열린 칸 번호. 모르면 레벨로 어림한다.</summary>
+    [JsonIgnore]
+    public IReadOnlyList<int> EffectiveSockets =>
+        UnlockedSockets.Count > 0 ? UnlockedSockets
+        : InRun && Level <= 1 && Board.All(c => c.Socket is null or (>= 3 and <= 6)) ? new[] { 3, 4, 5, 6 }
+        : Enumerable.Range(0, 10).ToList();
     [JsonPropertyName("skills")] public List<CardInfo> Skills { get; set; } = new();
 
     /// <summary>ERunState 이름: Choice, Combat, Encounter, EndRunDefeat, EndRunVictory, LevelUp, Loot, NewRun, Pedestal, PVPCombat, Shutdown.</summary>
