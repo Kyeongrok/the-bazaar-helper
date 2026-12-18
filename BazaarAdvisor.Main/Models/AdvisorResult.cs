@@ -1,0 +1,135 @@
+namespace BazaarAdvisor.Main.Models;
+
+/// <summary>스냅샷 하나에 대한 추천 결과 전체.</summary>
+public sealed class AdvisorResult
+{
+    public static readonly AdvisorResult Empty = new();
+
+    /// <summary>빌드별 진행도와 가능성(높은 순).</summary>
+    public IReadOnlyList<BuildScore> Builds { get; init; } = Array.Empty<BuildScore>();
+
+    /// <summary>지금 가장 유력한 목표 빌드. 근거가 하나도 없으면 null.</summary>
+    public BuildScore? Target { get; init; }
+
+    /// <summary>현재 선택지(상점/스킬/이벤트)의 추천 순위(높은 순).</summary>
+    public IReadOnlyList<OptionAdvice> Options { get; init; } = Array.Empty<OptionAdvice>();
+
+    /// <summary>보유 아이템·스킬이 목표 빌드에 얼마나 맞는지. 판매 후보 표시에 쓴다.</summary>
+    public IReadOnlyList<OwnedAdvice> Owned { get; init; } = Array.Empty<OwnedAdvice>();
+
+    /// <summary>목표 빌드에서 아직 없는 핵심 아이템/스킬.</summary>
+    public IReadOnlyList<string> MissingCore { get; init; } = Array.Empty<string>();
+
+    /// <summary>보드 배치 추천(보드+보관함 아이템으로 보드 10칸을 채우는 방법).</summary>
+    public PlacementPlan Placement { get; init; } = PlacementPlan.Empty;
+
+    /// <summary>상황 안내 문구(빌드 결정 시점, 골드 부족 등).</summary>
+    public IReadOnlyList<string> Notes { get; init; } = Array.Empty<string>();
+}
+
+public sealed class BuildScore
+{
+    public required BuildGuide Guide { get; init; }
+
+    /// <summary>보유 카드로 계산한 원점수.</summary>
+    public double RawScore { get; init; }
+
+    /// <summary>원점수를 소프트맥스로 바꾼 "이 빌드로 갈 가능성"(0~1, 합 1).</summary>
+    public double Probability { get; init; }
+
+    public int CoreOwned { get; init; }
+    public int CoreTotal { get; init; }
+
+    /// <summary>핵심 아이템 보유 비율(0~1).</summary>
+    public double CoreProgress => CoreTotal == 0 ? 0 : (double)CoreOwned / CoreTotal;
+
+    /// <summary>점수에 기여한 보유 카드 이름.</summary>
+    public IReadOnlyList<string> Contributors { get; init; } = Array.Empty<string>();
+}
+
+public enum OptionVerdict
+{
+    /// <summary>가장 좋은 선택(1위이면서 점수가 충분함).</summary>
+    Best,
+    /// <summary>빌드에 도움이 됨.</summary>
+    Good,
+    /// <summary>쓸 수는 있음(필러, 다른 빌드용 등).</summary>
+    Okay,
+    /// <summary>가이드 기준으로 관련 없음.</summary>
+    Skip,
+}
+
+public sealed class OptionAdvice
+{
+    public required CardInfo Card { get; init; }
+    public double Score { get; init; }
+    public int Rank { get; init; }
+    public OptionVerdict Verdict { get; init; }
+
+    /// <summary>점수가 가장 많이 나온 빌드 이름(없으면 null).</summary>
+    public string? BestBuild { get; init; }
+
+    public bool Affordable { get; init; } = true;
+
+    /// <summary>이름으로만 추정한 점수인지(상인/이벤트 선택지).</summary>
+    public bool IsGuess { get; init; }
+
+    public IReadOnlyList<string> Reasons { get; init; } = Array.Empty<string>();
+}
+
+public sealed class OwnedAdvice
+{
+    public required CardInfo Card { get; init; }
+
+    /// <summary>목표 빌드 안에서의 역할(핵심/초반/…). 없으면 null.</summary>
+    public string? RoleInTarget { get; init; }
+
+    /// <summary>모든 빌드를 가능성으로 가중한 가치.</summary>
+    public double Value { get; init; }
+
+    /// <summary>어느 유력 빌드에도 쓰이지 않아 팔아도 되는 카드.</summary>
+    public bool SellCandidate { get; init; }
+}
+
+/// <summary>보드 배치 추천.</summary>
+public sealed class PlacementPlan
+{
+    public static readonly PlacementPlan Empty = new();
+
+    /// <summary>추천 보드(왼쪽 칸부터).</summary>
+    public IReadOnlyList<PlacedCard> Board { get; init; } = Array.Empty<PlacedCard>();
+
+    /// <summary>보드에서 보관함으로 내릴 아이템.</summary>
+    public IReadOnlyList<CardInfo> ToStash { get; init; } = Array.Empty<CardInfo>();
+
+    /// <summary>보관함에서 보드로 올릴 아이템.</summary>
+    public IReadOnlyList<CardInfo> FromStash { get; init; } = Array.Empty<CardInfo>();
+
+    /// <summary>올리거나 내리는 카드별 가이드 기준 이유.</summary>
+    public IReadOnlyDictionary<CardInfo, string> Reasons { get; init; } = new Dictionary<CardInfo, string>();
+
+    /// <summary>배치 이유(붙여 둘 쌍, 켜지는 시너지, 빈칸).</summary>
+    public IReadOnlyList<string> Notes { get; init; } = Array.Empty<string>();
+
+    /// <summary>지금 보드가 이미 추천 배치와 같음.</summary>
+    public bool Unchanged { get; init; }
+}
+
+public sealed class PlacedCard
+{
+    public required CardInfo Card { get; init; }
+
+    /// <summary>왼쪽 칸 번호(0~9).</summary>
+    public int Socket { get; init; }
+
+    /// <summary>차지하는 칸 수(소형 1, 중형 2, 대형 3).</summary>
+    public int Width { get; init; }
+
+    public bool FromStash { get; init; }
+
+    /// <summary>보관함에서 오거나 자리가 바뀌는 아이템.</summary>
+    public bool Moved { get; init; }
+
+    /// <summary>목표 빌드에서의 역할. 없으면 null.</summary>
+    public string? Role { get; init; }
+}

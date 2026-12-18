@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <!--  BepInEx 5 플러그인. 게임 안에서 현재 런 상태를 %LocalAppData%\BazaarAdvisor\state.json으로 내보낸다.
+          게임(Unity Mono)의 mscorlib에 맞춰 컴파일해야 하므로 기본 프레임워크 참조를 끄고 게임 폴더의 DLL을 직접 참조한다.  -->
+    <PropertyGroup>
+        <TargetFramework>netstandard2.1</TargetFramework>
+        <LangVersion>latest</LangVersion>
+        <Nullable>enable</Nullable>
+        <AssemblyName>BazaarAdvisor.Plugin</AssemblyName>
+        <DisableImplicitFrameworkReferences>true</DisableImplicitFrameworkReferences>
+        <NoStdLib>true</NoStdLib>
+        <GenerateDocumentationFile>false</GenerateDocumentationFile>
+        <!--  게임 설치 폴더. 다른 곳에 설치했다면 dotnet build -p:BazaarDir="D:\...\The Bazaar" 로 바꾼다.  -->
+        <BazaarDir Condition="'$(BazaarDir)' == ''">C:\Program Files (x86)\Steam\steamapps\common\The Bazaar</BazaarDir>
+        <BazaarManaged>$(BazaarDir)\TheBazaar_Data\Managed</BazaarManaged>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <Reference Include="mscorlib" HintPath="$(BazaarManaged)\mscorlib.dll" Private="false" />
+        <Reference Include="netstandard" HintPath="$(BazaarManaged)\netstandard.dll" Private="false" />
+        <Reference Include="System" HintPath="$(BazaarManaged)\System.dll" Private="false" />
+        <Reference Include="System.Core" HintPath="$(BazaarManaged)\System.Core.dll" Private="false" />
+        <Reference Include="UnityEngine" HintPath="$(BazaarManaged)\UnityEngine.dll" Private="false" />
+        <Reference Include="UnityEngine.CoreModule" HintPath="$(BazaarManaged)\UnityEngine.CoreModule.dll" Private="false" />
+        <Reference Include="TheBazaarRuntime" HintPath="$(BazaarManaged)\TheBazaarRuntime.dll" Private="false" />
+        <Reference Include="BazaarGameClient" HintPath="$(BazaarManaged)\BazaarGameClient.dll" Private="false" />
+        <Reference Include="BazaarGameShared" HintPath="$(BazaarManaged)\BazaarGameShared.dll" Private="false" />
+        <Reference Include="UnityEngine.ImageConversionModule" HintPath="$(BazaarManaged)\UnityEngine.ImageConversionModule.dll" Private="false" />
+        <Reference Include="Unity.Addressables" HintPath="$(BazaarManaged)\Unity.Addressables.dll" Private="false" />
+        <Reference Include="Unity.ResourceManager" HintPath="$(BazaarManaged)\Unity.ResourceManager.dll" Private="false" />
+        <Reference Include="BepInEx" HintPath="$(BazaarDir)\BepInEx\core\BepInEx.dll" Private="false" />
+    </ItemGroup>
+</Project>

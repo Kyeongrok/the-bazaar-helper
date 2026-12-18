@@ -1,0 +1,562 @@
+{
+  "hero": "Mak",
+  "source": "mobalytics.gg Kripparrian Mak builds (Femur 2026-01-10, Self-Poison 2025-12-12, Magic Carpet 2025-10-29, Potion 2025-10-20, Freeze 2025-10-11)",
+  "weights": {
+    "core": 10,
+    "early": 6,
+    "mid": 6,
+    "late": 7,
+    "support": 4,
+    "filler": 2,
+    "skill_key": 8,
+    "skill_ok": 4,
+    "synergy": 5
+  },
+  "builds": [
+    {
+      "id": "femur",
+      "name": "Magnus' Femur (Slow)",
+      "name_ko": "마그누스의 대퇴골 (감속)",
+      "url": "https://mobalytics.gg/the-bazaar/builds/magnus-femur-mak-kripp",
+      "commit_by_day": 6,
+      "core": [
+        "Magnus' Femur",
+        "Incense",
+        "Amber",
+        "Runic Potion",
+        "Invulnerability Potion",
+        "Mothmeal"
+      ],
+      "early": [
+        "Energy Potion",
+        "Icicle"
+      ],
+      "mid": [
+        "Hourglass"
+      ],
+      "late": [],
+      "support": [
+        "Potion Distillery",
+        "Alembic"
+      ],
+      "filler": [],
+      "skills_key": [
+        "Chilling Touch",
+        "Knife Tricks",
+        "Stop That!",
+        "Stocked"
+      ],
+      "skills_ok": [],
+      "synergies": [
+        [
+          "Magnus' Femur",
+          "Incense"
+        ],
+        [
+          "Magnus' Femur",
+          "Amber"
+        ],
+        [
+          "Hourglass",
+          "Magnus' Femur"
+        ],
+        [
+          "Hourglass",
+          "Incense"
+        ],
+        [
+          "Icicle",
+          "Chilling Touch"
+        ],
+        [
+          "Knife Tricks",
+          "Magnus' Femur"
+        ],
+        [
+          "Stop That!",
+          "Magnus' Femur"
+        ],
+        [
+          "Runic Potion",
+          "Invulnerability Potion"
+        ]
+      ],
+      "enchants": {
+        "Energy Potion": [
+          "Heavy"
+        ],
+        "Invulnerability Potion": [
+          "Heavy"
+        ]
+      },
+      "upgrade_priority": [
+        "Magnus' Femur",
+        "Incense"
+      ],
+      "adjacent": [
+        [
+          "Hourglass",
+          "Magnus' Femur"
+        ],
+        [
+          "Hourglass",
+          "Incense"
+        ]
+      ],
+      "tips": [
+        "레벨 7 전에 아키타입 진입, Femur 실버→골드 업그레이드 최우선",
+        "Slow 지속시간보다 Slow 발동 횟수가 중요",
+        "Hourglass는 Femur·Incense 옆에"
+      ],
+      "keywords": [
+        "Slow",
+        "Bone",
+        "Fossil",
+        "Amber"
+      ]
+    },
+    {
+      "id": "self_poison",
+      "name": "Self-Poison (Regen)",
+      "name_ko": "자가 독 (재생)",
+      "url": "https://mobalytics.gg/the-bazaar/builds/self-poison-mak-kripp",
+      "commit_by_day": 7,
+      "core": [
+        "Life Conduit",
+        "Idol of Decay",
+        "Adrenal Converter",
+        "Rapid Injection System",
+        "Spider Mace",
+        "Soul Ring",
+        "Sunlight Spear",
+        "Frozen Horror",
+        "Distilled Sunlight"
+      ],
+      "early": [
+        "Nightshade",
+        "Aludel",
+        "Emerald",
+        "Fungal Spores",
+        "Barbed Claws",
+        "Shadowed Cloak",
+        "Mothmeal",
+        "Hemlock",
+        "Peacewrought",
+        "Catalyst",
+        "Mortar & Pestle"
+      ],
+      "mid": [
+        "Wild Quillback",
+        "Excavation Tools",
+        "Runic Potion",
+        "Ouroboros Statue",
+        "The Tome of Yyahan",
+        "Sifting Pan"
+      ],
+      "late": [
+        "Barbspike Warden",
+        "Staff of the Moose"
+      ],
+      "support": [],
+      "filler": [
+        "Incense",
+        "Leeches",
+        "Myrrh",
+        "Noxious Potion",
+        "Philosopher's Stone",
+        "Thurible",
+        "Quill and Ink",
+        "Venom",
+        "Venomander",
+        "Venomous Dose"
+      ],
+      "skills_key": [
+        "Vital Renewal"
+      ],
+      "skills_ok": [
+        "Toxicity"
+      ],
+      "synergies": [
+        [
+          "Adrenal Converter",
+          "Rapid Injection System"
+        ],
+        [
+          "Rapid Injection System",
+          "Life Conduit"
+        ],
+        [
+          "Adrenal Converter",
+          "Life Conduit"
+        ],
+        [
+          "Spider Mace",
+          "Rapid Injection System"
+        ],
+        [
+          "Soul Ring",
+          "Life Conduit"
+        ],
+        [
+          "Sunlight Spear",
+          "Life Conduit"
+        ],
+        [
+          "Emerald",
+          "Aludel"
+        ],
+        [
+          "Fungal Spores",
+          "Aludel"
+        ],
+        [
+          "Barbed Claws",
+          "Shadowed Cloak"
+        ],
+        [
+          "Toxicity",
+          "Runic Potion"
+        ]
+      ],
+      "enchants": {
+        "Idol of Decay": [
+          "Shielded"
+        ],
+        "Spider Mace": [
+          "Heavy",
+          "Toxic"
+        ]
+      },
+      "upgrade_priority": [
+        "Peacewrought"
+      ],
+      "adjacent": [],
+      "tips": [
+        "Vital Renewal은 리롤해서라도 확보",
+        "Regen이 자해 Poison을 충분히 넘기 전엔 Poison 스케일링 보류",
+        "Ouroboros Statue는 Life Conduit 대체용(나중에 교체)"
+      ],
+      "keywords": [
+        "Poison",
+        "Regen",
+        "Toxic",
+        "Venom"
+      ]
+    },
+    {
+      "id": "magic_carpet",
+      "name": "Magic Carpet (Crit Weapon)",
+      "name_ko": "마법 융단 (극대화 무기)",
+      "url": "https://mobalytics.gg/the-bazaar/builds/magic-carpet-mak-kripp",
+      "commit_by_day": 2,
+      "core": [
+        "Magic Carpet",
+        "Bottled Lightning",
+        "Letter Opener",
+        "Mortar & Pestle"
+      ],
+      "early": [
+        "Tazidian Dagger",
+        "Shard of Obsidian",
+        "Basilisk Fang"
+      ],
+      "mid": [
+        "Runic Potion",
+        "Runic Great Axe",
+        "Mirror"
+      ],
+      "late": [
+        "Runic Blade",
+        "Runic Daggers",
+        "Icicle"
+      ],
+      "support": [
+        "Strength Potion",
+        "Hourglass",
+        "Invulnerability Potion"
+      ],
+      "filler": [],
+      "skills_key": [
+        "Crimson Dash"
+      ],
+      "skills_ok": [
+        "Bonk",
+        "Righty Tighty",
+        "Left-Handed"
+      ],
+      "synergies": [
+        [
+          "Bottled Lightning",
+          "Magic Carpet"
+        ],
+        [
+          "Letter Opener",
+          "Magic Carpet"
+        ],
+        [
+          "Tazidian Dagger",
+          "Bottled Lightning"
+        ],
+        [
+          "Runic Great Axe",
+          "Magic Carpet"
+        ],
+        [
+          "Shard of Obsidian",
+          "Runic Great Axe"
+        ],
+        [
+          "Basilisk Fang",
+          "Runic Great Axe"
+        ],
+        [
+          "Righty Tighty",
+          "Magic Carpet"
+        ]
+      ],
+      "enchants": {
+        "Magic Carpet": [
+          "Turbo",
+          "Heavy"
+        ]
+      },
+      "upgrade_priority": [
+        "Letter Opener"
+      ],
+      "adjacent": [],
+      "tips": [
+        "무기 상인에서 Carpet/Bottled Lightning/Letter Opener 3종 리롤",
+        "Runic Potion은 크리 지원이 충분해진 뒤 Mortar & Pestle 대신",
+        "후반 패배가 늘면 Runic Blade로 전환",
+        "Magic Carpet 두 장(더블 카펫)도 강력: 중형 아이템 변화, 레벨업 보상, Mirror로 노려 볼 것"
+      ],
+      "keywords": [
+        "Weapon",
+        "Blade",
+        "Crit"
+      ]
+    },
+    {
+      "id": "potion",
+      "name": "Potion (Transform)",
+      "name_ko": "물약 (변화)",
+      "url": "https://mobalytics.gg/the-bazaar/builds/potion-mak-kripp",
+      "commit_by_day": 8,
+      "core": [
+        "Potion Distillery",
+        "Show Globe",
+        "Cellar",
+        "Refractor",
+        "Recycling Bin",
+        "Vial Launcher",
+        "Runic Potion",
+        "Boiling Flask",
+        "Athanor",
+        "Atmospheric Sampler",
+        "Gravstone"
+      ],
+      "early": [
+        "Rainbow Potion",
+        "Mortar & Pestle",
+        "Crocodile Tears",
+        "Aludel",
+        "Nightshade",
+        "Leeches",
+        "Magic Carpet",
+        "Peacewrought"
+      ],
+      "mid": [
+        "Energy Potion",
+        "Frost Potion",
+        "Strength Potion",
+        "Invulnerability Potion",
+        "Vitality Potion",
+        "Alembic",
+        "Sifting Pan"
+      ],
+      "late": [
+        "Bottled Explosion",
+        "Vat of Acid",
+        "Shrinking Potion",
+        "Distilled Sunlight",
+        "Frozen Horror",
+        "Eternal Torch"
+      ],
+      "support": [],
+      "filler": [
+        "Emerald",
+        "Fire Potion",
+        "Incense",
+        "Noxious Potion",
+        "Philosopher's Stone",
+        "Quill and Ink",
+        "Ruby",
+        "Sleeping Potion",
+        "Tazidian Dagger",
+        "Thurible",
+        "Venomander"
+      ],
+      "skills_key": [
+        "Stocked",
+        "Gunner"
+      ],
+      "skills_ok": [],
+      "synergies": [
+        [
+          "Refractor",
+          "Rainbow Potion"
+        ],
+        [
+          "Refractor",
+          "Mortar & Pestle"
+        ],
+        [
+          "Recycling Bin",
+          "Vial Launcher"
+        ],
+        [
+          "Vial Launcher",
+          "Runic Potion"
+        ],
+        [
+          "Energy Potion",
+          "Vial Launcher"
+        ],
+        [
+          "Athanor",
+          "Eternal Torch"
+        ],
+        [
+          "Gravstone",
+          "Frozen Horror"
+        ],
+        [
+          "Aludel",
+          "Emerald"
+        ]
+      ],
+      "enchants": {
+        "Gravstone": [
+          "Icy"
+        ],
+        "Vitality Potion": [
+          "Fiery",
+          "Toxic"
+        ]
+      },
+      "upgrade_priority": [
+        "Peacewrought"
+      ],
+      "adjacent": [],
+      "tips": [
+        "Potion Distillery 최우선",
+        "Recycling Bin은 포션 전환 신호, 거의 항상 집어라",
+        "작은 Reagent는 살 수 있으면 대부분 구매(트랜스폼용)"
+      ],
+      "keywords": [
+        "Potion",
+        "Reagent",
+        "Alchem",
+        "Distill",
+        "Catalyst"
+      ]
+    },
+    {
+      "id": "freeze",
+      "name": "Freeze (Lockdown)",
+      "name_ko": "빙결 (봉쇄)",
+      "url": "https://mobalytics.gg/the-bazaar/builds/freeze-mak-kripp",
+      "commit_by_day": 7,
+      "core": [
+        "Sapphire",
+        "Frost Potion",
+        "Rainbow Potion",
+        "Frozen Flame",
+        "Black Ice",
+        "Boiling Flask",
+        "Atmospheric Sampler",
+        "Soulstone",
+        "Potion Distillery",
+        "Catalyst"
+      ],
+      "early": [],
+      "mid": [],
+      "late": [],
+      "support": [
+        "Energy Potion",
+        "Piggles",
+        "Invulnerability Potion",
+        "Wild Quillback",
+        "Soul Ring"
+      ],
+      "filler": [],
+      "skills_key": [
+        "Gunner",
+        "Stocked",
+        "Final Dose"
+      ],
+      "skills_ok": [
+        "Paralytic Poison",
+        "Creeping Chill"
+      ],
+      "synergies": [
+        [
+          "Sapphire",
+          "Frost Potion"
+        ],
+        [
+          "Black Ice",
+          "Frost Potion"
+        ],
+        [
+          "Boiling Flask",
+          "Frost Potion"
+        ],
+        [
+          "Soulstone",
+          "Atmospheric Sampler"
+        ],
+        [
+          "Wild Quillback",
+          "Soul Ring"
+        ],
+        [
+          "Final Dose",
+          "Black Ice"
+        ]
+      ],
+      "enchants": {
+        "*": [
+          "Toxic"
+        ]
+      },
+      "upgrade_priority": [
+        "Frost Potion",
+        "Frozen Flame",
+        "Soulstone"
+      ],
+      "adjacent": [
+        [
+          "Boiling Flask",
+          "Frost Potion"
+        ]
+      ],
+      "tips": [
+        "다른 셋업과 병행하며 Small Freeze 부품 먼저",
+        "Freeze 체인이 되면 올인",
+        "Ammo +2 이상(Gunner/Stocked)"
+      ],
+      "keywords": [
+        "Freeze",
+        "Frost",
+        "Ice",
+        "Cold"
+      ]
+    }
+  ],
+  "aliases": {
+    "Fossilized Femur": "Magnus' Femur",
+    "Mortar and Pestle": "Mortar & Pestle",
+    "Tome of Yyahan": "The Tome of Yyahan"
+  }
+}

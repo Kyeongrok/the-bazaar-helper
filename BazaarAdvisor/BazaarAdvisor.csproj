@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <PropertyGroup>
+        <OutputType>WinExe</OutputType>
+        <TargetFramework>net8.0-windows</TargetFramework>
+        <Nullable>enable</Nullable>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <UseWPF>true</UseWPF>
+        <ApplicationManifest>app.manifest</ApplicationManifest>
+        <!--  타이틀바에 표시된다(Bazaar Advisor vX.Y.Z).  -->
+        <Version>0.1.0</Version>
+        <!--  게임 설치 폴더. 있으면 BepInEx 플러그인도 함께 빌드해 출력 폴더의 Plugin\에 넣는다(설정 창의 "플러그인 설치"가 이걸 복사).  -->
+        <BazaarDir Condition="'$(BazaarDir)' == ''">C:\Program Files (x86)\Steam\steamapps\common\The Bazaar</BazaarDir>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="8.0.0" />
+        <PackageReference Include="Microsoft.Extensions.Hosting" Version="8.0.0" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\BazaarAdvisor.Forms\BazaarAdvisor.Forms.csproj" />
+    </ItemGroup>
+
+    <!--  플러그인은 게임 DLL을 참조하므로 게임이 설치된 PC에서만 빌드한다. 앱 자체는 플러그인 없이도 빌드된다.  -->
+    <ItemGroup Condition="Exists('$(BazaarDir)\TheBazaar_Data\Managed\TheBazaarRuntime.dll')">
+        <ProjectReference
+            Include="..\BazaarAdvisor.Plugin\BazaarAdvisor.Plugin.csproj"
+            OutputItemType="BazaarPluginOutput"
+            ReferenceOutputAssembly="false" />
+    </ItemGroup>
+
+    <Target Name="CopyBazaarPlugin" AfterTargets="Build" Condition="'@(BazaarPluginOutput)' != ''">
+        <Copy DestinationFolder="$(OutDir)Plugin" SkipUnchangedFiles="true" SourceFiles="@(BazaarPluginOutput)" />
+    </Target>
+
+    <Target Name="PublishBazaarPlugin" AfterTargets="Publish" Condition="'@(BazaarPluginOutput)' != ''">
+        <Copy DestinationFolder="$(PublishDir)Plugin" SkipUnchangedFiles="true" SourceFiles="@(BazaarPluginOutput)" />
+    </Target>
+</Project>

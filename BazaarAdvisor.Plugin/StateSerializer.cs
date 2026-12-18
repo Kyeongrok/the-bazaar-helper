@@ -1,0 +1,276 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Text;
+using BazaarGameShared.Domain.Core;
+using BazaarGameShared.Domain.Core.Types;
+using TheBazaar;
+using ClientCard = BazaarGameClient.Domain.Models.Cards.Card;
+using ClientItemCard = BazaarGameClient.Domain.Models.Cards.ItemCard;
+
+namespace BazaarAdvisor.Plugin;
+
+/// <summary>
+/// TheBazaar.Data(게임 클라이언트가 들고 있는 현재 런 상태)를 앱이 읽을 JSON으로 바꾼다.
+/// 외부 JSON 라이브러리 없이 직접 쓴다(게임의 Newtonsoft 버전에 묶이지 않도록).
+///
+/// 읽는 곳:
+///  - Data.Run            : Day/Hour/승패, Player(Hero, Attributes, Hand, Stash, Skills)
+///  - Data.CurrentState   : StateName(Choice/Encounter/LevelUp/Loot/Pedestal...), 리롤 비용,
+///                          SelectionSet(지금 고를 수 있는 카드들의 InstanceId)
+///  - Data.Entities       : InstanceId → Card (SelectionSet의 카드 내용을 찾는 데 씀)
+/// </summary>
+internal static class StateSerializer
+{
+    private static Action<string?>? _onArtKey;
+
+    // 앱이 표시하거나 추천에 쓰는 플레이어 속성만 골라 보낸다.
+    private static readonly EPlayerAttributeType[] PlayerAttributes =
+    {
+        EPlayerAttributeType.Gold, EPlayerAttributeType.Income, EPlayerAttributeType.Level,
+        EPlayerAttributeType.Experience, EPlayerAttributeType.Health, EPlayerAttributeType.HealthMax,
+        EPlayerAttributeType.HealthRegen, EPlayerAttributeType.Prestige, EPlayerAttributeType.Shield,
+    };
+
+    /// <param name="onArtKey">상태에 나온 카드마다 ArtKey를 넘겨 그림 내보내기를 예약한다.</param>
+    public static string Serialize(Action<string?>? onArtKey = null)
+    {
+        _onArtKey = onArtKey;
+        var w = new JsonWriter();
+        w.BeginObject();
+        w.Prop("schema", 1);
+
+        var run = Data.Run;
+        var state = Data.CurrentState;
+        var player = run?.Player;
+        w.Prop("inRun", run != null && player != null);
+
+        if (run != null && player != null)
+        {
+            w.Prop("hero", player.Hero.ToString());
+            w.Prop("day", (long)run.Day);
+            w.Prop("hour", (long)run.Hour);
+            w.Prop("victories", (long)run.Victories);
+            w.Prop("losses", (long)run.Losses);
+
+            w.Key("attributes");
+            w.BeginObject();
+            var attrs = player.Attributes;
+            if (attrs != null)
+            {
+                foreach (var type in PlayerAttributes)
+                {
+                    if (attrs.TryGetValue(type, out var value))
+                        w.Prop(type.ToString(), value);
+                }
+            }
+            w.EndObject();
+
+            w.Key("board");
+            WriteCards(w, player.Hand?.GetItems());
+            w.Key("stash");
+            WriteCards(w, player.Stash?.GetItems());
+
+            w.Key("skills");
+            w.BeginArray();
+            if (player.Skills != null)
+            {
+                foreach (var skill in player.Skills)
+                    WriteCard(w, skill);
+            }
+            w.EndArray();
+        }
+
+        if (state != null)
+        {
+            w.Prop("state", state.StateName.ToString());
+            w.Prop("encounterId", state.CurrentEncounterId);
+            if (state.RerollCost.HasValue)
+                w.Prop("rerollCost", (long)state.RerollCost.Value);
+            if (state.RerollsRemaining.HasValue)
+                w.Prop("rerollsRemaining", (long)state.RerollsRemaining.Value);
+            var rules = state.SelectionContextRules;
+            if (rules != null)
+            {
+                w.Prop("canSelectMultiple", rules.CanSelectMultiple);
+                w.Prop("selectionIsFree", rules.SelectionIsFree);
+                w.Prop("canExit", rules.CanExit);
+            }
+
+            w.Key("selection");
+            w.BeginArray();
+            var entities = Data.Entities;
+            if (state.SelectionSet != null && entities != null)
+            {
+                foreach (var id in state.SelectionSet)
+                {
+                    if (id != null && entities.TryGetValue(new InstanceId(id), out var card) && card != null)
+                        WriteCard(w, card);
+                }
+            }
+            w.EndArray();
+        }
+
+        w.EndObject();
+        return w.ToString();
+    }
+
+    private static void WriteCards(JsonWriter w, IEnumerable<BazaarGameShared.Domain.Cards.ICard>? cards)
+    {
+        w.BeginArray();
+        if (cards != null)
+        {
+            foreach (var c in cards)
+            {
+                if (c is ClientCard card)
+                    WriteCard(w, card);
+            }
+        }
+        w.EndArray();
+    }
+
+    private static void WriteCard(JsonWriter w, ClientCard card)
+    {
+        w.BeginObject();
+        w.Prop("id", card.InstanceId.Value);
+        w.Prop("templateId", card.TemplateId.ToString());
+
+        var template = card.Template;
+        string? title = null;
+        try
+        {
+            title = template?.Localization?.Title?.Text;
+        }
+        catch
+        {
+            // 일부 카드는 로컬라이즈 정보가 없다. 내부 이름으로 대신한다.
+        }
+        w.Prop("name", string.IsNullOrEmpty(title) ? template?.InternalName : title);
+        w.Prop("internalName", template?.InternalName);
+        var artKey = template?.ArtKey;
+        w.Prop("artKey", artKey);
+        _onArtKey?.Invoke(artKey);
+
+        w.Prop("type", card.Type.ToString());
+        w.Prop("tier", card.Tier.ToString());
+        w.Prop("size", card.Size.ToString());
+        if (card.LeftSocketId.HasValue)
+            w.Prop("socket", (long)Convert.ToInt32(card.LeftSocketId.Value));
+        if (card.Section.HasValue)
+            w.Prop("section", card.Section.Value.ToString());
+        if (card is ClientItemCard item && item.Enchantment.HasValue)
+            w.Prop("enchantment", item.Enchantment.Value.ToString());
+
+        var attrs = card.Attributes;
+        if (attrs != null)
+        {
+            if (attrs.TryGetValue(ECardAttributeType.BuyPrice, out var buy))
+                w.Prop("buyPrice", buy);
+            if (attrs.TryGetValue(ECardAttributeType.SellPrice, out var sell))
+                w.Prop("sellPrice", sell);
+        }
+
+        w.Key("heroes");
+        w.BeginArray();
+        if (card.Heroes != null)
+        {
+            foreach (var h in card.Heroes)
+                w.Value(h.ToString());
+        }
+        w.EndArray();
+
+        w.Key("tags");
+        w.BeginArray();
+        if (card.Tags != null)
+        {
+            foreach (var t in card.Tags)
+                w.Value(t.ToString());
+        }
+        w.EndArray();
+
+        w.EndObject();
+    }
+
+    /// <summary>쉼표 처리만 신경 쓰는 최소한의 JSON 작성기.</summary>
+    private sealed class JsonWriter
+    {
+        private readonly StringBuilder _sb = new();
+        private readonly Stack<bool> _first = new();
+
+        public void BeginObject() { Separator(); _sb.Append('{'); _first.Push(true); }
+        public void EndObject() { _sb.Append('}'); _first.Pop(); }
+        public void BeginArray() { Separator(); _sb.Append('['); _first.Push(true); }
+        public void EndArray() { _sb.Append(']'); _first.Pop(); }
+
+        public void Key(string key)
+        {
+            Separator();
+            WriteString(key);
+            _sb.Append(':');
+            // 키 다음 값에는 쉼표를 붙이지 않는다.
+            _pendingValue = true;
+        }
+
+        public void Prop(string key, string? value) { Key(key); Value(value); }
+        public void Prop(string key, long value) { Key(key); Raw(value.ToString(CultureInfo.InvariantCulture)); }
+        public void Prop(string key, bool value) { Key(key); Raw(value ? "true" : "false"); }
+
+        public void Value(string? value)
+        {
+            Separator();
+            if (value == null)
+                _sb.Append("null");
+            else
+                WriteString(value);
+        }
+
+        private void Raw(string text) { Separator(); _sb.Append(text); }
+
+        private bool _pendingValue;
+
+        private void Separator()
+        {
+            if (_pendingValue)
+            {
+                _pendingValue = false;
+                return;
+            }
+            if (_first.Count == 0)
+                return;
+            if (_first.Peek())
+            {
+                _first.Pop();
+                _first.Push(false);
+            }
+            else
+            {
+                _sb.Append(',');
+            }
+        }
+
+        private void WriteString(string s)
+        {
+            _sb.Append('"');
+            foreach (var ch in s)
+            {
+                switch (ch)
+                {
+                    case '"': _sb.Append("\\\""); break;
+                    case '\\': _sb.Append("\\\\"); break;
+                    case '\n': _sb.Append("\\n"); break;
+                    case '\r': _sb.Append("\\r"); break;
+                    case '\t': _sb.Append("\\t"); break;
+                    default:
+                        if (ch < 0x20)
+                            _sb.Append("\\u").Append(((int)ch).ToString("x4"));
+                        else
+                            _sb.Append(ch);
+                        break;
+                }
+            }
+            _sb.Append('"');
+        }
+
+        public override string ToString() => _sb.ToString();
+    }
+}

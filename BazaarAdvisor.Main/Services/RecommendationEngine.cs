@@ -1,0 +1,452 @@
+using BazaarAdvisor.Main.Models;
+
+namespace BazaarAdvisor.Main.Services;
+
+/// <summary>
+/// 가이드 기반 점수 룰. 학습 없이 빌드 가이드(BuildCatalog)만으로 계산한다.
+///
+/// 1) 빌드 점수: 보유 카드가 각 빌드에서 맡는 역할 점수(핵심 10, 초·중·후반 6~7, 보조 4, 필러 2,
+///    핵심 스킬 8, 쓸만한 스킬 4) × 티어 배수 + 완성된 시너지 쌍 + 맞는 인챈트.
+///    보드는 그대로, 스태시는 0.7배로 친다.
+/// 2) 빌드 가능성: 빌드 점수를 소프트맥스로 바꾼다. 온도는 날이 갈수록 낮아져서
+///    초반엔 여러 빌드를 열어 두고, 가이드의 결정 시점(commit_by_day)이 지나면 1위 빌드로 몰아 준다.
+/// 3) 선택지 점수: 각 빌드에서 그 카드의 가치(역할 점수 + 보유 카드와의 시너지 + 업그레이드 + 인챈트)를
+///    빌드 가능성으로 가중 평균한다. 상인/이벤트는 이름에 빌드 키워드가 있는지로만 추정한다.
+/// </summary>
+public sealed partial class RecommendationEngine
+{
+    private const double StashFactor = 0.7;
+
+    /// <param name="cardName">카드 이름(영어)을 화면 언어로 바꾸는 함수. 점수 계산은 항상 영어 이름으로 한다.</param>
+    public AdvisorResult Analyze(GameSnapshot snapshot, BuildCatalog catalog, Func<string, string>? cardName = null)
+    {
+        cardName ??= n => n;
+        if (catalog.Builds.Count == 0)
+            return AdvisorResult.Empty;
+
+        var index = new CatalogIndex(catalog);
+        var owned = OwnedCards(snapshot).ToList();
+        var ownedKeys = new HashSet<string>(owned.Select(o => index.Key(o.Card.DisplayName)));
+
+        var buildScores = ScoreBuilds(snapshot, catalog, index, owned, ownedKeys);
+        var target = buildScores[0].RawScore > 0 ? buildScores[0] : null;
+        var probability = buildScores.ToDictionary(b => b.Guide.Id, b => b.Probability);
+
+        var options = ScoreOptions(snapshot, catalog, index, ownedKeys, probability, cardName);
+        var ownedAdvice = AdviseOwned(owned, catalog, index, probability, target);
+        var placement = PlanPlacement(snapshot, catalog, index, probability, target, cardName);
+
+        var missing = new List<string>();
+        if (target is not null)
+        {
+            missing.AddRange(target.Guide.Core.Where(n => !ownedKeys.Contains(index.Key(n))).Select(cardName));
+            missing.AddRange(target.Guide.SkillsKey
+                .Where(n => !ownedKeys.Contains(index.Key(n)))
+                .Select(n => $"{cardName(n)} (스킬)"));
+        }
+
+        return new AdvisorResult
+        {
+            Builds = buildScores,
+            Target = target,
+            Options = options,
+            Owned = ownedAdvice,
+            MissingCore = missing,
+            Placement = placement,
+            Notes = MakeNotes(snapshot, target, options, cardName),
+        };
+    }
+
+    // ───────────────────────── 빌드 점수 ─────────────────────────
+
+    private static List<BuildScore> ScoreBuilds(
+        GameSnapshot snapshot, BuildCatalog catalog, CatalogIndex index,
+        List<OwnedCard> owned, HashSet<string> ownedKeys)
+    {
+        var raw = new List<(BuildGuide Guide, double Score, int CoreOwned, List<string> Contributors)>();
+        foreach (var build in catalog.Builds)
+        {
+            double score = 0;
+            var contributors = new List<string>();
+            // 같은 카드를 여러 장 갖고 있어도 빌드 판단엔 한 번만 센다(가장 좋은 위치/티어 기준).
+            foreach (var group in owned.GroupBy(o => index.Key(o.Card.DisplayName)))
+            {
+                var best = group
+                    .Select(o => index.RoleWeight(build, o.Card) * TierMultiplier(o.Card.Tier) *
+                                 (o.InStash ? StashFactor : 1.0) + EnchantBonus(build, o.Card, index))
+                    .Max();
+                if (best > 0)
+                {
+                    score += best;
+                    contributors.Add(group.First().Card.DisplayName);
+                }
+            }
+
+            foreach (var pair in build.Synergies.Where(p => p.Count == 2))
+            {
+                if (ownedKeys.Contains(index.Key(pair[0])) && ownedKeys.Contains(index.Key(pair[1])))
+                    score += catalog.Weights.Synergy;
+            }
+
+            var coreOwned = build.Core.Count(n => ownedKeys.Contains(index.Key(n)));
+            raw.Add((build, score, coreOwned, contributors));
+        }
+
+        var probabilities = Softmax(raw.Select(r => r.Score).ToArray(), Temperature(snapshot.Day, raw.Max(r => r.Score)));
+        return raw
+            .Select((r, i) => new BuildScore
+            {
+                Guide = r.Guide,
+                RawScore = Math.Round(r.Score, 1),
+                Probability = probabilities[i],
+                CoreOwned = r.CoreOwned,
+                CoreTotal = r.Guide.Core.Count,
+                Contributors = r.Contributors,
+            })
+            .OrderByDescending(b => b.Probability)
+            .ThenByDescending(b => b.RawScore)
+            .ToList();
+    }
+
+    /// <summary>
+    /// 소프트맥스 온도. 초반(1~3일)은 12 정도로 넓게, 10일 이후엔 4까지 좁힌다.
+    /// 아무 근거가 없으면(전부 0점) 모든 빌드를 같은 확률로 둔다.
+    /// </summary>
+    internal static double Temperature(int day, double maxScore)
+    {
+        if (maxScore <= 0)
+            return double.PositiveInfinity;
+        return Math.Max(4.0, 14.0 - day);
+    }
+
+    internal static double[] Softmax(double[] scores, double temperature)
+    {
+        if (scores.Length == 0)
+            return scores;
+        if (double.IsPositiveInfinity(temperature))
+            return scores.Select(_ => 1.0 / scores.Length).ToArray();
+        var max = scores.Max();
+        var exp = scores.Select(s => Math.Exp((s - max) / temperature)).ToArray();
+        var sum = exp.Sum();
+        return exp.Select(e => e / sum).ToArray();
+    }
+
+    // ───────────────────────── 선택지 점수 ─────────────────────────
+
+    private static List<OptionAdvice> ScoreOptions(
+        GameSnapshot snapshot, BuildCatalog catalog, CatalogIndex index,
+        HashSet<string> ownedKeys, Dictionary<string, double> probability, Func<string, string> cardName)
+    {
+        var scored = new List<(CardInfo Card, double Score, string? BestBuild, bool Guess, List<string> Reasons)>();
+        foreach (var card in snapshot.Selection)
+        {
+            double total = 0;
+            double bestContribution = 0;
+            string? bestBuild = null;
+            var reasons = new List<string>();
+            var guess = false;
+
+            foreach (var build in catalog.Builds)
+            {
+                var p = probability[build.Id];
+                double value;
+                List<string> why;
+                if (card.IsItem || card.IsSkill)
+                {
+                    (value, why) = ValueInBuild(snapshot, catalog, index, build, card, ownedKeys, cardName);
+                }
+                else
+                {
+                    guess = true;
+                    (value, why) = EncounterValue(build, card);
+                }
+
+                if (value <= 0)
+                    continue;
+                total += p * value;
+                // 이유는 가능성이 어느 정도 되는 빌드 것만 보여 준다(희박한 빌드 얘기는 잡음).
+                if (p >= 0.12)
+                    reasons.AddRange(why.Select(w => $"[{build.DisplayName}] {w}"));
+                if (p * value > bestContribution)
+                {
+                    bestContribution = p * value;
+                    bestBuild = build.DisplayName;
+                }
+            }
+
+            if (card.IsItem && card.Heroes.Count > 0 && snapshot.Hero is not null &&
+                !card.Heroes.Contains(snapshot.Hero) && !card.Heroes.Contains("Common"))
+            {
+                reasons.Add($"다른 영웅 아이템({string.Join(", ", card.Heroes)})");
+            }
+
+            if (reasons.Count == 0)
+                reasons.Add(card.IsItem || card.IsSkill ? "가이드에 없는 카드" : "이름으로는 판단할 근거가 없음");
+
+            scored.Add((card, Math.Round(total, 2), bestBuild, guess, reasons.Distinct().ToList()));
+        }
+
+        var ordered = scored.OrderByDescending(s => s.Score).ToList();
+        var top = ordered.Count > 0 ? ordered[0].Score : 0;
+        return ordered
+            .Select((s, i) => new OptionAdvice
+            {
+                Card = s.Card,
+                Score = s.Score,
+                Rank = i + 1,
+                Verdict = Verdict(s.Score, i == 0 && top > 0),
+                BestBuild = s.BestBuild,
+                IsGuess = s.Guess,
+                Affordable = snapshot.SelectionIsFree || s.Card.BuyPrice is null || s.Card.BuyPrice <= snapshot.Gold,
+                Reasons = s.Reasons,
+            })
+            .ToList();
+    }
+
+    private static OptionVerdict Verdict(double score, bool isTop)
+    {
+        if (isTop && score >= 2.0)
+            return OptionVerdict.Best;
+        if (score >= 3.0)
+            return OptionVerdict.Good;
+        if (score > 0.5)
+            return OptionVerdict.Okay;
+        return OptionVerdict.Skip;
+    }
+
+    /// <summary>아이템/스킬 한 장이 빌드 하나에서 갖는 가치와 그 이유.</summary>
+    private static (double Value, List<string> Reasons) ValueInBuild(
+        GameSnapshot snapshot, BuildCatalog catalog, CatalogIndex index,
+        BuildGuide build, CardInfo card, HashSet<string> ownedKeys, Func<string, string> cardName)
+    {
+        var reasons = new List<string>();
+        var key = index.Key(card.DisplayName);
+        var role = index.GetRole(build, card);
+        double value = role is null ? 0 : index.RoleWeight(build, card);
+        if (role is not null)
+            reasons.Add(RoleLabel(role.Value));
+
+        // 가이드의 단계와 지금 날짜가 맞으면 조금 더, 너무 늦은 초반 카드는 덜 쳐 준다.
+        if (role == Role.Early && snapshot.Day <= 4) value *= 1.2;
+        if (role == Role.Early && snapshot.Day >= 9) value *= 0.7;
+        if (role == Role.Late && snapshot.Day >= 8) value *= 1.2;
+
+        // 이미 가진 카드와의 시너지.
+        foreach (var pair in build.Synergies.Concat(build.Adjacent).Where(p => p.Count == 2))
+        {
+            var a = index.Key(pair[0]);
+            var b = index.Key(pair[1]);
+            string? partner = a == key ? pair[1] : b == key ? pair[0] : null;
+            if (partner is not null && ownedKeys.Contains(index.Key(partner)))
+            {
+                value += catalog.Weights.Synergy;
+                var shown = cardName(partner);
+                reasons.Add($"보유 중인 {shown}{Josa.WaGwa(shown)} 시너지");
+            }
+        }
+
+        // 같은 아이템을 또 사면 합쳐서 업그레이드된다.
+        if (card.IsItem && ownedKeys.Contains(key) && role is not null)
+        {
+            var upgrade = build.UpgradePriority.Any(n => index.Key(n) == key) ? 6 : 3;
+            value += upgrade;
+            reasons.Add(upgrade > 3 ? "업그레이드 최우선 아이템(보유 중)" : "보유 중 → 업그레이드 재료");
+        }
+
+        if (role is not null && EnchantBonus(build, card, index) > 0)
+        {
+            value += 2;
+            reasons.Add($"가이드 추천 인챈트({card.Enchantment})");
+        }
+
+        return (value, reasons);
+    }
+
+    /// <summary>상인·이벤트·전투 선택지. 내용물을 알 수 없어 이름의 키워드로만 추정한다.</summary>
+    private static (double Value, List<string> Reasons) EncounterValue(BuildGuide build, CardInfo card)
+    {
+        var name = card.DisplayName;
+        var hit = build.Keywords.FirstOrDefault(k => name.Contains(k, StringComparison.OrdinalIgnoreCase));
+        if (hit is null)
+            return (0, new List<string>());
+        return (3, new List<string> { $"이름에 '{hit}' 포함 (추정)" });
+    }
+
+    // ───────────────────────── 보유 카드 ─────────────────────────
+
+    private static List<OwnedAdvice> AdviseOwned(
+        List<OwnedCard> owned, BuildCatalog catalog, CatalogIndex index,
+        Dictionary<string, double> probability, BuildScore? target)
+    {
+        var result = new List<OwnedAdvice>();
+        foreach (var o in owned)
+        {
+            double value = 0;
+            var usedByLikelyBuild = false;
+            foreach (var build in catalog.Builds)
+            {
+                var w = index.RoleWeight(build, o.Card);
+                value += probability[build.Id] * w;
+                if (w > 0 && probability[build.Id] >= 0.2)
+                    usedByLikelyBuild = true;
+            }
+
+            var role = target is null ? null : index.GetRole(target.Guide, o.Card);
+            result.Add(new OwnedAdvice
+            {
+                Card = o.Card,
+                RoleInTarget = role is null ? null : RoleLabel(role.Value),
+                Value = Math.Round(value, 2),
+                // 스킬은 팔 수 없고, 아직 목표가 없으면 판단을 미룬다.
+                SellCandidate = target is not null && o.Card.IsItem && !usedByLikelyBuild,
+            });
+        }
+        return result.OrderByDescending(r => r.Value).ToList();
+    }
+
+    private static IReadOnlyList<string> MakeNotes(
+        GameSnapshot snapshot, BuildScore? target, List<OptionAdvice> options, Func<string, string> cardName)
+    {
+        var notes = new List<string>();
+        if (!snapshot.InRun)
+        {
+            notes.Add("진행 중인 런이 없습니다. 게임에서 런을 시작하면 자동으로 갱신됩니다.");
+            return notes;
+        }
+
+        if (target is null)
+        {
+            notes.Add("아직 빌드 근거가 없습니다. 아래 추천은 모든 빌드를 같은 비중으로 본 결과입니다.");
+        }
+        else
+        {
+            var commit = target.Guide.CommitByDay;
+            if (snapshot.Day >= commit)
+                notes.Add($"{snapshot.Day}일차: {target.Guide.DisplayName} 가이드의 결정 시점({commit}일)이 지났습니다. 이 빌드에 집중하세요.");
+            else if (snapshot.Day >= commit - 1)
+                notes.Add($"곧 {target.Guide.DisplayName} 빌드로 결정할 시점({commit}일)입니다.");
+        }
+
+        if (options.Count > 0 && options[0].Verdict == OptionVerdict.Best && !options[0].Affordable)
+        {
+            var shown = cardName(options[0].Card.DisplayName);
+            notes.Add($"1순위 {shown}{Josa.EunNeun(shown)} 골드가 부족합니다.");
+        }
+        if (options.Count > 0 && options.All(o => o.Verdict == OptionVerdict.Skip) && snapshot.RerollCost is not null)
+            notes.Add($"쓸 만한 선택지가 없습니다. 리롤({snapshot.RerollCost}골드)을 고려하세요.");
+        return notes;
+    }
+
+    // ───────────────────────── 공통 ─────────────────────────
+
+    private static IEnumerable<OwnedCard> OwnedCards(GameSnapshot snapshot)
+    {
+        foreach (var c in snapshot.Board) yield return new OwnedCard(c, false);
+        foreach (var c in snapshot.Stash) yield return new OwnedCard(c, true);
+        foreach (var c in snapshot.Skills) yield return new OwnedCard(c, false);
+    }
+
+    private static double TierMultiplier(string? tier) => tier switch
+    {
+        "Silver" => 1.15,
+        "Gold" => 1.3,
+        "Diamond" => 1.45,
+        "Legendary" => 1.6,
+        _ => 1.0,
+    };
+
+    private static double EnchantBonus(BuildGuide build, CardInfo card, CatalogIndex index)
+    {
+        if (string.IsNullOrEmpty(card.Enchantment))
+            return 0;
+        foreach (var (item, enchants) in build.Enchants)
+        {
+            if ((item == "*" || index.Key(item) == index.Key(card.DisplayName)) &&
+                enchants.Any(e => string.Equals(e, card.Enchantment, StringComparison.OrdinalIgnoreCase)))
+                return 2;
+        }
+        return 0;
+    }
+
+    internal static string RoleLabel(Role role) => role switch
+    {
+        Role.Core => "핵심 아이템",
+        Role.Early => "초반 아이템",
+        Role.Mid => "중반 아이템",
+        Role.Late => "후반 아이템",
+        Role.Support => "보조 아이템",
+        Role.Filler => "필러",
+        Role.SkillKey => "핵심 스킬",
+        Role.SkillOk => "쓸만한 스킬",
+        _ => "",
+    };
+
+    private readonly record struct OwnedCard(CardInfo Card, bool InStash);
+
+    internal enum Role { Core, Early, Mid, Late, Support, Filler, SkillKey, SkillOk }
+
+    /// <summary>빌드마다 이름 → 역할 표를 미리 만들어 둔다.</summary>
+    private sealed class CatalogIndex
+    {
+        private readonly Dictionary<string, string> _aliases;
+        private readonly Dictionary<string, Dictionary<string, Role>> _roles = new();
+        private readonly RoleWeights _weights;
+
+        public CatalogIndex(BuildCatalog catalog)
+        {
+            _weights = catalog.Weights;
+            _aliases = catalog.Aliases.ToDictionary(a => NameKey.Of(a.Key), a => NameKey.Of(a.Value));
+            foreach (var build in catalog.Builds)
+            {
+                var map = new Dictionary<string, Role>();
+                // 앞에 둔 역할이 우선한다(핵심으로도, 보조로도 적혀 있으면 핵심).
+                void Add(IEnumerable<string> names, Role role)
+                {
+                    foreach (var n in names)
+                        map.TryAdd(Key(n), role);
+                }
+                Add(build.Core, Role.Core);
+                Add(build.SkillsKey, Role.SkillKey);
+                Add(build.Late, Role.Late);
+                Add(build.Mid, Role.Mid);
+                Add(build.Early, Role.Early);
+                Add(build.SkillsOk, Role.SkillOk);
+                Add(build.Support, Role.Support);
+                Add(build.Filler, Role.Filler);
+                _roles[build.Id] = map;
+            }
+        }
+
+        public string Key(string? name)
+        {
+            var key = NameKey.Of(name);
+            return _aliases.TryGetValue(key, out var alias) ? alias : key;
+        }
+
+        public Role? GetRole(BuildGuide build, CardInfo card)
+        {
+            if (!_roles[build.Id].TryGetValue(Key(card.DisplayName), out var role))
+                return null;
+            // 스킬 목록에 있는 이름이 아이템으로 나오거나 그 반대인 경우(같은 이름의 아이템·스킬)는 역할을 인정하지 않는다.
+            var isSkillRole = role is Role.SkillKey or Role.SkillOk;
+            if (card.IsSkill && !isSkillRole && card.Type is not null)
+                return null;
+            if (card.IsItem && isSkillRole)
+                return null;
+            return role;
+        }
+
+        public double RoleWeight(BuildGuide build, CardInfo card) => GetRole(build, card) switch
+        {
+            Role.Core => _weights.Core,
+            Role.Early => _weights.Early,
+            Role.Mid => _weights.Mid,
+            Role.Late => _weights.Late,
+            Role.Support => _weights.Support,
+            Role.Filler => _weights.Filler,
+            Role.SkillKey => _weights.SkillKey,
+            Role.SkillOk => _weights.SkillOk,
+            _ => 0,
+        };
+    }
+}

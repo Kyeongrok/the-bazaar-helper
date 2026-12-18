@@ -1,0 +1,75 @@
+using System;
+using System.IO;
+using System.Text;
+using BepInEx;
+using UnityEngine;
+
+namespace BazaarAdvisor.Plugin;
+
+/// <summary>
+/// 게임 안에서 현재 런 상태(데이·골드·보드·스태시·스킬·지금 고를 수 있는 카드)를 읽어
+/// %LocalAppData%\BazaarAdvisor\state.json 으로 내보낸다. 추천 계산은 WPF 앱(BazaarAdvisor)이 한다.
+/// 게임 규칙이나 입력은 건드리지 않는 읽기 전용 플러그인이다.
+/// </summary>
+[BepInPlugin(PluginGuid, PluginName, PluginVersion)]
+public class ExporterPlugin : BaseUnityPlugin
+{
+    public const string PluginGuid = "com.kyeongrok.bazaaradvisor.exporter";
+    public const string PluginName = "BazaarAdvisor Exporter";
+    public const string PluginVersion = "1.0.0";
+
+    // 상태가 바뀌어도 0.5초 간격이면 앱 쪽 반응은 충분히 빠르다(매 프레임 직렬화는 낭비).
+    private const float IntervalSeconds = 0.5f;
+
+    private string _statePath = "";
+    private string? _lastJson;
+    private string? _lastError;
+    private float _nextTime;
+    private ArtExporter? _art;
+
+    private void Awake()
+    {
+        var dir = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BazaarAdvisor");
+        Directory.CreateDirectory(dir);
+        _statePath = Path.Combine(dir, "state.json");
+        _art = new ArtExporter(dir, message => Logger.LogWarning(message));
+        Logger.LogInfo($"{PluginName} {PluginVersion} loaded → {_statePath}");
+    }
+
+    private void Update()
+    {
+        // 카드 그림은 매 프레임 한 장씩만 확인한다(로딩은 비동기).
+        _art?.Tick();
+
+        if (Time.unscaledTime < _nextTime)
+            return;
+        _nextTime = Time.unscaledTime + IntervalSeconds;
+
+        try
+        {
+            var json = StateSerializer.Serialize(_art is null ? null : _art.Request);
+            if (json == _lastJson)
+                return;
+
+            // 앱이 쓰다 만 파일을 읽지 않도록 임시 파일에 쓰고 바꿔치기한다.
+            var tmp = _statePath + ".tmp";
+            File.WriteAllText(tmp, json, new UTF8Encoding(false));
+            if (File.Exists(_statePath))
+                File.Replace(tmp, _statePath, null);
+            else
+                File.Move(tmp, _statePath);
+            _lastJson = json;
+            _lastError = null;
+        }
+        catch (Exception ex)
+        {
+            // 같은 오류를 매 0.5초마다 찍지 않는다.
+            if (ex.Message != _lastError)
+            {
+                _lastError = ex.Message;
+                Logger.LogWarning($"state export failed: {ex}");
+            }
+        }
+    }
+}

@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <PropertyGroup>
+        <TargetFramework>net8.0-windows</TargetFramework>
+        <Nullable>enable</Nullable>
+        <ImplicitUsings>enable</ImplicitUsings>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <!--  게임의 번역 DB(SQLite) 읽기  -->
+        <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.*" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <!--  빌드 가이드 데이터. 앱 출력 폴더의 Data\로 복사된다.  -->
+        <None Update="Data\*.json" CopyToOutputDirectory="PreserveNewest" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <InternalsVisibleTo Include="BazaarAdvisor.Main.Tests" />
+    </ItemGroup>
+</Project>
