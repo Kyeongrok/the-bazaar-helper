@@ -22,6 +22,9 @@ public sealed class BattleRecord
 
     /// <summary>싸우기 전 시뮬레이션 예측(맞았는지 나중에 비교).</summary>
     [JsonPropertyName("predicted")] public BattlePrediction? Predicted { get; set; }
+
+    /// <summary>앱이 꺼져 있던 동안 끝난 전투를 나중에 채운 기록(내 보드는 그 뒤 상태일 수 있다).</summary>
+    [JsonPropertyName("recovered")] public bool Recovered { get; set; }
 }
 
 public sealed class BattleOpponent
@@ -43,9 +46,13 @@ public sealed class BattleCard
     [JsonPropertyName("size")] public string? Size { get; set; }
     [JsonPropertyName("socket")] public int? Socket { get; set; }
 
+    /// <summary>그때 카드의 실제 수치(피해 · 독 · 재사용 대기 …). 나중에 다시 시뮬레이션해 볼 때 쓴다.</summary>
+    [JsonPropertyName("attributes")] public Dictionary<string, int>? Attributes { get; set; }
+
     public static BattleCard Of(CardInfo c) => new()
     {
         Name = c.DisplayName, TemplateId = c.TemplateId, Tier = c.Tier, Enchantment = c.Enchantment, Size = c.Size, Socket = c.Socket,
+        Attributes = c.Attributes.Count > 0 ? new Dictionary<string, int>(c.Attributes) : null,
     };
 }
 
@@ -123,6 +130,8 @@ public sealed class BattleLog
                 _combatStart = snapshot;
 
             var now = (snapshot.Victories, snapshot.Losses);
+            if (_last is null)
+                RecoverMissed(snapshot, now);
             if (_last is { } before && (now.Victories != before.Wins || now.Losses != before.Losses))
             {
                 var win = now.Victories > before.Wins;
@@ -132,6 +141,28 @@ public sealed class BattleLog
             }
             _last = now;
         }
+    }
+
+    /// <summary>
+    /// 앱을 켠 직후: 파일의 마지막 기록보다 승패가 정확히 한 번 늘어 있으면(앱이 꺼져 있던 동안 싸움) 그 전투를 채워 넣는다.
+    /// 같은 영웅 · 12시간 이내 기록일 때만. 상대는 상태에 남아 있는 마지막 상대.
+    /// </summary>
+    private void RecoverMissed(GameSnapshot snapshot, (int Victories, int Losses) now)
+    {
+        var last = Recent(1).FirstOrDefault();
+        if (last is null || last.Hero != snapshot.Hero || DateTime.Now - last.Time > TimeSpan.FromHours(12))
+            return;
+        var m = System.Text.RegularExpressions.Regex.Match(last.Record, @"(\d+)승 (\d+)패");
+        if (!m.Success)
+            return;
+        var (wins, losses) = (int.Parse(m.Groups[1].Value), int.Parse(m.Groups[2].Value));
+        if (now.Victories + now.Losses != wins + losses + 1 || now.Victories < wins || now.Losses < losses)
+            return;
+        var record = Build(snapshot, snapshot, now.Victories > wins, _opponent);
+        record.Day = last.Day + 1;
+        record.Hour = last.Hour;
+        record.Recovered = true;
+        Write(record);
     }
 
     private BattleRecord Build(GameSnapshot start, GameSnapshot end, bool win, OpponentInfo? opponent)
@@ -165,6 +196,8 @@ public sealed class BattleLog
             {
                 try
                 {
+                    _simulator.Calibrate(board, start.Skills, start.Attributes);
+                    _simulator.Calibrate(opponent.Board, opponent.Skills, opponent.Attributes);
                     var mine = _simulator.Run(board, start.Skills);
                     var theirs = _simulator.Run(opponent.Board.OrderBy(c => c.Socket ?? 99), opponent.Skills);
                     record.Predicted = new BattlePrediction

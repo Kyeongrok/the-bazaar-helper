@@ -72,12 +72,21 @@ public sealed class Translator : ITranslator, IDisposable
         return true;
     }
 
+    /// <summary>
+    /// 캐시된 번역 파일이 게임 화면과 다른 이름(게임이 새 번역을 받아 쓰는 경우). 게임에 보이는 이름으로 맞춘다.
+    /// </summary>
+    private static readonly Dictionary<string, string> Overrides = new(StringComparer.Ordinal)
+    {
+    };
+
     public string Translate(string? english)
     {
         if (string.IsNullOrEmpty(english))
             return english ?? "";
         if (_source is null)
             return english;
+        if (Overrides.TryGetValue(english, out var fixedName))
+            return fixedName;
         return _cache.GetOrAdd(english, e =>
         {
             try

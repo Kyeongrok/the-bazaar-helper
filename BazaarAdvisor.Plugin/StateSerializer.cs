@@ -69,7 +69,7 @@ internal static class StateSerializer
             w.Key("board");
             WriteCards(w, player.Hand?.GetItems());
 
-            // 레벨에 따라 열린 보드 칸(예: Lv1은 4칸). 칸 번호를 그대로 보낸다.
+            // 레벨에 따라 열린 보드 칸. 게임은 칸마다 열림 여부(0/1) 10개를 준다(Lv2 = [0,0,1,1,1,1,1,1,0,0]).
             w.Key("unlockedSockets");
             w.BeginArray();
             try
@@ -233,6 +233,13 @@ internal static class StateSerializer
                 w.Prop("buyPrice", buy);
             if (attrs.TryGetValue(ECardAttributeType.SellPrice, out var sell))
                 w.Prop("sellPrice", sell);
+
+            // 카드의 지금 능력치 전부(퀘스트 진행 Quest_N, 이벤트로 받은 영구 강화 등).
+            w.Key("attributes");
+            w.BeginObject();
+            foreach (var pair in attrs)
+                w.Prop(pair.Key.ToString(), pair.Value);
+            w.EndObject();
         }
 
         w.Key("heroes");

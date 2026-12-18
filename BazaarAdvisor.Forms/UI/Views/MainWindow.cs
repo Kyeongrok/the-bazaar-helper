@@ -37,6 +37,16 @@ public class MainWindow : BazaarWindow
         // 게임 옆에 띄워 두고 쓰는 앱이라 "항상 위"를 설정에서 켤 수 있게 한다.
         // 배경 투명도를 낮추면 게임이 비쳐 보인다(글자·버튼은 그대로).
         ApplySettings(settings);
+        // 설정한 실행 위치. 연결된 모니터 밖이면 무시한다(모니터를 뺀 경우 창이 안 보이지 않게).
+        if (settings.WindowLeft is { } left && settings.WindowTop is { } top &&
+            left >= SystemParameters.VirtualScreenLeft && top >= SystemParameters.VirtualScreenTop &&
+            left < SystemParameters.VirtualScreenLeft + SystemParameters.VirtualScreenWidth - 50 &&
+            top < SystemParameters.VirtualScreenTop + SystemParameters.VirtualScreenHeight - 50)
+        {
+            WindowStartupLocation = WindowStartupLocation.Manual;
+            Left = left;
+            Top = top;
+        }
         viewModel.SettingsChanged += () => ApplySettings(settings);
         viewModel.OpacityPreview += ApplyOpacity;
         viewModel.FontSizePreview += FontScale.Apply;

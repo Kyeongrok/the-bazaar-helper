@@ -57,6 +57,13 @@ public sealed record CardEntry(string Name, string Type, string? ArtKey, string?
     /// <summary>이벤트·상인이 내놓을 수 있는 것(SelectionContext 원본).</summary>
     public JsonElement? SelectionContext { get; init; }
 
+    /// <summary>받침대(Pedestal) 조우: 하는 일(업그레이드·인챈트)과 고를 수 있는 아이템 조건 원본.</summary>
+    public JsonElement? Behavior { get; init; }
+
+    /// <summary>아이템 퀘스트(Quests 원본): 그룹마다 고를 수 있는 항목들, 항목마다 진행 속성(Quest_N)·목표·보상.</summary>
+    public JsonElement? Quests { get; init; }
+    public JsonElement? SelectionCriteria { get; init; }
+
     /// <summary>이 카드를 쓸 수 있는 영웅(Common = 모두).</summary>
     public IReadOnlyList<string> Heroes { get; init; } = Array.Empty<string>();
 
@@ -228,6 +235,9 @@ public sealed partial class CardDatabase : ICardDatabase
                 AllTags = Strings(card, "Tags").Concat(Strings(card, "HiddenTags")).Distinct().ToList(),
                 Id = String(card, "Id"),
                 SelectionContext = Raw(card, "SelectionContext"),
+                Behavior = Raw(card, "Behavior"),
+                Quests = card.TryGetProperty("Quests", out var quests) && quests.ValueKind == JsonValueKind.Array ? quests.Clone() : null,
+                SelectionCriteria = Raw(card, "SelectionCriteria"),
                 Heroes = Strings(card, "Heroes").ToList(),
                 MonsterId = card.TryGetProperty("CombatantType", out var ct) && ct.ValueKind == JsonValueKind.Object
                     ? String(ct, "MonsterTemplateId")

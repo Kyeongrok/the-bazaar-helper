@@ -57,6 +57,8 @@ public enum OptionVerdict
     Good,
     /// <summary>쓸 수는 있음(필러, 다른 빌드용 등).</summary>
     Okay,
+    /// <summary>건너뛸 수 없는 선택(이벤트 등)에서 1위가 아닌 것: 고를 수는 있지만 가치가 낮음.</summary>
+    Low,
     /// <summary>가이드 기준으로 관련 없음.</summary>
     Skip,
 }
@@ -86,6 +88,11 @@ public sealed class OptionAdvice
 
     /// <summary>아이템을 넣으려면 보드에서 빼야 하는 카드.</summary>
     public IReadOnlyList<CardInfo> Replaces { get; init; } = Array.Empty<CardInfo>();
+
+    /// <summary>싸움을 이기면 고를 전리품 중 가장 도움 되는 것과 그 전투력(싸움 선택지만).</summary>
+    public CardInfo? Loot { get; init; }
+
+    public double LootValue { get; init; }
 }
 
 public sealed class OwnedAdvice
@@ -98,8 +105,14 @@ public sealed class OwnedAdvice
     /// <summary>모든 빌드를 가능성으로 가중한 가치.</summary>
     public double Value { get; init; }
 
-    /// <summary>어느 유력 빌드에도 쓰이지 않아 팔아도 되는 카드.</summary>
+    /// <summary>팔아도 되는 카드: 추천 배치에도 안 들어가고 목표 빌드·유력 빌드에도 안 쓰인다.</summary>
     public bool SellCandidate { get; init; }
+
+    /// <summary>팔아도 되는 이유(예: "목표 빌드에 안 쓰임 · 보드에 넣어도 전투력 −120").</summary>
+    public string SellReason { get; init; } = "";
+
+    /// <summary>보관함에 있는지.</summary>
+    public bool InStash { get; init; }
 }
 
 /// <summary>보드 배치 추천.</summary>

@@ -26,6 +26,8 @@ public class ExporterPlugin : BaseUnityPlugin
     private string? _lastError;
     private float _nextTime;
     private ArtExporter? _art;
+    private ScoreOverlay? _overlay;
+    private CombatExporter? _combat;
 
     private void Awake()
     {
@@ -34,13 +36,20 @@ public class ExporterPlugin : BaseUnityPlugin
         Directory.CreateDirectory(dir);
         _statePath = Path.Combine(dir, "state.json");
         _art = new ArtExporter(dir, message => Logger.LogWarning(message));
+        _overlay = new ScoreOverlay(dir, message => Logger.LogWarning(message));
+        _combat = new CombatExporter(dir, message => Logger.LogWarning(message));
         Logger.LogInfo($"{PluginName} {PluginVersion} loaded → {_statePath}");
     }
+
+    /// <summary>앱이 계산한 순위·점수를 선택지 카드 위에 그린다.</summary>
+    private void OnGUI() => _overlay?.Draw();
 
     private void Update()
     {
         // 카드 그림은 매 프레임 한 장씩만 확인한다(로딩은 비동기).
         _art?.Tick();
+        _overlay?.Tick();
+        _combat?.Tick();
 
         if (Time.unscaledTime < _nextTime)
             return;

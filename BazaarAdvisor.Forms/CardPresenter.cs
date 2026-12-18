@@ -100,6 +100,39 @@ public sealed class CardPresenter
         return text;
     }
 
+    /// <summary>
+    /// 번역한 문장을 조각으로 나눈다: 카드 이름 조각은 English(원래 이름)를 가진다(색·그림 툴팁용).
+    /// </summary>
+    public List<(string Text, string? English)> Segments(string text, IEnumerable<string> cardNames)
+    {
+        var localized = Localize(text, cardNames);
+        var names = cardNames.Distinct()
+            .Select(n => (English: n, Shown: Name(n)))
+            .Where(x => x.Shown.Length >= 2)
+            .OrderByDescending(x => x.Shown.Length)
+            .ToList();
+        var result = new List<(string Text, string? English)>();
+        var i = 0;
+        var plainStart = 0;
+        while (i < localized.Length)
+        {
+            var hit = names.FirstOrDefault(x => string.CompareOrdinal(localized, i, x.Shown, 0, x.Shown.Length) == 0);
+            if (hit.Shown is null)
+            {
+                i++;
+                continue;
+            }
+            if (i > plainStart)
+                result.Add((localized[plainStart..i], null));
+            result.Add((hit.Shown, hit.English));
+            i += hit.Shown.Length;
+            plainStart = i;
+        }
+        if (plainStart < localized.Length)
+            result.Add((localized[plainStart..], null));
+        return result;
+    }
+
     /// <summary>bazaardb.gg 검색 주소(설치돼 있던 BazaarWheelClickFunc 플러그인과 같은 형식).</summary>
     public static string DbUrl(string? englishName, string? type)
     {

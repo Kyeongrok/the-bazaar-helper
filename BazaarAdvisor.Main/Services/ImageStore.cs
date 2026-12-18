@@ -38,8 +38,9 @@ public sealed class ImageStore : IImageStore
     public ImageStore(string baseDir)
     {
         // 플러그인 ArtExporter.ImageFolder와 같은 이름. 예전 "images"는 레이어 한 장만 저장한 그림이라 쓰지 않는다.
-        _imageDir = Path.Combine(baseDir, "cards");
-        _legacyDir = Path.Combine(baseDir, "images");
+        // cards2: 512px(새 플러그인). 옛 플러그인이 아직 깔려 있으면 cards(256px)를 대신 쓴다.
+        _imageDir = Path.Combine(baseDir, "cards2");
+        _legacyDir = Path.Combine(baseDir, "cards");
         _wantedPath = Path.Combine(baseDir, "wanted.txt");
         try
         {

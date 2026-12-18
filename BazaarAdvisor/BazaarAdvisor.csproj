@@ -6,6 +6,7 @@
         <ImplicitUsings>enable</ImplicitUsings>
         <UseWPF>true</UseWPF>
         <ApplicationManifest>app.manifest</ApplicationManifest>
+        <ApplicationIcon>app.ico</ApplicationIcon>
         <!--  타이틀바에 표시된다(Bazaar Advisor vX.Y.Z).  -->
         <Version>0.1.0</Version>
         <!--  게임 설치 폴더. 있으면 BepInEx 플러그인도 함께 빌드해 출력 폴더의 Plugin\에 넣는다(설정 창의 "플러그인 설치"가 이걸 복사).  -->
@@ -19,6 +20,10 @@
 
     <ItemGroup>
         <ProjectReference Include="..\BazaarAdvisor.Forms\BazaarAdvisor.Forms.csproj" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <Resource Include="app.ico" />
     </ItemGroup>
 
     <!--  플러그인은 게임 DLL을 참조하므로 게임이 설치된 PC에서만 빌드한다. 앱 자체는 플러그인 없이도 빌드된다.  -->

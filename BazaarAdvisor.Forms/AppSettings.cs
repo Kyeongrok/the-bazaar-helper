@@ -37,6 +37,30 @@ public sealed class AppSettings
     /// <summary>선택지에 카드 효과 문장(툴팁 내용)을 보일지. 게임에도 나오므로 기본은 끔.</summary>
     public bool ShowCardEffects { get; set; }
 
+    /// <summary>게임 화면의 선택지 카드 위에 순위·점수 배지를 띄울지(플러그인이 그린다). 기본 켬.</summary>
+    public bool ShowGameOverlay { get; set; } = true;
+
+    /// <summary>앱을 켤 때 창 위치(화면 좌표 X, Y). 비어 있으면 Windows 가 정한 기본 위치.</summary>
+    public double? WindowLeft { get; set; }
+
+    public double? WindowTop { get; set; }
+
+    /// <summary>
+    /// 배치 추천 · 상대 보드 칸 안에 그릴 그림 크기(픽셀). 1칸(작은) · 2칸(중간) · 3칸(큰) 아이템마다 가로 · 세로.
+    /// 칸 크기는 고정이고, 그림은 가운데 맞춰 칸 밖은 잘린다. 칸보다 작게 하면 여백이 생긴다.
+    /// </summary>
+    public double[] ImageWidths { get; set; } = { 72, 156, 240 };
+
+    public double[] ImageHeights { get; set; } = { 156, 156, 156 };
+
+    /// <summary>칸 안 그림 확대(%). 100 = 그대로, 크게 하면 그림 가운데를 확대해 보여 준다.</summary>
+    public double[] ImageZooms { get; set; } = { 100, 100, 100 };
+
+    /// <summary>칸 안 그림 위치 이동(px). X 는 +가 오른쪽, Y 는 +가 아래.</summary>
+    public double[] ImageOffsetsX { get; set; } = { 0, 0, 0 };
+
+    public double[] ImageOffsetsY { get; set; } = { 0, 0, 0 };
+
     public static AppSettings Load()
     {
         try
@@ -51,6 +75,16 @@ public sealed class AppSettings
                     if (string.IsNullOrWhiteSpace(loaded.Language))
                         loaded.Language = "ko-KR";
                     loaded.BackgroundOpacity = Math.Clamp(loaded.BackgroundOpacity, MinimumBackgroundOpacity, 1.0);
+                    if (loaded.ImageWidths is not { Length: 3 })
+                        loaded.ImageWidths = new double[] { 72, 156, 240 };
+                    if (loaded.ImageOffsetsX is not { Length: 3 })
+                        loaded.ImageOffsetsX = new double[3];
+                    if (loaded.ImageOffsetsY is not { Length: 3 })
+                        loaded.ImageOffsetsY = new double[3];
+                    if (loaded.ImageZooms is not { Length: 3 })
+                        loaded.ImageZooms = new double[] { 100, 100, 100 };
+                    if (loaded.ImageHeights is not { Length: 3 })
+                        loaded.ImageHeights = new double[] { 156, 156, 156 };
                     loaded.FontSizeOffset = Math.Clamp(loaded.FontSizeOffset, MinimumFontSizeOffset, MaximumFontSizeOffset);
                     return loaded;
                 }

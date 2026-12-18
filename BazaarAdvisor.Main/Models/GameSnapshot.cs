@@ -28,9 +28,19 @@ public sealed class GameSnapshot
     /// <summary>열린 칸 번호. 모르면 레벨로 어림한다.</summary>
     [JsonIgnore]
     public IReadOnlyList<int> EffectiveSockets =>
-        UnlockedSockets.Count > 0 ? UnlockedSockets
+        Unlocked() is { Count: > 0 } open ? open
         : InRun && Level <= 1 && Board.All(c => c.Socket is null or (>= 3 and <= 6)) ? new[] { 3, 4, 5, 6 }
+        : InRun && Level == 2 && Board.All(c => c.Socket is null or (>= 2 and <= 7)) ? new[] { 2, 3, 4, 5, 6, 7 }
         : Enumerable.Range(0, 10).ToList();
+
+    /// <summary>
+    /// 플러그인은 칸마다 열림 여부(0/1) 10개를 보낸다(예: Lv2 = [0,0,1,1,1,1,1,1,0,0] → 2~7번 6칸).
+    /// 칸 번호 목록으로 오는 경우도 받아 준다.
+    /// </summary>
+    private List<int> Unlocked() =>
+        UnlockedSockets.Count == 10 && UnlockedSockets.All(v => v is 0 or 1)
+            ? Enumerable.Range(0, 10).Where(i => UnlockedSockets[i] == 1).ToList()
+            : UnlockedSockets.Where(v => v is >= 0 and <= 9).Distinct().OrderBy(v => v).ToList();
     [JsonPropertyName("skills")] public List<CardInfo> Skills { get; set; } = new();
 
     /// <summary>ERunState 이름: Choice, Combat, Encounter, EndRunDefeat, EndRunVictory, LevelUp, Loot, NewRun, Pedestal, PVPCombat, Shutdown.</summary>
@@ -94,6 +104,15 @@ public sealed class CardInfo
     [JsonPropertyName("sellPrice")] public int? SellPrice { get; set; }
     [JsonPropertyName("heroes")] public List<string> Heroes { get; set; } = new();
     [JsonPropertyName("tags")] public List<string> Tags { get; set; } = new();
+
+    /// <summary>카드의 지금 능력치(퀘스트 진행 Quest_1… 포함). 옛 플러그인이면 비어 있다.</summary>
+    [JsonPropertyName("attributes")] public Dictionary<string, int> Attributes { get; set; } = new();
+
+    /// <summary>
+    /// 런 중 얻은 영구 강화(게임 수치 − 지금 자리에서 시뮬레이터가 계산한 수치). BattleSimulator.Calibrate 가 채운다.
+    /// 자리 때문에 받는 효과(옆 카드 오라)는 빠져 있어 카드를 옮겨도 그대로 쓸 수 있다.
+    /// </summary>
+    [JsonIgnore] public Dictionary<string, double>? LiveBonus { get; set; }
 
     /// <summary>화면에 보여 줄 이름. 로컬라이즈 제목이 없으면 내부 이름.</summary>
     [JsonIgnore]

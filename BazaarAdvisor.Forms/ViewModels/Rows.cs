@@ -9,8 +9,18 @@ namespace BazaarAdvisor.Forms.ViewModels;
 /// <summary>빌드 순위 한 줄.</summary>
 public sealed class BuildRow
 {
-    public BuildRow(BuildScore score, bool isTarget, CardPresenter presenter)
+    /// <param name="owned">내가 가진 카드 이름(보드·보관함·스킬, 영어).</param>
+    public BuildRow(BuildScore score, bool isTarget, CardPresenter presenter, IReadOnlyCollection<string>? owned = null)
     {
+        // 빌드 카드(핵심 아이템 → 핵심 스킬 → 그 밖에 내가 가진 기여 카드)를 아이콘으로. 가진 것은 초록 테두리.
+        var have = new HashSet<string>(score.Contributors, StringComparer.OrdinalIgnoreCase);
+        if (owned is not null)
+            have.UnionWith(owned);
+        var names = score.Guide.Core.Select(n => (Name: n, Skill: false))
+            .Concat(score.Guide.SkillsKey.Select(n => (Name: n, Skill: true)))
+            .Concat(score.Contributors.Select(n => (Name: n, Skill: false)))
+            .DistinctBy(x => x.Name, StringComparer.OrdinalIgnoreCase);
+        Cards = names.Select(x => new BuildCard(x.Name, have.Contains(x.Name), x.Skill, presenter)).ToList();
         Name = score.Guide.DisplayName;
         Percent = Math.Round(score.Probability * 100);
         PercentText = $"{Percent:0}%";
@@ -32,6 +42,32 @@ public sealed class BuildRow
     public string ContributorsText { get; }
     public bool IsTarget { get; }
     public string BarBrush { get; }
+    public IReadOnlyList<BuildCard> Cards { get; }
+}
+
+/// <summary>빌드 가능성 줄의 카드 아이콘 한 장. 가진 것은 초록 테두리, 없는 것은 흐리게.</summary>
+public sealed class BuildCard
+{
+    public BuildCard(string english, bool owned, bool isSkill, CardPresenter presenter)
+    {
+        Name = presenter.Name(english);
+        Image = presenter.Image(null, english);
+        HasImage = Image is not null;
+        Initial = HasImage || Name.Length == 0 ? "" : Name[..1];
+        BorderBrush = owned ? "#2EA043" : "#4A4A4A";
+        Opacity = owned ? 1.0 : 0.4;
+        ToolTip = $"{Name}{(isSkill ? " (스킬)" : "")} — {(owned ? "보유" : "없음")}";
+        DbUrl = CardPresenter.DbUrl(english, isSkill ? "Skill" : "Item");
+    }
+
+    public string Name { get; }
+    public ImageSource? Image { get; }
+    public bool HasImage { get; }
+    public string Initial { get; }
+    public string BorderBrush { get; init; }
+    public double Opacity { get; }
+    public string ToolTip { get; init; }
+    public string DbUrl { get; }
 }
 
 /// <summary>현재 선택지 한 장.</summary>
@@ -69,10 +105,20 @@ public sealed class OptionRow
             OptionVerdict.Best => ("추천", "#2EA043"),
             OptionVerdict.Good => ("좋음", "#0078D4"),
             OptionVerdict.Okay => ("보통", "#9E6A03"),
+            OptionVerdict.Low => ("낮음", "#4A4A4A"),
             _ => ("패스", "#3C3C3C"),
         };
         BuildText = advice.BestBuild is null ? "" : $"→ {advice.BestBuild}";
         ReasonsText = string.Join("\n", advice.Reasons);
+        if (advice.Loot is { } loot)
+        {
+            LootImage = presenter.Image(loot.ArtKey, loot.DisplayName);
+            LootName = presenter.Name(loot.DisplayName);
+            LootInitial = LootImage is null && LootName.Length > 0 ? LootName[..1] : "";
+            LootText = $"+{advice.LootValue:0}";
+            LootBrush = TierColor(loot.Tier);
+            HasLoot = true;
+        }
         Warning = !advice.Affordable ? "골드 부족" : advice.IsGuess ? "이름으로 추정" : "";
         HasWarning = Warning.Length > 0;
         IsHighlighted = advice.Verdict == OptionVerdict.Best;
@@ -82,6 +128,26 @@ public sealed class OptionRow
     }
 
     public string RankText { get; }
+
+    /// <summary>선택지가 하나뿐: 고를 수밖에 없으니 100%. 점수 대신 "100%", 이유 맨 앞에 한 줄.</summary>
+    public void MarkOnlyChoice()
+    {
+        ScoreText = "100%";
+        VerdictText = "추천";
+        VerdictBrush = "#2EA043";
+        ReasonsText = "선택지가 하나뿐 — 이것을 고를 수밖에 없음" + (ReasonsText is "" or "이름으로는 판단할 근거가 없음" ? "" : "\n" + ReasonsText);
+        Warning = "";
+        HasWarning = false;
+    }
+
+    /// <summary>이기면 고를 전리품(아이콘 · 이름 · 전투력). 마우스를 올리면 LootToolTip.</summary>
+    public bool HasLoot { get; }
+    public ImageSource? LootImage { get; }
+    public string LootName { get; } = "";
+    public string LootInitial { get; } = "";
+    public string LootText { get; } = "";
+    public string LootBrush { get; } = "#3C3C3C";
+    public string? LootToolTip { get; set; }
 
     /// <summary>카드가 실제로 하는 일(게임 설명 문장, 이 티어의 수치).</summary>
     public string EffectText { get; }
@@ -107,13 +173,13 @@ public sealed class OptionRow
     public string TierBrush { get; }
     public string EnchantText { get; }
     public string PriceText { get; }
-    public string ScoreText { get; }
-    public string VerdictText { get; }
-    public string VerdictBrush { get; }
+    public string ScoreText { get; private set; }
+    public string VerdictText { get; private set; }
+    public string VerdictBrush { get; private set; }
     public string BuildText { get; }
-    public string ReasonsText { get; }
-    public string Warning { get; }
-    public bool HasWarning { get; }
+    public string ReasonsText { get; private set; }
+    public string Warning { get; private set; }
+    public bool HasWarning { get; private set; }
     public bool IsHighlighted { get; }
     public string BorderBrush { get; }
     public string DbUrl { get; }
@@ -153,7 +219,8 @@ public sealed class OwnedRow
         HasImage = Image is not null;
         WhereText = card.IsSkill ? "스킬" : card.Section == "Stash" ? presenter.Term("Stash") : "보드";
         TierBrush = OptionRow.TierColor(card.Tier);
-        RoleText = advice.SellCandidate ? "판매 후보" : advice.RoleInTarget ?? (advice.Value > 0 ? "다른 빌드용" : "");
+        RoleText = advice.SellCandidate ? "팔아도 됨" : advice.RoleInTarget ?? (advice.Value > 0 ? "다른 빌드용" : "");
+        ToolTip = advice.SellCandidate ? $"{Name}: 팔아도 됨\n{advice.SellReason}" : "클릭하면 bazaardb.gg에서 보기";
         RoleBrush = advice.SellCandidate ? "#F47067" : advice.RoleInTarget is null ? "#777777" : "#2EA043";
         DbUrl = CardPresenter.DbUrl(card.DisplayName, card.Type);
     }
@@ -166,33 +233,78 @@ public sealed class OwnedRow
     public string RoleText { get; }
     public string RoleBrush { get; }
     public string DbUrl { get; }
+    public string ToolTip { get; }
 }
 
-/// <summary>배치 추천 보드의 한 칸(아이템 또는 빈칸). 폭은 칸 수 × SlotWidth.</summary>
+/// <summary>칸 크기(고정)와 칸 안 그림 크기(설정에서 1칸 · 2칸 · 3칸마다 가로 · 세로).</summary>
+public static class CardTiles
+{
+    private static readonly double[] TileWidths = { 76, 160, 244 };
+    private const double TileHeight = 160;
+
+    public static double[] ImageWidths { get; set; } = { 72, 156, 240 };
+    public static double[] ImageHeights { get; set; } = { 156, 156, 156 };
+    public static double[] ImageZooms { get; set; } = { 100, 100, 100 };
+    public static double[] ImageOffsetsX { get; set; } = { 0, 0, 0 };
+    public static double[] ImageOffsetsY { get; set; } = { 0, 0, 0 };
+
+    public static double OffsetX(int slots) => ImageOffsetsX[Math.Clamp(slots, 1, 3) - 1];
+    public static double OffsetY(int slots) => ImageOffsetsY[Math.Clamp(slots, 1, 3) - 1];
+
+    public static double ImageScale(int slots) => ImageZooms[Math.Clamp(slots, 1, 3) - 1] / 100.0;
+
+    public static double Width(int slots) => TileWidths[Math.Clamp(slots, 1, 3) - 1];
+    public static double Height(int slots) => TileHeight;
+    public static double ImageWidth(int slots) => ImageWidths[Math.Clamp(slots, 1, 3) - 1];
+    public static double ImageHeight(int slots) => ImageHeights[Math.Clamp(slots, 1, 3) - 1];
+}
+
+/// <summary>배치 추천 보드의 한 칸(아이템 또는 빈칸). 크기는 CardTiles(설정).</summary>
 public sealed class PlacedRow
 {
     public const double SlotWidth = 60;
 
-    public PlacedRow(PlacedCard placed, CardPresenter presenter)
+    /// <param name="description">마우스 오버에 보일 카드 설명(이름 · 등급 · 효과). 역할 표시는 아래에 붙인다.</param>
+    public PlacedRow(PlacedCard placed, CardPresenter presenter, string? description = null)
     {
         var card = placed.Card;
         Name = presenter.Name(card.DisplayName);
         Image = presenter.Image(card.ArtKey, card.DisplayName);
         HasImage = Image is not null;
         Initial = HasImage || Name.Length == 0 ? "" : Name[..1];
-        Width = placed.Width * SlotWidth - 4;
+        Width = CardTiles.Width(placed.Width);
+        Height = CardTiles.Height(placed.Width);
+        ImageWidth = CardTiles.ImageWidth(placed.Width);
+        ImageHeight = CardTiles.ImageHeight(placed.Width);
+        ImageScale = CardTiles.ImageScale(placed.Width);
+        ImageOffsetX = CardTiles.OffsetX(placed.Width);
+        ImageOffsetY = CardTiles.OffsetY(placed.Width);
         BorderBrush = placed.FromStash ? "#2EA043" : placed.Moved ? "#0078D4" : OptionRow.TierColor(card.Tier);
         MarkText = placed.FromStash ? "▲ 보관함에서" : placed.Moved ? "↔ 자리 이동" : placed.Role ?? "";
         MarkBrush = placed.FromStash ? "#2EA043" : placed.Moved ? "#4FA3E0" : "#888888";
         DbUrl = CardPresenter.DbUrl(card.DisplayName, card.Type);
-        ToolTip = $"{Name}\n{(placed.Role ?? "가이드에 없는 아이템")}";
+        var mark = MarkText.Length > 0 ? MarkText : "가이드에 없는 아이템";
+        ToolTip = $"{description ?? Name}\n— {mark}";
+        // 역할은 그림 위 작은 점으로(핵심 금색 · 초반/중반 하늘색 · 필러 회색 · 보관함 초록 · 이동 파랑). 이름은 마우스 오버.
+        HasMark = MarkText.Length > 0;
+        DotBrush = placed.FromStash ? "#2EA043" : placed.Moved ? "#4FA3E0" : (placed.Role ?? "") switch
+        {
+            var r when r.Contains("핵심") => "#E3B341",
+            var r when r.Contains("필러") => "#8B949E",
+            var r when r.Length > 0 => "#58A6FF",
+            _ => "#8B949E",
+        };
     }
+
+    public bool HasMark { get; }
+    public string DotBrush { get; } = "#8B949E";
 
     private PlacedRow(int slots)
     {
         Name = "";
         Initial = "";
-        Width = slots * SlotWidth - 4;
+        Width = slots * (CardTiles.Width(1) + 4) - 4;
+        Height = CardTiles.Height(1);
         BorderBrush = "#333333";
         MarkText = "";
         MarkBrush = "#888888";
@@ -208,11 +320,25 @@ public sealed class PlacedRow
     public bool HasImage { get; }
     public string Initial { get; }
     public double Width { get; }
+    public double Height { get; }
+    public double ImageWidth { get; }
+    public double ImageHeight { get; }
+    public double ImageScale { get; } = 1;
+    public double ImageOffsetX { get; }
+    public double ImageOffsetY { get; }
+
+    /// <summary>
+    /// 그림 왼쪽 위 = 칸 가운데 − 그림 크기의 반 + 사용자 이동. 그림은 크기 0 Canvas(칸 가운데)에 놓여
+    /// 칸보다 커도 레이아웃이 오른쪽을 잘라 내지 않고, 바깥 칸 테두리에서만 잘린다.
+    /// </summary>
+    public double ImageShiftX => ImageOffsetX - ImageWidth / 2;
+
+    public double ImageShiftY => ImageOffsetY - ImageHeight / 2;
     public string BorderBrush { get; }
     public string MarkText { get; }
     public string MarkBrush { get; }
     public string DbUrl { get; }
-    public string ToolTip { get; }
+    public string ToolTip { get; init; }
     public bool IsEmpty { get; }
 }
 
@@ -279,7 +405,7 @@ public sealed class BattleRow
               (r.Opponent.HealthMax > 0 ? $", HP {r.Opponent.HealthMax}" : "") + ")";
         Title = $"{r.Day}일차 {r.Hour}시 · {who} · {r.Record}";
         TimeText = r.Time.ToString("MM-dd HH:mm");
-        MineText = "내 보드: " + Names(r.Board);
+        MineText = (r.Recovered ? "내 보드(앱이 꺼져 있던 동안의 전투 · 그 뒤 보드): " : "내 보드: ") + Names(r.Board);
         TheirsText = r.Opponent is null ? "" : "상대 보드: " + Names(r.Opponent.Board) +
                      (r.Opponent.Skills.Count > 0 ? " · 스킬: " + Names(r.Opponent.Skills) : "");
         PredictionText = r.Predicted is { } p ? $"30초 피해 예측: 나 {p.MyDamage30:0} / 상대 {p.TheirDamage30:0}" : "";
@@ -294,4 +420,37 @@ public sealed class BattleRow
     public string PredictionText { get; }
     public bool HasTheirs => TheirsText.Length > 0;
     public bool HasPrediction => PredictionText.Length > 0;
+}
+
+/// <summary>문장 한 조각. 카드 이름이면 그림·주소를 함께 가진다.</summary>
+public sealed class TextSegment
+{
+    public TextSegment(string text, string? english, CardPresenter presenter)
+    {
+        Text = text;
+        IsCard = english is not null;
+        if (english is not null)
+        {
+            Image = presenter.Image(null, english);
+            DbUrl = CardPresenter.DbUrl(english, "Item");
+        }
+    }
+
+    public string Text { get; }
+    public bool IsCard { get; }
+    public ImageSource? Image { get; }
+    public string DbUrl { get; } = "";
+}
+
+/// <summary>가이드 팁 한 줄(카드 이름은 색 · 그림 툴팁).</summary>
+public sealed class TipRow
+{
+    public TipRow(string tip, IEnumerable<string> cardNames, CardPresenter presenter)
+    {
+        Segments = new[] { new TextSegment("• ", null, presenter) }
+            .Concat(presenter.Segments(tip, cardNames).Select(x => new TextSegment(x.Text, x.English, presenter)))
+            .ToList();
+    }
+
+    public IReadOnlyList<TextSegment> Segments { get; }
 }

@@ -36,10 +36,32 @@ public sealed class FightForecast
         var monster = db.FindMonster(entry?.MonsterId);
         if (monster is null || monster.Items.Count == 0)
             return null;
+        return Predict(simulator, snapshot, monster, NoStats);
+    }
 
+    private static readonly IReadOnlyDictionary<string, int> NoStats = new Dictionary<string, int>();
+
+    /// <summary>전투 중 상대(플레이어 또는 NPC)의 실제 보드로 예측한다. 보드가 아직 안 왔으면 null.</summary>
+    public static FightForecast? Predict(BattleSimulator simulator, GameSnapshot snapshot, OpponentInfo? opponent)
+    {
+        var items = opponent?.Board.Where(c => c.IsItem).OrderBy(c => c.Socket ?? 99).ToList();
+        if (opponent is null || items is null || items.Count == 0)
+            return null;
+        simulator.Calibrate(items, opponent.Skills, opponent.Attributes);
+        simulator.Calibrate(snapshot.Board, snapshot.Skills, snapshot.Attributes);
+        var hp = opponent.HealthMax > 0 ? opponent.HealthMax
+            : opponent.Attributes.TryGetValue("Health", out var h) ? h : 0;
+        return Predict(simulator, snapshot,
+            new Monster(opponent.Name ?? opponent.Hero ?? "상대", hp, opponent.Level ?? 0, items, opponent.Skills),
+            opponent.Attributes);
+    }
+
+    private static FightForecast Predict(BattleSimulator simulator, GameSnapshot snapshot, Monster monster,
+        IReadOnlyDictionary<string, int> theirStats)
+    {
         var myBoard = snapshot.Board.Where(c => c.IsItem).OrderBy(c => c.Socket ?? 99).ToList();
-        var mine = simulator.Run(myBoard, snapshot.Skills, Horizon);
-        var theirs = simulator.Run(monster.Items, monster.Skills, Horizon);
+        var mine = simulator.Run(myBoard, snapshot.Skills, Horizon, player: snapshot.Attributes);
+        var theirs = simulator.Run(monster.Items, monster.Skills, Horizon, player: theirStats);
 
         var myHp = snapshot.HealthMax > 0 ? snapshot.HealthMax : snapshot.Health;
         var myCut = ControlShare(mine, monster.Items.Count);
@@ -49,10 +71,17 @@ public sealed class FightForecast
         {
             if (hp <= 0)
                 return null;
+            // 초마다 체력을 따라간다: 받은 피해를 빼고 회복·보호막을 더하되 최대 체력은 넘지 않는다
+            // (흡혈처럼 큰 회복을 그냥 쌓으면 체력이 무한히 느는 것으로 잘못 본다).
+            var life = (double)hp;
             for (var s = 1; s <= Horizon; s++)
             {
-                if (attacker.DamageAt(s) * (1 - attackerCut) >= hp + defender.SustainAt(s) * (1 - defenderCut))
+                var damage = (attacker.DamageAt(s) - attacker.DamageAt(s - 1)) * (1 - attackerCut);
+                var heal = Math.Max(0, defender.SustainAt(s) - defender.SustainAt(s - 1)) * (1 - defenderCut);
+                life -= damage;
+                if (life <= 0)
                     return s;
+                life = Math.Min(hp, life + heal);
             }
             return null;
         }
@@ -62,7 +91,7 @@ public sealed class FightForecast
             Monster = monster,
             Mine = mine,
             Theirs = theirs,
-            Theirs30 = simulator.Run(monster.Items, monster.Skills),
+            Theirs30 = simulator.Run(monster.Items, monster.Skills, player: theirStats),
             MyKill = KillTime(mine, theirCut, theirs, myCut, monster.HealthMax),
             TheirKill = KillTime(theirs, myCut, mine, theirCut, myHp),
         };

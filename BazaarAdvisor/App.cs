@@ -30,6 +30,9 @@ public class App : Application
 
         var mainWindow = ServiceProvider.GetRequiredService<MainWindow>();
         MainWindow = mainWindow;
+        // 게임 아이콘에 HELPER 를 얹은 아이콘. 작업 표시줄 · 창 · Alt+Tab 에 쓰인다.
+        mainWindow.Icon = System.Windows.Media.Imaging.BitmapFrame.Create(
+            new Uri("pack://application:,,,/BazaarAdvisor;component/app.ico"));
         mainWindow.Show();
     }
 

@@ -25,7 +25,9 @@ public sealed partial class RecommendationEngine
     public AdvisorResult Analyze(GameSnapshot snapshot, BuildCatalog catalog, Func<string, string>? cardName = null)
     {
         var previous = t_boardSlots;
+        var previousPlayer = BattleSimulator.AmbientPlayer;
         t_boardSlots = snapshot.BoardSlots;
+        BattleSimulator.AmbientPlayer = snapshot.Attributes;
         try
         {
             var offset = snapshot.EffectiveSockets.Min();
@@ -33,6 +35,7 @@ public sealed partial class RecommendationEngine
         }
         finally
         {
+            BattleSimulator.AmbientPlayer = previousPlayer;
             t_boardSlots = previous;
         }
     }
@@ -53,6 +56,14 @@ public sealed partial class RecommendationEngine
         if (catalog.Builds.Count == 0)
             return AdvisorResult.Empty;
 
+        // 게임 수치에서 런 중 영구 강화만 뽑아 둔다(자리 효과는 빼고). 보관함 아이템은 혼자 놓인 것으로 본다.
+        if (_simulator is not null)
+        {
+            _simulator.Calibrate(snapshot.Board, snapshot.Skills, snapshot.Attributes);
+            foreach (var card in snapshot.Stash.Where(c => c.IsItem))
+                _simulator.Calibrate(new[] { card }, snapshot.Skills, snapshot.Attributes);
+        }
+
         var index = new CatalogIndex(catalog);
         var owned = OwnedCards(snapshot).ToList();
         var ownedKeys = new HashSet<string>(owned.Select(o => index.Key(o.Card.DisplayName)));
@@ -62,8 +73,11 @@ public sealed partial class RecommendationEngine
         var probability = buildScores.ToDictionary(b => b.Guide.Id, b => b.Probability);
 
         var options = AddCombat(snapshot, ScoreOptions(snapshot, catalog, index, ownedKeys, probability, cardName), cardName);
-        var ownedAdvice = AdviseOwned(owned, catalog, index, probability, target);
+        if (options.Count == 0)
+            options = PedestalOptions(snapshot, cardName);
         var placement = PlanPlacement(snapshot, catalog, index, probability, target, cardName, _simulator);
+        var questKeep = QuestOutlook(snapshot).Where(q => q.Gain > 0).Select(q => (object)q.Card).ToHashSet(ReferenceEqualityComparer.Instance);
+        var ownedAdvice = AdviseOwned(owned, catalog, index, probability, target, placement, StashGainFor(snapshot), questKeep);
 
         var missing = new List<string>();
         if (target is not null)
@@ -82,7 +96,9 @@ public sealed partial class RecommendationEngine
             Owned = ownedAdvice,
             MissingCore = missing,
             Placement = placement,
-            Notes = MakeNotes(snapshot, target, options, cardName),
+            Notes = MakeNotes(snapshot, target, options, cardName)
+                .Concat(QuestNotes(snapshot, cardName))
+                .Concat(SellTransformNotes(snapshot, cardName)).ToList(),
         };
     }
 
@@ -305,9 +321,13 @@ public sealed partial class RecommendationEngine
 
     private static List<OwnedAdvice> AdviseOwned(
         List<OwnedCard> owned, BuildCatalog catalog, CatalogIndex index,
-        Dictionary<string, double> probability, BuildScore? target)
+        Dictionary<string, double> probability, BuildScore? target,
+        PlacementPlan? placement = null, Func<CardInfo, double?>? boardGain = null, ISet<object>? questKeep = null)
     {
         var result = new List<OwnedAdvice>();
+        var planned = placement is { Board.Count: > 0 }
+            ? placement.Board.Select(p => p.Card).ToHashSet(ReferenceEqualityComparer.Instance)
+            : null;
         foreach (var o in owned)
         {
             double value = 0;
@@ -321,13 +341,44 @@ public sealed partial class RecommendationEngine
             }
 
             var role = target is null ? null : index.GetRole(target.Guide, o.Card);
+            // 팔아도 되는 것: 아이템이고, 추천 배치(보드)에 안 들어가고, 목표 빌드의 필러 아닌 역할도 없고, 유력 빌드에도 안 쓰인다.
+            // 스킬은 팔 수 없고, 아직 목표가 없으면 판단을 미룬다.
+            var onPlannedBoard = planned is not null ? planned.Contains(o.Card) : !o.InStash;
+            var keepForTarget = role is not null && role != Role.Filler;
+            var useless = false;
+            if (onPlannedBoard && !o.InStash && o.Card.IsItem)
+            {
+                // 보드에 남겨도 아무 일을 안 하면(전투력 기여 0, 시뮬레이터가 없으면 어느 빌드에도 안 쓰임) 팔아도 된다.
+                var contribution = boardGain?.Invoke(o.Card);
+                useless = contribution is double c ? c <= 0.5 : value <= 0;
+            }
+            // 진행 중 퀘스트를 끝내면 세지는 아이템은 남긴다(예: 영혼석).
+            var questPending = questKeep?.Contains(o.Card) == true;
+            var sell = target is not null && o.Card.IsItem && (!onPlannedBoard || useless) && !keepForTarget && !usedByLikelyBuild && !questPending;
+            var reason = "";
+            if (sell)
+            {
+                // 보드에 넣으면 지금보다 세지는 것은 남긴다(자리·가이드 때문에 배치에서 빠졌을 뿐).
+                var gain = boardGain?.Invoke(o.Card);
+                if (useless)
+                    reason = "보드에 있어도 전투력에 도움이 안 되고 목표 빌드에 안 쓰임";
+                else if (gain is > 0)
+                    sell = false;
+                else
+                {
+                    reason = o.InStash ? "목표 빌드에 안 쓰이고 보드에도 안 들어감" : "추천 배치에서 빠지고 목표 빌드에 안 쓰임";
+                    if (gain is double g)
+                        reason += $" · 보드에 넣으면 전투력 {(g >= 0 ? "+" : "−")}{Math.Abs(g):0}";
+                }
+            }
             result.Add(new OwnedAdvice
             {
                 Card = o.Card,
                 RoleInTarget = role is null ? null : RoleLabel(role.Value),
                 Value = Math.Round(value, 2),
-                // 스킬은 팔 수 없고, 아직 목표가 없으면 판단을 미룬다.
-                SellCandidate = target is not null && o.Card.IsItem && !usedByLikelyBuild,
+                SellCandidate = sell,
+                SellReason = reason,
+                InStash = o.InStash,
             });
         }
         return result.OrderByDescending(r => r.Value).ToList();

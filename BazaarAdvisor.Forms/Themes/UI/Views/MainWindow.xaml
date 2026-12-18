@@ -18,7 +18,7 @@
         <Setter Property="WindowStyle" Value="None" />
         <Setter Property="ShowTitleText" Value="True" />
 
-        <!--  타이틀바 맨 왼쪽: 설정(게임 폴더, 플러그인 설치, 투명도), 게임 실행  -->
+        <!--  타이틀바 맨 왼쪽: 설정(게임 폴더, 플러그인 설치, 투명도), 게임 실행, 플러그인 설치  -->
         <Setter Property="TitleBarLeftContent">
             <Setter.Value>
                 <StackPanel VerticalAlignment="Center" Orientation="Horizontal">
@@ -41,6 +41,17 @@
                         FontSize="{DynamicResource Font13}"
                         Style="{StaticResource SecondaryButtonStyle}"
                         ToolTip="게임 실행 (Steam)"
+                        WindowChrome.IsHitTestVisibleInChrome="True" />
+                    <Button
+                        Width="30"
+                        Height="26"
+                        Margin="4,0,0,0"
+                        Command="{Binding InstallPluginCommand}"
+                        Content="&#xE896;"
+                        FontFamily="Segoe MDL2 Assets"
+                        FontSize="{DynamicResource Font13}"
+                        Style="{StaticResource SecondaryButtonStyle}"
+                        ToolTip="플러그인 설치 (게임을 끈 상태에서)"
                         WindowChrome.IsHitTestVisibleInChrome="True" />
                 </StackPanel>
             </Setter.Value>

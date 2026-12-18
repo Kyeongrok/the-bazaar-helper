@@ -16,11 +16,11 @@ namespace BazaarAdvisor.Plugin;
 /// </summary>
 internal sealed class ArtExporter
 {
-    // 앱에서 쓰기엔 이 정도면 충분하고, 파일·메모리도 작다.
-    private const int MaxSize = 256;
+    // 배치 칸에서 작은 카드는 정사각 그림의 가운데를 세로로 길게 잘라 크게 보이므로 512 로 뽑는다(256 은 흐릿했다).
+    private const int MaxSize = 512;
 
     /// <summary>그림 폴더. 합성 방식이 바뀌어 옛 그림(images)과 섞이지 않게 새 폴더를 쓴다. 앱의 ImageStore와 맞춘다.</summary>
-    public const string ImageFolder = "cards";
+    public const string ImageFolder = "cards2";
 
     private readonly string _imageDir;
     private readonly string _wantedPath;

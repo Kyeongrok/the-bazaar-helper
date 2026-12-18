@@ -214,7 +214,7 @@ using (var store = new ImageStore(imgTmp.FullName))
     store.PathFor("art-femur");
     Check("wanted.txt에 한 번만 적힘",
         File.ReadAllLines(Path.Combine(imgTmp.FullName, "wanted.txt")).Count(l => l == "art-femur") == 1);
-    File.WriteAllBytes(Path.Combine(imgTmp.FullName, "cards", "art-femur.png"), new byte[] { 1 });
+    File.WriteAllBytes(Path.Combine(imgTmp.FullName, "cards2", "art-femur.png"), new byte[] { 1 });
     Check("파일이 생기면 경로", store.PathFor("art-femur")?.EndsWith("art-femur.png") == true);
     Check("이상한 키는 거부", store.PathFor("../evil") is null);
 }

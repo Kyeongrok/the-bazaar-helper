@@ -35,6 +35,12 @@ public partial class MainWindowViewModel : ObservableObject
         _settings = settings;
         _alwaysOnTop = settings.AlwaysOnTop;
         _advisor.ShowCardEffects = settings.ShowCardEffects;
+        CardTiles.ImageWidths = settings.ImageWidths;
+        CardTiles.ImageHeights = settings.ImageHeights;
+        CardTiles.ImageZooms = settings.ImageZooms;
+        CardTiles.ImageOffsetsX = settings.ImageOffsetsX;
+        CardTiles.ImageOffsetsY = settings.ImageOffsetsY;
+        _advisor.ShowGameOverlay = settings.ShowGameOverlay;
 
         _advisor.SnapshotApplied += snapshot =>
         {
@@ -121,6 +127,33 @@ public partial class MainWindowViewModel : ObservableObject
         SettingsChanged?.Invoke();
     }
 
+    /// <summary>
+    /// 타이틀바 설치 아이콘: 앱에 들어 있는 플러그인을 게임 폴더(BepInEx\plugins)에 복사한다.
+    /// 게임이 켜져 있으면 DLL이 잠겨 있으므로 끄라고만 알린다. 결과는 타이틀바 상태 글자로 보여 준다.
+    /// </summary>
+    [RelayCommand]
+    private void InstallPlugin()
+    {
+        if (System.Diagnostics.Process.GetProcessesByName("TheBazaar").Length > 0)
+        {
+            ConnectionText = "● 게임을 끈 뒤 플러그인 설치를 누르세요";
+            ConnectionBrush = "#D4A017";
+            return;
+        }
+        try
+        {
+            _installer.Install(_settings.GameDirectory);
+            _pluginOutdated = false;
+            ConnectionText = "● 플러그인 설치됨 — 게임을 실행하세요";
+            ConnectionBrush = "#2EA043";
+        }
+        catch (Exception ex)
+        {
+            ConnectionText = "● 플러그인 설치 실패: " + ex.Message;
+            ConnectionBrush = "#E5534B";
+        }
+    }
+
     /// <summary>The Bazaar의 Steam 앱 번호(steamapps\appmanifest_1617400.acf).</summary>
     private const string SteamAppId = "1617400";
 
@@ -178,6 +211,12 @@ public partial class MainWindowViewModel : ObservableObject
             }
             _settings.Save();
             _advisor.ShowCardEffects = _settings.ShowCardEffects;
+            _advisor.ShowGameOverlay = _settings.ShowGameOverlay;
+            CardTiles.ImageWidths = _settings.ImageWidths;
+            CardTiles.ImageHeights = _settings.ImageHeights;
+            CardTiles.ImageZooms = _settings.ImageZooms;
+            CardTiles.ImageOffsetsX = _settings.ImageOffsetsX;
+            CardTiles.ImageOffsetsY = _settings.ImageOffsetsY;
             _advisor.Refresh();
             _guide.Rebuild();
         }

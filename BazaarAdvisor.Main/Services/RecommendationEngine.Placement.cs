@@ -57,12 +57,9 @@ public sealed partial class RecommendationEngine
                 pairBonus[pair] = pairBonus.GetValueOrDefault(pair) + probability[build.Id] * catalog.Weights.Synergy;
         }
 
-        var chosen = candidates.Count <= ExhaustiveLimit
+        var guideChosen = candidates.Count <= ExhaustiveLimit
             ? ChooseExhaustive(candidates, pairBonus)
             : ChooseGreedy(candidates);
-        // 이기는 힘(전투 시뮬레이션)으로 한 번 더 다듬는다.
-        if (simulator is not null)
-            chosen = ImproveWithSimulation(candidates, chosen, pairBonus, simulator, snapshot.Skills);
 
         // 붙여 둘 쌍: 가능성이 어느 정도 되는 빌드 것만.
         var adjacency = new Dictionary<(string, string), double>();
@@ -71,14 +68,58 @@ public sealed partial class RecommendationEngine
             foreach (var pair in build.Adjacent.Where(p => p.Count == 2).Select(p => PairKey(index, p)).Distinct())
                 adjacency[pair] = adjacency.GetValueOrDefault(pair) + probability[build.Id];
         }
-        var chosenKeys = chosen.Select(c => c.Key).ToHashSet();
-        var activeAdjacency = adjacency
-            .Where(a => a.Key.Item1 != a.Key.Item2 && chosenKeys.Contains(a.Key.Item1) && chosenKeys.Contains(a.Key.Item2))
-            .ToDictionary(a => a.Key, a => a.Value);
 
-        var slots = activeAdjacency.Count > 0
-            ? LayoutAdjacent(chosen, activeAdjacency)
-            : LayoutInPlace(chosen) ?? Pack(OrderByCurrent(chosen));
+        // 구성 하나를 칸에 놓고(가이드 인접 쌍 → 시뮬레이션 순서) 그 배치와 전투력을 낸다.
+        (List<Candidate> Chosen, List<Slot> Slots, string? OrderNote, Dictionary<(string, string), double> Active, double Power) Lay(List<Candidate> chosen)
+        {
+            var chosenKeys = chosen.Select(c => c.Key).ToHashSet();
+            var active = adjacency
+                .Where(a => a.Key.Item1 != a.Key.Item2 && chosenKeys.Contains(a.Key.Item1) && chosenKeys.Contains(a.Key.Item2))
+                .ToDictionary(a => a.Key, a => a.Value);
+            var laid = active.Count > 0
+                ? LayoutAdjacent(chosen, active)
+                : LayoutInPlace(chosen) ?? Pack(OrderByCurrent(chosen));
+            // 인접 효과(옆 아이템 사용 시 치유, 왼쪽 아이템 가속 등)는 순서에 따라 전투력이 달라진다:
+            // 시뮬레이션으로 자리를 바꿔 보며 가장 센 순서를 찾는다.
+            string? note = null;
+            if (simulator is not null && laid.Count >= 2)
+            {
+                var (ordered, before, after) = OrderWithSimulation(laid, simulator, snapshot.Skills);
+                if (ordered is not null)
+                {
+                    var why = NeighborChanges(laid, ordered, simulator.Database, cardName);
+                    laid = ordered;
+                    note = $"자리 순서 최적화(인접 효과): 전투력 {before:0} → {after:0} (+{after - before:0})" +
+                           (why.Count > 0 ? " — " + string.Join(" · ", why) : "");
+                }
+            }
+            var power = simulator?.Run(laid.OrderBy(x => x.Socket).Select(x => x.Item.Card), snapshot.Skills).Power ?? 0;
+            return (chosen, laid, note, active, power);
+        }
+
+        var guideSet = simulator is not null
+            ? ImproveWithSimulation(candidates, guideChosen, pairBonus, simulator, snapshot.Skills)
+            : guideChosen;
+        var layout = Lay(guideSet);
+        // 이기는 게 목표: 가이드에서 출발한 구성이 지금 보드에서 출발해 다듬은 구성보다 약하면 지금 보드 쪽을 쓴다.
+        if (simulator is not null)
+        {
+            var current = candidates.Where(c => !c.InStash).ToList();
+            if (current.Count > 0)
+            {
+                var nowSet = ImproveWithSimulation(candidates, current, pairBonus, simulator, snapshot.Skills);
+                if (!nowSet.ToHashSet().SetEquals(guideSet))
+                {
+                    var fromNow = Lay(nowSet);
+                    if (fromNow.Power > layout.Power + 0.5)
+                        layout = fromNow;
+                }
+            }
+        }
+        var chosen = layout.Chosen;
+        var slots = layout.Slots;
+        var orderNote = layout.OrderNote;
+        var activeAdjacency = layout.Active;
 
         var placed = slots
             .OrderBy(s => s.Socket)
@@ -98,6 +139,8 @@ public sealed partial class RecommendationEngine
         var fromStash = placed.Where(p => p.FromStash).Select(p => p.Card).ToList();
 
         var notes = new List<string>();
+        if (orderNote is not null)
+            notes.Add(orderNote);
         foreach (var (pair, _) in activeAdjacency.OrderByDescending(a => a.Value))
         {
             var a = placed.First(p => index.Key(p.Card.DisplayName) == pair.Item1);
@@ -113,6 +156,9 @@ public sealed partial class RecommendationEngine
             var a = placed.FirstOrDefault(p => index.Key(p.Card.DisplayName) == pair.Item1);
             var b = placed.FirstOrDefault(p => index.Key(p.Card.DisplayName) == pair.Item2);
             if (a is null || b is null || ReferenceEquals(a, b))
+                continue;
+            // 둘 다 이미 보드에 있던 쌍은 이 배치가 새로 켜는 게 아니다(자리 바꾸기 이유로 오해하게 됨).
+            if (!a.FromStash && !b.FromStash)
                 continue;
             var na = cardName(a.Card.DisplayName);
             var nb = cardName(b.Card.DisplayName);
@@ -355,6 +401,62 @@ public sealed partial class RecommendationEngine
         .ThenByDescending(c => c.Value)
         .ToList();
 
+    /// <summary>
+    /// 아이템 순서를 바꿔(두 개 맞바꾸기, 하나를 다른 자리로 옮기기) 전투 시뮬레이션 힘이 가장 큰 순서를 찾는다.
+    /// 지금 배치보다 조금이라도 세면 바꾼다(자리 바꾸기는 쉽다).
+    /// </summary>
+    private static (List<Slot>? Slots, double Before, double After) OrderWithSimulation(
+        List<Slot> slots, BattleSimulator simulator, IReadOnlyList<CardInfo> skills)
+    {
+        var order = slots.OrderBy(s => s.Socket).Select(s => s.Item).ToList();
+        double Power(List<Candidate> o) => simulator.Run(o.Select(c => c.Card), skills).Power;
+
+        var before = Power(order);
+        var best = before;
+        for (var round = 0; round < 4; round++)
+        {
+            List<Candidate>? bestOrder = null;
+            var roundBest = best;
+            void Try(List<Candidate> o)
+            {
+                var p = Power(o);
+                if (p > roundBest + 0.5)
+                {
+                    roundBest = p;
+                    bestOrder = o;
+                }
+            }
+            for (var i = 0; i < order.Count; i++)
+            {
+                for (var j = i + 1; j < order.Count; j++)
+                {
+                    var swapped = order.ToList();
+                    (swapped[i], swapped[j]) = (swapped[j], swapped[i]);
+                    Try(swapped);
+                }
+                for (var k = 0; k < order.Count; k++)
+                {
+                    if (Math.Abs(k - i) <= 1)
+                        continue; // 이웃과 자리 바꾸기는 위 맞바꾸기와 같다.
+                    var moved = order.ToList();
+                    var item = moved[i];
+                    moved.RemoveAt(i);
+                    moved.Insert(k > i ? k - 1 : k, item);
+                    Try(moved);
+                }
+            }
+            if (bestOrder is null)
+                break;
+            order = bestOrder;
+            best = roundBest;
+        }
+
+        // 자리 바꾸기는 쉬우니 조금이라도 세면 바꾼다(시뮬레이션 반올림 오차만 무시).
+        if (best - before < 1)
+            return (null, before, before);
+        return (Pack(order), before, best);
+    }
+
     private static List<Slot> Pack(List<Candidate> ordered)
     {
         var slots = new List<Slot>();
@@ -401,6 +503,37 @@ public sealed partial class RecommendationEngine
     {
         var role = index.GetRole(guide, card);
         return role is null ? null : RoleLabel(role.Value);
+    }
+
+    /// <summary>
+    /// 자리를 바꾸면 달라지는 인접 효과: 위치로 대상을 고르는 카드(왼쪽 · 오른쪽 · 양옆)마다 그 이웃이 어떻게 바뀌는지.
+    /// 예: "절구 오른쪽: 마법 융단 → 타지디안 단검".
+    /// </summary>
+    private static List<string> NeighborChanges(List<Slot> before, List<Slot> after, ICardDatabase db, Func<string, string> cardName)
+    {
+        static List<CardInfo> Order(List<Slot> s) => s.OrderBy(x => x.Socket).Select(x => x.Item.Card).ToList();
+        var b = Order(before);
+        var a = Order(after);
+        string Name(CardInfo? c) => c is null ? "없음" : cardName(c.DisplayName);
+        var result = new List<string>();
+        foreach (var card in a)
+        {
+            var entry = db.FindById(card.TemplateId) ?? db.Find(card.DisplayName);
+            var raw = (entry?.Abilities?.GetRawText() ?? "") + (entry?.Auras?.GetRawText() ?? "");
+            if (!raw.Contains("TTargetCardPositional"))
+                continue;
+            var left = raw.Contains("\"LeftCard\"") || raw.Contains("\"Neighbor\"");
+            var right = raw.Contains("\"RightCard\"") || raw.Contains("\"Neighbor\"");
+            int ib = b.IndexOf(card), ia = a.IndexOf(card);
+            if (ib < 0)
+                continue;
+            CardInfo? At(List<CardInfo> list, int i) => i >= 0 && i < list.Count ? list[i] : null;
+            if (left && At(b, ib - 1) != At(a, ia - 1))
+                result.Add($"{Name(card)} 왼쪽: {Name(At(b, ib - 1))} → {Name(At(a, ia - 1))}");
+            if (right && At(b, ib + 1) != At(a, ia + 1))
+                result.Add($"{Name(card)} 오른쪽: {Name(At(b, ib + 1))} → {Name(At(a, ia + 1))}");
+        }
+        return result.Take(4).ToList();
     }
 
     private sealed record Candidate(CardInfo Card, string Key, int Width, bool InStash, double Value);

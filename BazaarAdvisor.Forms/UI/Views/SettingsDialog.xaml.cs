@@ -25,6 +25,10 @@ public partial class SettingsDialog : Window
         OpacitySlider.Value = settings.BackgroundOpacity;
         FontSizeSlider.Value = settings.FontSizeOffset;
         ShowCardEffectsCheckBox.IsChecked = settings.ShowCardEffects;
+        ShowGameOverlayCheckBox.IsChecked = settings.ShowGameOverlay;
+        ShowTileSizes(settings.ImageWidths, settings.ImageHeights, settings.ImageZooms, settings.ImageOffsetsX, settings.ImageOffsetsY);
+        WindowLeftTextBox.Text = settings.WindowLeft?.ToString("0") ?? "";
+        WindowTopTextBox.Text = settings.WindowTop?.ToString("0") ?? "";
         FontSizeText.Text = FontSizeLabel(settings.FontSizeOffset);
         OpacityText.Text = $"{settings.BackgroundOpacity:P0}";
         LanguageComboBox.SelectedItem = LanguageComboBox.Items
@@ -78,6 +82,40 @@ public partial class SettingsDialog : Window
             GameDirectoryTextBox.Text = dialog.FolderName;
     }
 
+    private void ShowTileSizes(double[] widths, double[] heights, double[] zooms, double[] offsetsX, double[] offsetsY)
+    {
+        var tileW = new[] { TileW0, TileW1, TileW2 };
+        var tileH = new[] { TileH0, TileH1, TileH2 };
+        var tileZ = new[] { TileZ0, TileZ1, TileZ2 };
+        var tileX = new[] { TileX0, TileX1, TileX2 };
+        var tileY = new[] { TileY0, TileY1, TileY2 };
+        for (var i = 0; i < 3; i++)
+        {
+            tileX[i].Text = offsetsX[i].ToString("0");
+            tileY[i].Text = offsetsY[i].ToString("0");
+            tileW[i].Text = widths[i].ToString("0");
+            tileH[i].Text = heights[i].ToString("0");
+            tileZ[i].Text = zooms[i].ToString("0");
+        }
+    }
+
+    private void OnTileDefaultClick(object sender, RoutedEventArgs e) =>
+        ShowTileSizes(new double[] { 72, 156, 240 }, new double[] { 156, 156, 156 }, new double[] { 100, 100, 100 }, new double[3], new double[3]);
+
+    private void OnCurrentPositionClick(object sender, RoutedEventArgs e)
+    {
+        if ((Owner ?? Application.Current.MainWindow) is not { } main)
+            return;
+        WindowLeftTextBox.Text = main.Left.ToString("0");
+        WindowTopTextBox.Text = main.Top.ToString("0");
+    }
+
+    private void OnClearPositionClick(object sender, RoutedEventArgs e)
+    {
+        WindowLeftTextBox.Text = "";
+        WindowTopTextBox.Text = "";
+    }
+
     private void OnInstallClick(object sender, RoutedEventArgs e)
     {
         try
@@ -99,6 +137,29 @@ public partial class SettingsDialog : Window
         _settings.GameDirectory = string.IsNullOrEmpty(dir) ? PluginInstaller.DefaultGameDirectory : dir;
         _settings.BackgroundOpacity = Math.Clamp(OpacitySlider.Value, AppSettings.MinimumBackgroundOpacity, 1.0);
         _settings.ShowCardEffects = ShowCardEffectsCheckBox.IsChecked == true;
+        _settings.ShowGameOverlay = ShowGameOverlayCheckBox.IsChecked == true;
+        var tileW = new[] { TileW0, TileW1, TileW2 };
+        var tileH = new[] { TileH0, TileH1, TileH2 };
+        var tileZ = new[] { TileZ0, TileZ1, TileZ2 };
+        var tileX = new[] { TileX0, TileX1, TileX2 };
+        var tileY = new[] { TileY0, TileY1, TileY2 };
+        for (var i = 0; i < 3; i++)
+        {
+            if (double.TryParse(tileX[i].Text.Trim(), out var ox))
+                _settings.ImageOffsetsX[i] = Math.Clamp(ox, -300, 300);
+            if (double.TryParse(tileY[i].Text.Trim(), out var oy))
+                _settings.ImageOffsetsY[i] = Math.Clamp(oy, -300, 300);
+            if (double.TryParse(tileZ[i].Text.Trim(), out var z))
+                _settings.ImageZooms[i] = Math.Clamp(z, 50, 400);
+            if (double.TryParse(tileW[i].Text.Trim(), out var w))
+                _settings.ImageWidths[i] = Math.Clamp(w, 20, 600);
+            if (double.TryParse(tileH[i].Text.Trim(), out var h))
+                _settings.ImageHeights[i] = Math.Clamp(h, 20, 600);
+        }
+        _settings.WindowLeft = double.TryParse(WindowLeftTextBox.Text.Trim(), out var x) ? x : null;
+        _settings.WindowTop = double.TryParse(WindowTopTextBox.Text.Trim(), out var y) ? y : null;
+        if (_settings.WindowLeft is null || _settings.WindowTop is null)
+            _settings.WindowLeft = _settings.WindowTop = null;
         _settings.FontSizeOffset = Math.Clamp(FontSizeSlider.Value, AppSettings.MinimumFontSizeOffset, AppSettings.MaximumFontSizeOffset);
         _settings.Language = (LanguageComboBox.SelectedItem as System.Windows.Controls.ComboBoxItem)?.Tag as string ?? "ko-KR";
         DialogResult = true;
