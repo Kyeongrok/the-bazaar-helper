@@ -32,6 +32,13 @@ public sealed class GameSnapshot
     /// <summary>지금 고를 수 있는 카드(상점 아이템, 레벨업 스킬, 이벤트/상인 선택지 등).</summary>
     [JsonPropertyName("selection")] public List<CardInfo> Selection { get; set; } = new();
 
+    /// <summary>전투 중 / 전투 직후(결과 화면).</summary>
+    [JsonPropertyName("inCombat")] public bool InCombat { get; set; }
+    [JsonPropertyName("inPostCombat")] public bool InPostCombat { get; set; }
+
+    /// <summary>지금(또는 방금) 싸운 상대. 옛 플러그인이면 null.</summary>
+    [JsonPropertyName("opponent")] public OpponentInfo? Opponent { get; set; }
+
     public int Gold => Attribute("Gold");
     public int Level => Attribute("Level");
     public int Health => Attribute("Health");
@@ -39,6 +46,18 @@ public sealed class GameSnapshot
     public int Income => Attribute("Income");
 
     public int Attribute(string name) => Attributes.TryGetValue(name, out var v) ? v : 0;
+}
+
+public sealed class OpponentInfo
+{
+    [JsonPropertyName("name")] public string? Name { get; set; }
+    [JsonPropertyName("level")] public int? Level { get; set; }
+    [JsonPropertyName("hero")] public string? Hero { get; set; }
+    [JsonPropertyName("attributes")] public Dictionary<string, int> Attributes { get; set; } = new();
+    [JsonPropertyName("board")] public List<CardInfo> Board { get; set; } = new();
+    [JsonPropertyName("skills")] public List<CardInfo> Skills { get; set; } = new();
+
+    [JsonIgnore] public int HealthMax => Attributes.TryGetValue("HealthMax", out var v) ? v : 0;
 }
 
 public sealed class CardInfo

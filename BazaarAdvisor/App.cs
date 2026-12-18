@@ -55,6 +55,8 @@ public class App : Application
 
         // 카드 그림: 게임 카드 DB(cards.json)로 이름 → ArtKey를 찾고, 플러그인이 저장한 PNG를 읽는다.
         services.AddSingleton<ICardDatabase, CardDatabase>();
+        services.AddSingleton<BattleSimulator>();
+        services.AddSingleton<BattleLog>();
         services.AddSingleton<IImageStore>(_ =>
         {
             var store = new ImageStore();

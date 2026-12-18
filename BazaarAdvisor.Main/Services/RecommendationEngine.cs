@@ -32,9 +32,9 @@ public sealed partial class RecommendationEngine
         var target = buildScores[0].RawScore > 0 ? buildScores[0] : null;
         var probability = buildScores.ToDictionary(b => b.Guide.Id, b => b.Probability);
 
-        var options = ScoreOptions(snapshot, catalog, index, ownedKeys, probability, cardName);
+        var options = AddCombat(snapshot, ScoreOptions(snapshot, catalog, index, ownedKeys, probability, cardName), cardName);
         var ownedAdvice = AdviseOwned(owned, catalog, index, probability, target);
-        var placement = PlanPlacement(snapshot, catalog, index, probability, target, cardName);
+        var placement = PlanPlacement(snapshot, catalog, index, probability, target, cardName, _simulator);
 
         var missing = new List<string>();
         if (target is not null)

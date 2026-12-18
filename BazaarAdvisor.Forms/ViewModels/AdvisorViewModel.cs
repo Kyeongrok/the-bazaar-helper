@@ -26,15 +26,22 @@ public partial class AdvisorViewModel : ObservableObject
         RecommendationEngine engine,
         CardPresenter presenter,
         IImageStore images,
-        ICardDatabase cards)
+        ICardDatabase cards,
+        BattleLog battles)
     {
         _cards = cards;
+        _battles = battles;
         _watcher = watcher;
         _catalogs = catalogs;
         _engine = engine;
         _presenter = presenter;
         _watcher.SnapshotChanged += snapshot =>
+        {
+            _battles.Observe(snapshot);
             Application.Current?.Dispatcher.InvokeAsync(() => Apply(snapshot));
+        };
+        _battles.Recorded += _ => Application.Current?.Dispatcher.InvokeAsync(LoadBattles);
+        LoadBattles();
 
         // 플러그인이 새 카드 그림을 저장하면 같은 상태로 다시 그려 그림을 채운다.
         images.ImagesChanged += () => Application.Current?.Dispatcher.InvokeAsync(Refresh);
@@ -63,6 +70,13 @@ public partial class AdvisorViewModel : ObservableObject
     [ObservableProperty]
     private bool _hasPlacementEffect;
 
+    /// <summary>추천 배치로 30초 전투에서 내는 양(피해·독·재생·빙결 …).</summary>
+    [ObservableProperty]
+    private string _placementPerformance = "";
+
+    [ObservableProperty]
+    private bool _hasPlacementPerformance;
+
     /// <summary>보드 폭(10칸) — 배치 추천 보드를 그릴 때 쓴다.</summary>
     public double PlacementBoardWidth => RecommendationBoardSlots * PlacedRow.SlotWidth;
 
@@ -74,6 +88,59 @@ public partial class AdvisorViewModel : ObservableObject
 
     [RelayCommand]
     private void ToggleDetail() => IsDetailVisible = !IsDetailVisible;
+
+    /// <summary>목표 빌드·빌드 가능성 펼침 여부. 기본은 접힘(배치·선택지가 메인).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(BuildArrow))]
+    private bool _isBuildExpanded;
+
+    public string BuildArrow => IsBuildExpanded ? "▼" : "▶";
+
+    [RelayCommand]
+    private void ToggleBuild() => IsBuildExpanded = !IsBuildExpanded;
+
+    private readonly BattleLog _battles;
+
+    /// <summary>최근 전투 기록(최신이 먼저).</summary>
+    public ObservableCollection<BattleRow> Battles { get; } = new();
+
+    [ObservableProperty]
+    private bool _hasBattles;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(BattlesArrow))]
+    private bool _isBattlesExpanded;
+
+    public string BattlesArrow => IsBattlesExpanded ? "▼" : "▶";
+
+    public string BattlesTitle => HasBattles ? $" 전투 기록 ({Battles.Count})" : " 전투 기록";
+
+    [RelayCommand]
+    private void ToggleBattles() => IsBattlesExpanded = !IsBattlesExpanded;
+
+    [RelayCommand]
+    private void OpenBattleFile()
+    {
+        if (File.Exists(_battles.FilePath))
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(_battles.FilePath) { UseShellExecute = true });
+    }
+
+    private void LoadBattles()
+    {
+        Replace(Battles, _battles.Recent().Select(r => new BattleRow(r, _presenter.Name)));
+        HasBattles = Battles.Count > 0;
+        OnPropertyChanged(nameof(BattlesTitle));
+    }
+
+    /// <summary>내 카드 목록 펼침 여부. 게임 화면에서도 보이는 정보라 기본은 접힘.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(OwnedArrow))]
+    private bool _isOwnedExpanded;
+
+    public string OwnedArrow => IsOwnedExpanded ? "▼" : "▶";
+
+    [RelayCommand]
+    private void ToggleOwned() => IsOwnedExpanded = !IsOwnedExpanded;
 
     [ObservableProperty]
     private bool _hasPlacement;
@@ -176,8 +243,13 @@ public partial class AdvisorViewModel : ObservableObject
         Process.Start(new ProcessStartInfo(_catalogs.UserFolder) { UseShellExecute = true });
     }
 
-    private void Apply(GameSnapshot snapshot)
+    private int _applyVersion;
+
+    /// <summary>상태가 바뀌면 다시 계산한다. 전투 시뮬레이션이 1초 가까이 걸릴 수 있어 계산은 백그라운드에서 하고,
+    /// 그 사이 새 상태가 오면 늦게 끝난 옛 결과는 버린다.</summary>
+    private async void Apply(GameSnapshot snapshot)
     {
+        var version = ++_applyVersion;
         Snapshot = snapshot;
         HasSnapshot = true;
 
@@ -202,12 +274,26 @@ public partial class AdvisorViewModel : ObservableObject
             return;
         }
 
-        var result = _engine.Analyze(snapshot, catalog, _presenter.Name);
+        AdvisorResult result;
+        try
+        {
+            result = await Task.Run(() => _engine.Analyze(snapshot, catalog, _presenter.Name));
+        }
+        catch (Exception ex)
+        {
+            Notes.Clear();
+            Notes.Add($"추천 계산 중 오류: {ex.Message}");
+            HasNotes = true;
+            return;
+        }
+        if (version != _applyVersion)
+            return;
         Replace(Builds, result.Builds.Select(b => new BuildRow(b, ReferenceEquals(b, result.Target), _presenter)));
-        Replace(Options, result.Options.Select(o => new OptionRow(o, _presenter)));
+        Replace(Options, result.Options.Select(o => OptionRowFor(o, snapshot)));
         Replace(Owned, result.Owned.Select(o => new OwnedRow(o, _presenter)));
         Replace(Notes, result.Notes);
-        Replace(Tips, result.Target?.Guide.Tips ?? (IEnumerable<string>)Array.Empty<string>());
+        Replace(Tips, (result.Target?.Guide.Tips ?? (IEnumerable<string>)Array.Empty<string>())
+            .Select(tip => _presenter.Localize(tip, GuideCardNames(catalog))));
         ApplyPlacement(result.Placement);
 
         HasOptions = Options.Count > 0;
@@ -220,6 +306,20 @@ public partial class AdvisorViewModel : ObservableObject
         HasMissing = result.MissingCore.Count > 0;
 
         SnapshotApplied?.Invoke(snapshot);
+    }
+
+    /// <summary>선택지 한 장: 카드 설명(수치 채움), 30초 수치, 내 보드와의 상호작용까지.</summary>
+    private OptionRow OptionRowFor(OptionAdvice advice, GameSnapshot snapshot)
+    {
+        var card = advice.Card;
+        if (!card.IsItem && !card.IsSkill)
+            return new OptionRow(advice, _presenter);
+        var lines = CardText.Lines(card, _cards, _presenter.Name).ToList();
+        var stats = card.IsItem ? CombatEstimate.Format(CombatEstimate.OfCard(card, _cards)) : "";
+        if (stats.Length > 0)
+            lines.Add($"30초 동안: {stats}");
+        var board = snapshot.Board.Where(c => c.IsItem).Concat(snapshot.Skills);
+        return new OptionRow(advice, _presenter, string.Join("\n", lines), CardText.BoardInteraction(card, board, _cards));
     }
 
     private void ApplyPlacement(PlacementPlan plan)
@@ -253,10 +353,56 @@ public partial class AdvisorViewModel : ObservableObject
         var before = CombatEstimate.Total(Snapshot?.Board.Where(c => c.IsItem) ?? Enumerable.Empty<CardInfo>(), _cards);
         var after = CombatEstimate.Total(plan.Board.Select(p => p.Card), _cards);
         var diff = CombatEstimate.Difference(before, after);
-        PlacementEffect = diff.Length == 0 ? "" : $"30초 전투 기준: {diff}";
+        var performance = CombatEstimate.Format(after);
+        // 전투 시뮬레이션 결과가 있으면(시너지·패시브·스킬 포함) 그것을 쓴다.
+        if (plan.Planned is { } planned)
+        {
+            performance = BattleSummary(planned);
+            diff = plan.Current is { } current && !plan.Unchanged ? BattleDifference(current, planned) : "";
+        }
+        PlacementPerformance = performance.Length == 0 ? "" : $"이 배치로 30초 동안: {performance}";
+        HasPlacementPerformance = performance.Length > 0;
+        PlacementEffect = diff;
         HasPlacementEffect = diff.Length > 0;
         Replace(PlacementNotes, plan.Notes);
         HasPlacement = plan.Board.Count > 0;
+    }
+
+    /// <summary>가이드에 나오는 모든 카드·스킬 이름(팁 문장 번역용).</summary>
+    internal static IEnumerable<string> GuideCardNames(BuildCatalog catalog) => catalog.Builds
+        .SelectMany(b => b.Core.Concat(b.Early).Concat(b.Mid).Concat(b.Late).Concat(b.Support).Concat(b.Filler)
+            .Concat(b.SkillsKey).Concat(b.SkillsOk))
+        .Concat(catalog.Aliases.Keys);
+
+    /// <summary>"총 피해 4743 (피해 2311 · 독 피해 2432) · 버티기 780 · 빙결 10초" 식 요약.</summary>
+    private static string BattleSummary(BattleResult r)
+    {
+        double T(string k) => r.Totals.TryGetValue(k, out var v) ? v : 0;
+        var damageParts = new[] { ("피해", T("피해")), ("독 피해", T("독 피해")), ("화상 피해", T("화상 피해")) }
+            .Where(x => x.Item2 >= 0.5).Select(x => $"{x.Item1} {x.Item2:0}");
+        var parts = new List<string> { $"총 피해 {r.TotalDamage:0}" + (r.TotalDamage > 0 ? $" ({string.Join(" · ", damageParts)})" : "") };
+        if (r.Sustain >= 0.5)
+            parts.Add($"버티기 {r.Sustain:0}");
+        if (T("빙결") >= 0.05)
+            parts.Add($"빙결 {T("빙결"):0.#}초");
+        if (T("감속") >= 0.05)
+            parts.Add($"감속 {T("감속"):0.#}초");
+        return string.Join(" · ", parts);
+    }
+
+    private static string BattleDifference(BattleResult before, BattleResult after)
+    {
+        var parts = new List<string>();
+        void Part(string label, double delta, string unit = "")
+        {
+            if (Math.Abs(delta) >= (unit.Length > 0 ? 0.05 : 0.5))
+                parts.Add($"{label} {(delta > 0 ? "+" : "−")}{Math.Abs(delta):0.#}{unit}");
+        }
+        Part("전투력", after.Power - before.Power);
+        Part("총 피해", after.TotalDamage - before.TotalDamage);
+        Part("버티기", after.Sustain - before.Sustain);
+        Part("묶기", after.Control - before.Control, "초");
+        return string.Join(" · ", parts);
     }
 
     private void Clear()

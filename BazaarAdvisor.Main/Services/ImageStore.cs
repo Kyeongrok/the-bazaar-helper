@@ -14,16 +14,20 @@ public interface IImageStore : IDisposable
 }
 
 /// <summary>
-/// 플러그인이 저장한 카드 그림(%LocalAppData%\BazaarAdvisor\images\&lt;ArtKey&gt;.png)을 찾는다.
+/// 플러그인이 저장한 카드 그림(%LocalAppData%\BazaarAdvisor\cards\&lt;ArtKey&gt;.png)을 찾는다.
 /// 없는 그림은 wanted.txt에 적어 두면 게임 안 플러그인이 한 장씩 만들어 준다.
 /// </summary>
 public sealed class ImageStore : IImageStore
 {
     private readonly string _imageDir;
+
+    /// <summary>예전 플러그인이 저장하던 폴더(레이어 한 장짜리 그림). 새 그림이 없을 때만 대신 쓴다.</summary>
+    private readonly string _legacyDir;
     private readonly string _wantedPath;
     private readonly object _gate = new();
     private readonly HashSet<string> _wanted = new();
     private FileSystemWatcher? _watcher;
+    private FileSystemWatcher? _legacyWatcher;
     private Timer? _debounce;
 
     public ImageStore()
@@ -33,7 +37,9 @@ public sealed class ImageStore : IImageStore
 
     public ImageStore(string baseDir)
     {
-        _imageDir = Path.Combine(baseDir, "images");
+        // 플러그인 ArtExporter.ImageFolder와 같은 이름. 예전 "images"는 레이어 한 장만 저장한 그림이라 쓰지 않는다.
+        _imageDir = Path.Combine(baseDir, "cards");
+        _legacyDir = Path.Combine(baseDir, "images");
         _wantedPath = Path.Combine(baseDir, "wanted.txt");
         try
         {
@@ -58,6 +64,17 @@ public sealed class ImageStore : IImageStore
         };
         _watcher.Created += (_, _) => _debounce.Change(700, Timeout.Infinite);
         _watcher.Renamed += (_, _) => _debounce.Change(700, Timeout.Infinite);
+        // 옛 플러그인이 아직 깔려 있으면 그림이 images\ 에 생긴다. 그것도 보고 다시 그린다.
+        if (Directory.Exists(_legacyDir))
+        {
+            _legacyWatcher = new FileSystemWatcher(_legacyDir, "*.png")
+            {
+                NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite,
+                EnableRaisingEvents = true,
+            };
+            _legacyWatcher.Created += (_, _) => _debounce.Change(700, Timeout.Infinite);
+            _legacyWatcher.Renamed += (_, _) => _debounce.Change(700, Timeout.Infinite);
+        }
     }
 
     public string? PathFor(string? artKey)
@@ -68,7 +85,9 @@ public sealed class ImageStore : IImageStore
         if (File.Exists(path))
             return path;
         Want(artKey);
-        return null;
+        // 플러그인을 아직 새로 설치하지 않았으면 옛 그림이라도 보여 준다(새 그림이 생기면 ImagesChanged로 바뀜).
+        var legacy = Path.Combine(_legacyDir, artKey + ".png");
+        return File.Exists(legacy) ? legacy : null;
     }
 
     private void Want(string artKey)
@@ -93,6 +112,7 @@ public sealed class ImageStore : IImageStore
     public void Dispose()
     {
         _watcher?.Dispose();
+        _legacyWatcher?.Dispose();
         _debounce?.Dispose();
     }
 }

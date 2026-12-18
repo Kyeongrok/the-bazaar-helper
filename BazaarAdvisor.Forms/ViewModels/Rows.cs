@@ -1,5 +1,6 @@
 using System.Windows.Media;
 using BazaarAdvisor.Main.Models;
+using BazaarAdvisor.Main.Services;
 
 namespace BazaarAdvisor.Forms.ViewModels;
 
@@ -36,15 +37,21 @@ public sealed class BuildRow
 /// <summary>현재 선택지 한 장.</summary>
 public sealed class OptionRow
 {
-    public OptionRow(OptionAdvice advice, CardPresenter presenter)
+    /// <param name="effect">카드 설명(수치 채움) 여러 줄. 모르면 빈 문자열.</param>
+    /// <param name="interaction">내 보드와 맞물리는 효과(예: 독 24회 → 피해 +480). 없으면 null.</param>
+    public OptionRow(OptionAdvice advice, CardPresenter presenter, string effect = "", string? interaction = null)
     {
+        EffectText = effect;
+        HasEffect = effect.Length > 0;
+        InteractionText = interaction ?? "";
+        HasInteraction = InteractionText.Length > 0;
         var card = advice.Card;
         RankText = advice.Rank.ToString();
         Name = presenter.Name(card.DisplayName);
         SubName = presenter.SubName(card.DisplayName);
         Image = presenter.Image(card.ArtKey, card.DisplayName);
         HasImage = Image is not null;
-        Initial = Name.Length > 0 ? Name[..1] : "?";
+        Initial = HasImage || Name.Length == 0 ? "" : Name[..1];
         TypeText = TypeLabel(card.Type);
         TierText = presenter.Term(card.Tier);
         TierBrush = TierColor(card.Tier);
@@ -69,6 +76,15 @@ public sealed class OptionRow
     }
 
     public string RankText { get; }
+
+    /// <summary>카드가 실제로 하는 일(게임 설명 문장, 이 티어의 수치).</summary>
+    public string EffectText { get; }
+    public bool HasEffect { get; }
+
+    /// <summary>내 보드와 맞물려 커지는 효과.</summary>
+    public string InteractionText { get; }
+    public bool HasInteraction { get; }
+
     public string Name { get; }
 
     /// <summary>번역됐을 때 영어 원문(작게).</summary>
@@ -157,7 +173,7 @@ public sealed class PlacedRow
         Name = presenter.Name(card.DisplayName);
         Image = presenter.Image(card.ArtKey, card.DisplayName);
         HasImage = Image is not null;
-        Initial = Name.Length > 0 ? Name[..1] : "?";
+        Initial = HasImage || Name.Length == 0 ? "" : Name[..1];
         Width = placed.Width * SlotWidth - 4;
         BorderBrush = placed.FromStash ? "#2EA043" : placed.Moved ? "#0078D4" : OptionRow.TierColor(card.Tier);
         MarkText = placed.FromStash ? "▲ 보관함에서" : placed.Moved ? "↔ 자리 이동" : placed.Role ?? "";
@@ -224,7 +240,7 @@ public sealed class GuideItem
         SubName = presenter.SubName(english);
         Image = presenter.Image(null, english);
         HasImage = Image is not null;
-        Initial = Name.Length > 0 ? Name[..1] : "?";
+        Initial = HasImage || Name.Length == 0 ? "" : Name[..1];
         DbUrl = CardPresenter.DbUrl(english, isSkill ? "Skill" : "Item");
     }
 
@@ -241,4 +257,35 @@ public sealed record GuideSection(string Title, IReadOnlyList<GuideItem> Items, 
 {
     public bool HasItems => Items.Count > 0;
     public bool HasBody => Body.Length > 0;
+}
+
+/// <summary>전투 기록 한 줄.</summary>
+public sealed class BattleRow
+{
+    public BattleRow(BattleRecord r, Func<string, string> name)
+    {
+        string Names(IEnumerable<BattleCard> cards) => string.Join(", ", cards.Select(c => name(c.Name ?? "?")));
+        ResultText = r.Win ? "승" : "패";
+        ResultBrush = r.Win ? "#4CAF50" : "#E57373";
+        var who = r.Opponent is null
+            ? "상대 정보 없음(플러그인 업데이트 필요)"
+            : (string.IsNullOrEmpty(r.Opponent.Name) ? "" : r.Opponent.Name + " ") + $"({r.Opponent.Hero}" +
+              (r.Opponent.HealthMax > 0 ? $", HP {r.Opponent.HealthMax}" : "") + ")";
+        Title = $"{r.Day}일차 {r.Hour}시 · {who} · {r.Record}";
+        TimeText = r.Time.ToString("MM-dd HH:mm");
+        MineText = "내 보드: " + Names(r.Board);
+        TheirsText = r.Opponent is null ? "" : "상대 보드: " + Names(r.Opponent.Board) +
+                     (r.Opponent.Skills.Count > 0 ? " · 스킬: " + Names(r.Opponent.Skills) : "");
+        PredictionText = r.Predicted is { } p ? $"30초 피해 예측: 나 {p.MyDamage30:0} / 상대 {p.TheirDamage30:0}" : "";
+    }
+
+    public string ResultText { get; }
+    public string ResultBrush { get; }
+    public string Title { get; }
+    public string TimeText { get; }
+    public string MineText { get; }
+    public string TheirsText { get; }
+    public string PredictionText { get; }
+    public bool HasTheirs => TheirsText.Length > 0;
+    public bool HasPrediction => PredictionText.Length > 0;
 }

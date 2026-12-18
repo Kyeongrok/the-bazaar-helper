@@ -114,7 +114,9 @@ public partial class GuideViewModel : ObservableObject
             $"{(e.Key == "*" ? "아무 아이템" : N(e.Key))}: {string.Join("/", e.Value.Select(_presenter.Term))}"));
         Text("업그레이드 우선", value.UpgradePriority.Select(N));
         Text("결정 시점", new[] { $"{value.CommitByDay}일차까지" });
-        Text("팁", value.Tips.Select(t => "• " + t));
+        var names = value.Core.Concat(value.Early).Concat(value.Mid).Concat(value.Late).Concat(value.Support)
+            .Concat(value.Filler).Concat(value.SkillsKey).Concat(value.SkillsOk).ToList();
+        Text("팁", value.Tips.Select(t => "• " + _presenter.Localize(t, names)));
     }
 
     [RelayCommand]

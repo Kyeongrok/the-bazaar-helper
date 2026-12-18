@@ -9,17 +9,22 @@ public partial class SettingsDialog : Window
     private readonly AppSettings _settings;
     private readonly IPluginInstaller _installer;
     private readonly Action<double>? _previewOpacity;
+    private readonly Action<double>? _previewFontSize;
 
     /// <param name="previewOpacity">슬라이더를 움직이는 동안 창에 바로 반영(취소하면 호출한 쪽이 원래 값으로 되돌림).</param>
-    public SettingsDialog(AppSettings settings, IPluginInstaller installer, string statePath, Action<double>? previewOpacity = null)
+    public SettingsDialog(AppSettings settings, IPluginInstaller installer, string statePath, Action<double>? previewOpacity = null,
+        Action<double>? previewFontSize = null)
     {
         InitializeComponent();
         _settings = settings;
         _installer = installer;
         _previewOpacity = previewOpacity;
+        _previewFontSize = previewFontSize;
 
         GameDirectoryTextBox.Text = settings.GameDirectory;
         OpacitySlider.Value = settings.BackgroundOpacity;
+        FontSizeSlider.Value = settings.FontSizeOffset;
+        FontSizeText.Text = FontSizeLabel(settings.FontSizeOffset);
         OpacityText.Text = $"{settings.BackgroundOpacity:P0}";
         LanguageComboBox.SelectedItem = LanguageComboBox.Items
             .OfType<System.Windows.Controls.ComboBoxItem>()
@@ -49,6 +54,17 @@ public partial class SettingsDialog : Window
         OpacityText.Text = $"{e.NewValue:P0}";
         _previewOpacity?.Invoke(e.NewValue);
     }
+
+    private void OnFontSizeChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        // InitializeComponent 중(값 초기화)에는 아직 텍스트가 없다.
+        if (FontSizeText is null)
+            return;
+        FontSizeText.Text = FontSizeLabel(e.NewValue);
+        _previewFontSize?.Invoke(e.NewValue);
+    }
+
+    private static string FontSizeLabel(double offset) => offset > 0 ? $"+{offset:0}" : $"{offset:0}";
 
     private void OnBrowseClick(object sender, RoutedEventArgs e)
     {
@@ -81,6 +97,7 @@ public partial class SettingsDialog : Window
         var dir = GameDirectoryTextBox.Text.Trim();
         _settings.GameDirectory = string.IsNullOrEmpty(dir) ? PluginInstaller.DefaultGameDirectory : dir;
         _settings.BackgroundOpacity = Math.Clamp(OpacitySlider.Value, AppSettings.MinimumBackgroundOpacity, 1.0);
+        _settings.FontSizeOffset = Math.Clamp(FontSizeSlider.Value, AppSettings.MinimumFontSizeOffset, AppSettings.MaximumFontSizeOffset);
         _settings.Language = (LanguageComboBox.SelectedItem as System.Windows.Controls.ComboBoxItem)?.Tag as string ?? "ko-KR";
         DialogResult = true;
     }

@@ -21,6 +21,7 @@ public class MainWindow : BazaarWindow
         GuideViewModel guideViewModel,
         AppSettings settings)
     {
+        FontScale.Apply(settings.FontSizeOffset);
         DataContext = viewModel;
 
         // 작업 표시줄·Alt+Tab에 릴리즈 버전을 표시한다(BazaarAdvisor.csproj의 <Version>).
@@ -38,6 +39,7 @@ public class MainWindow : BazaarWindow
         ApplySettings(settings);
         viewModel.SettingsChanged += () => ApplySettings(settings);
         viewModel.OpacityPreview += ApplyOpacity;
+        viewModel.FontSizePreview += FontScale.Apply;
 
         // H: 상단 상태 줄만 남기고 상세 정보를 숨겼다 펼친다(게임 화면을 가리지 않게).
         // 창이 포커스를 가졌을 때만 동작한다(게임 안 H 입력은 가로채지 않음).
@@ -56,6 +58,7 @@ public class MainWindow : BazaarWindow
 
     private void ApplySettings(AppSettings settings)
     {
+        FontScale.Apply(settings.FontSizeOffset);
         Topmost = settings.AlwaysOnTop;
         ApplyOpacity(settings.BackgroundOpacity);
     }

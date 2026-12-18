@@ -34,6 +34,9 @@ public sealed class Translator : ITranslator, IDisposable
 
     private readonly Func<string, ITranslationSource?> _open;
     private readonly ConcurrentDictionary<string, string> _cache = new();
+
+    // 번역 DB 연결(SQLite)은 여러 스레드가 함께 쓰면 안 된다. 추천 계산이 백그라운드에서도 번역을 부른다.
+    private readonly object _gate = new();
     private ITranslationSource? _source;
 
     /// <param name="open">언어 코드로 번역 DB를 연다(없으면 null).</param>
@@ -47,6 +50,12 @@ public sealed class Translator : ITranslator, IDisposable
     public bool IsEnglish => _source is null;
 
     public bool SetLocale(string locale)
+    {
+        lock (_gate)
+            return SetLocaleLocked(locale);
+    }
+
+    private bool SetLocaleLocked(string locale)
     {
         _source?.Dispose();
         _source = null;
@@ -73,7 +82,8 @@ public sealed class Translator : ITranslator, IDisposable
         {
             try
             {
-                return _source.Find(Hash(e)) ?? e;
+                lock (_gate)
+                    return _source?.Find(Hash(e)) ?? e;
             }
             catch
             {

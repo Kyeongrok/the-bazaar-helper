@@ -79,6 +79,53 @@ internal static class StateSerializer
                     WriteCard(w, skill);
             }
             w.EndArray();
+
+            // 전투 기록용: 지금(또는 방금) 싸우는 상대. NPC든 플레이어든 Run.Opponent에 보드가 들어 있다.
+            w.Prop("inCombat", Data.IsInCombat);
+            w.Prop("inPostCombat", Data.IsInPostCombat);
+            var opponent = run.Opponent;
+            if (opponent != null)
+            {
+                w.Key("opponent");
+                w.BeginObject();
+                try
+                {
+                    var pvp = Data.SimPvpOpponent;
+                    if (pvp != null)
+                    {
+                        w.Prop("name", pvp.Name);
+                        w.Prop("level", (long)pvp.Level);
+                    }
+                }
+                catch
+                {
+                    // NPC 전투에는 없을 수 있다.
+                }
+                w.Prop("hero", opponent.Hero.ToString());
+                w.Key("attributes");
+                w.BeginObject();
+                var oppAttrs = opponent.Attributes;
+                if (oppAttrs != null)
+                {
+                    foreach (var type in PlayerAttributes)
+                    {
+                        if (oppAttrs.TryGetValue(type, out var value))
+                            w.Prop(type.ToString(), value);
+                    }
+                }
+                w.EndObject();
+                w.Key("board");
+                WriteCards(w, opponent.Hand?.GetItems());
+                w.Key("skills");
+                w.BeginArray();
+                if (opponent.Skills != null)
+                {
+                    foreach (var skill in opponent.Skills)
+                        WriteCard(w, skill);
+                }
+                w.EndArray();
+                w.EndObject();
+            }
         }
 
         if (state != null)

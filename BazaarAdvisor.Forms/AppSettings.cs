@@ -28,6 +28,12 @@ public sealed class AppSettings
 
     public const double MinimumBackgroundOpacity = 0.2;
 
+    /// <summary>글자 크기 조정(포인트). 화면의 모든 글자에 더한다. 기본 +2.</summary>
+    public double FontSizeOffset { get; set; } = 2;
+
+    public const double MinimumFontSizeOffset = -2;
+    public const double MaximumFontSizeOffset = 10;
+
     public static AppSettings Load()
     {
         try
@@ -42,6 +48,7 @@ public sealed class AppSettings
                     if (string.IsNullOrWhiteSpace(loaded.Language))
                         loaded.Language = "ko-KR";
                     loaded.BackgroundOpacity = Math.Clamp(loaded.BackgroundOpacity, MinimumBackgroundOpacity, 1.0);
+                    loaded.FontSizeOffset = Math.Clamp(loaded.FontSizeOffset, MinimumFontSizeOffset, MaximumFontSizeOffset);
                     return loaded;
                 }
             }

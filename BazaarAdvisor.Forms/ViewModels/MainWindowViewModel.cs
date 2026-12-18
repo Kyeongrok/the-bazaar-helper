@@ -49,6 +49,9 @@ public partial class MainWindowViewModel : ObservableObject
     /// <summary>설정 창에서 투명도 슬라이더를 움직이는 동안 바로 보여 주기(창이 반영).</summary>
     public event Action<double>? OpacityPreview;
 
+    /// <summary>설정 창에서 글자 크기 슬라이더를 움직이는 동안 바로 보여 주기.</summary>
+    public event Action<double>? FontSizePreview;
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsAdvisorActive))]
     [NotifyPropertyChangedFor(nameof(IsGuideActive))]
@@ -117,6 +120,38 @@ public partial class MainWindowViewModel : ObservableObject
         SettingsChanged?.Invoke();
     }
 
+    /// <summary>The Bazaar의 Steam 앱 번호(steamapps\appmanifest_1617400.acf).</summary>
+    private const string SteamAppId = "1617400";
+
+    /// <summary>
+    /// 타이틀바 ▶: 게임을 Steam으로 실행한다(Steam 로그인·업데이트를 거치도록). 이미 켜져 있으면 아무것도 안 한다.
+    /// Steam 주소를 못 열면 게임 폴더의 TheBazaar.exe를 직접 띄운다.
+    /// </summary>
+    [RelayCommand]
+    private void LaunchGame()
+    {
+        if (System.Diagnostics.Process.GetProcessesByName("TheBazaar").Length > 0)
+        {
+            ConnectionText = "● 게임이 이미 실행 중입니다";
+            return;
+        }
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo($"steam://rungameid/{SteamAppId}") { UseShellExecute = true });
+            ConnectionText = "● 게임 실행 중…";
+            ConnectionBrush = "#888888";
+        }
+        catch (Exception)
+        {
+            var exe = System.IO.Path.Combine(_settings.GameDirectory, "TheBazaar.exe");
+            if (System.IO.File.Exists(exe))
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = true, WorkingDirectory = _settings.GameDirectory });
+            else
+                MessageBox.Show("Steam도, 게임 실행 파일도 찾지 못했습니다. 설정에서 게임 폴더를 확인하세요.", "게임 실행",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
     [RelayCommand]
     private void ShowAdvisor() => CurrentPage = _advisorPage;
 
@@ -127,7 +162,8 @@ public partial class MainWindowViewModel : ObservableObject
     private void OpenSettings()
     {
         var previousLanguage = _settings.Language;
-        var dialog = new SettingsDialog(_settings, _installer, _watcher.StatePath, value => OpacityPreview?.Invoke(value))
+        var dialog = new SettingsDialog(_settings, _installer, _watcher.StatePath,
+            value => OpacityPreview?.Invoke(value), value => FontSizePreview?.Invoke(value))
         {
             Owner = Application.Current?.MainWindow,
         };

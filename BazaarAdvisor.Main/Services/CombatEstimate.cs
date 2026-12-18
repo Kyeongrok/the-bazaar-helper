@@ -49,15 +49,31 @@ public static class CombatEstimate
             return result;
 
         var uses = Uses(attrs, cooldown);
+        var fired = FiredAttributes(card, db);
         foreach (var stat in Stats)
         {
             if (!attrs.TryGetValue(stat.Key, out var amount) || amount <= 0)
+                continue;
+            // 발동할 때 쓰는 수치만 센다(예: "무기를 쓸 때 충전" 같은 조건부 수치는 뺀다).
+            if (fired is not null && !fired.Contains(stat.Key))
                 continue;
             var targets = stat.Targets is not null && attrs.TryGetValue(stat.Targets, out var t) && t > 0 ? t : 1;
             var perUse = stat.IsTime ? amount / 1000.0 * targets : amount;
             result[stat.Label] = perUse * uses;
         }
         return result;
+    }
+
+    /// <summary>카드가 30초 동안 그 속성(예: PoisonApplyAmount)을 쓰는 행동을 몇 번 하는지. 안 하면 0.</summary>
+    public static double Fires(CardInfo card, ICardDatabase db, string attribute)
+    {
+        var attrs = Attributes(card, db);
+        if (attrs is null || !attrs.TryGetValue("CooldownMax", out var cooldown) || cooldown <= 0)
+            return 0;
+        var fired = FiredAttributes(card, db);
+        if (fired is not null && !fired.Contains(attribute))
+            return 0;
+        return attrs.TryGetValue(attribute, out var amount) && amount > 0 ? Uses(attrs, cooldown) : 0;
     }
 
     /// <summary>"독 4 · 5초마다" 같은 카드 한 줄 요약. 수치를 모르면 빈 문자열.</summary>
@@ -97,6 +113,33 @@ public static class CombatEstimate
             parts.Add(stat.IsTime ? $"{stat.Label} {sign}{size:0.#}초" : $"{stat.Label} {sign}{size:0}");
         }
         return string.Join(" · ", parts);
+    }
+
+    /// <summary>합계를 "피해 240 · 독 36 · 빙결 4초" 식으로(0인 것은 뺀다).</summary>
+    public static string Format(IReadOnlyDictionary<string, double> totals)
+    {
+        var parts = new List<string>();
+        foreach (var stat in Stats)
+        {
+            var value = totals.GetValueOrDefault(stat.Label);
+            if (value < (stat.IsTime ? 0.05 : 0.5))
+                continue;
+            parts.Add(stat.IsTime ? $"{stat.Label} {value:0.#}초" : $"{stat.Label} {value:0}");
+        }
+        return string.Join(" · ", parts);
+    }
+
+    /// <summary>카드가 발동(쿨다운)할 때 쓰는 속성들. 능력 정보가 없으면 null(모든 수치를 센다).</summary>
+    private static HashSet<string>? FiredAttributes(CardInfo card, ICardDatabase db)
+    {
+        var entry = db.Find(card.DisplayName) ?? db.Find(card.InternalName);
+        if (entry is null || entry.Effects.Count == 0)
+            return null;
+        var fired = entry.Effects.Values.Where(e => e.OnFire && e.Attribute is not null).Select(e => e.Attribute!).ToHashSet();
+        // 인챈트가 붙이는 효과(Heavy → 감속, Icy → 빙결 …)도 발동할 때 쓴다.
+        if (card.Enchantment is not null && entry.Enchantments.TryGetValue(card.Enchantment, out var extra))
+            fired.UnionWith(extra.Keys);
+        return fired;
     }
 
     private static Dictionary<string, double>? Attributes(CardInfo card, ICardDatabase db)

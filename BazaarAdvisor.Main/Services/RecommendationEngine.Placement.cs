@@ -26,7 +26,8 @@ public sealed partial class RecommendationEngine
 
     private static PlacementPlan PlanPlacement(
         GameSnapshot snapshot, BuildCatalog catalog, CatalogIndex index,
-        Dictionary<string, double> probability, BuildScore? target, Func<string, string> cardName)
+        Dictionary<string, double> probability, BuildScore? target, Func<string, string> cardName,
+        BattleSimulator? simulator = null)
     {
         var candidates = new List<Candidate>();
         foreach (var (card, inStash) in snapshot.Board.Select(c => (c, false)).Concat(snapshot.Stash.Select(c => (c, true))))
@@ -56,6 +57,9 @@ public sealed partial class RecommendationEngine
         var chosen = candidates.Count <= ExhaustiveLimit
             ? ChooseExhaustive(candidates, pairBonus)
             : ChooseGreedy(candidates);
+        // 이기는 힘(전투 시뮬레이션)으로 한 번 더 다듬는다.
+        if (simulator is not null)
+            chosen = ImproveWithSimulation(candidates, chosen, pairBonus, simulator, snapshot.Skills);
 
         // 붙여 둘 쌍: 가능성이 어느 정도 되는 빌드 것만.
         var adjacency = new Dictionary<(string, string), double>();
@@ -121,8 +125,13 @@ public sealed partial class RecommendationEngine
         foreach (var card in toStash)
             reasons[card] = MoveReason(card, catalog, index, probability, target, up: false);
 
+        var currentResult = simulator?.Run(snapshot.Board.Where(c => c.IsItem).OrderBy(c => c.Socket ?? 99), snapshot.Skills);
+        var plannedResult = simulator?.Run(placed.Select(p => p.Card), snapshot.Skills);
+
         return new PlacementPlan
         {
+            Current = currentResult,
+            Planned = plannedResult,
             Board = placed,
             Reasons = reasons,
             ToStash = toStash,

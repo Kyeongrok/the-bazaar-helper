@@ -19,5 +19,8 @@ public static class GamePaths
 
     public static string CardsJson => Path.Combine(GameCache, "cards.json");
 
+    /// <summary>게임이 지금 쓰는 카드 데이터(SQLite, 카드마다 JSON).</summary>
+    public static string GameDataDb => Path.Combine(GameCache, "GameData.db");
+
     public static string TranslationDb(string locale) => Path.Combine(GameCache, "translations", locale + ".bytes");
 }

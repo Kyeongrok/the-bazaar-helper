@@ -11,7 +11,7 @@
     <!--  Main은 net8.0-windows라 리눅스 CI에서도 돌도록 소스를 직접 포함한다.  -->
     <ItemGroup>
         <Compile Include="..\BazaarAdvisor.Main\Models\*.cs" Link="Main\Models\%(Filename)%(Extension)" />
-        <Compile Include="..\BazaarAdvisor.Main\Services\*.cs" Exclude="..\BazaarAdvisor.Main\Services\SqliteTranslationSource.cs" Link="Main\Services\%(Filename)%(Extension)" />
+        <Compile Include="..\BazaarAdvisor.Main\Services\*.cs" Exclude="..\BazaarAdvisor.Main\Services\SqliteTranslationSource.cs;..\BazaarAdvisor.Main\Services\CardDatabase.Sqlite.cs" Link="Main\Services\%(Filename)%(Extension)" />
         <None Include="..\BazaarAdvisor.Main\Data\*.json" Link="Data\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     </ItemGroup>
 </Project>

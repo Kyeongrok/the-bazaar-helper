@@ -18,11 +18,11 @@
                 <Setter Property="Margin" Value="0,0,6,6" />
             </Style>
             <Style x:Key="PillTextStyle" TargetType="TextBlock">
-                <Setter Property="FontSize" Value="13" />
+                <Setter Property="FontSize" Value="{DynamicResource Font13}" />
                 <Setter Property="Foreground" Value="White" />
             </Style>
             <Style x:Key="SectionTitleStyle" TargetType="TextBlock">
-                <Setter Property="FontSize" Value="14" />
+                <Setter Property="FontSize" Value="{DynamicResource Font14}" />
                 <Setter Property="FontWeight" Value="SemiBold" />
                 <Setter Property="Foreground" Value="White" />
                 <Setter Property="Margin" Value="0,0,0,8" />
@@ -41,7 +41,7 @@
         <TextBlock
             HorizontalAlignment="Center"
             VerticalAlignment="Center"
-            FontSize="15"
+            FontSize="{DynamicResource Font15}"
             Foreground="#AAAAAA"
             Text="{Binding WaitingMessage}"
             TextAlignment="Center">
@@ -92,7 +92,7 @@
             <TextBlock
                 Grid.Row="1"
                 Margin="0,4,0,0"
-                FontSize="12"
+                FontSize="{DynamicResource Font12}"
                 Foreground="#777777"
                 Text="상세 정보 숨김 — H 키로 다시 펼치기">
                 <TextBlock.Style>
@@ -110,6 +110,7 @@
             <Grid Grid.Row="2" Visibility="{Binding IsDetailVisible, Converter={StaticResource BoolToVisibility}}">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 
@@ -126,7 +127,7 @@
                         <DataTemplate>
                             <TextBlock
                                 Margin="0,2"
-                                FontSize="13"
+                                FontSize="{DynamicResource Font13}"
                                 Foreground="#F2CC60"
                                 Text="{Binding}"
                                 TextWrapping="Wrap" />
@@ -135,7 +136,151 @@
                 </ItemsControl>
             </Border>
 
-            <Grid Grid.Row="1">
+            <!--  배치 추천(메인): 안내 문구 아래 한 줄 전체  -->
+                        <StackPanel Grid.Row="1" Margin="0,0,0,12" Visibility="{Binding HasPlacement, Converter={StaticResource BoolToVisibility}}">
+                            <TextBlock
+                                Margin="0,0,0,8"
+                                Style="{StaticResource SectionTitleStyle}"
+                                Text="배치 추천" />
+                            <Viewbox
+                                HorizontalAlignment="Stretch"
+                                Stretch="Uniform"
+                                StretchDirection="Both">
+                                <ItemsControl Width="{Binding PlacementBoardWidth}" ItemsSource="{Binding Placement}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <StackPanel Orientation="Horizontal" />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border
+                                                Width="{Binding Width}"
+                                                Height="96"
+                                                Margin="2,0"
+                                                Background="{DynamicResource PanelBrush}"
+                                                BorderBrush="{Binding BorderBrush}"
+                                                BorderThickness="1"
+                                                CornerRadius="3"
+                                                Cursor="Hand"
+                                                ToolTip="{Binding ToolTip}">
+                                                <Border.InputBindings>
+                                                    <MouseBinding
+                                                        Command="{Binding DataContext.OpenUrlCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                        CommandParameter="{Binding DbUrl}"
+                                                        MouseAction="LeftClick" />
+                                                </Border.InputBindings>
+                                                <Grid Margin="3">
+                                                    <Grid.RowDefinitions>
+                                                        <RowDefinition Height="*" />
+                                                        <RowDefinition Height="Auto" />
+                                                        <RowDefinition Height="Auto" />
+                                                    </Grid.RowDefinitions>
+                                                    <TextBlock
+                                                        HorizontalAlignment="Center"
+                                                        VerticalAlignment="Center"
+                                                        FontSize="{DynamicResource Font18}"
+                                                        Foreground="#666666"
+                                                        Text="{Binding Initial}" />
+                                                    <Image
+                                                        RenderOptions.BitmapScalingMode="HighQuality"
+                                                        Source="{Binding Image}"
+                                                        Stretch="Uniform"
+                                                        Visibility="{Binding HasImage, Converter={StaticResource BoolToVisibility}}" />
+                                                    <TextBlock
+                                                        Grid.Row="1"
+                                                        FontSize="{DynamicResource Font10}"
+                                                        Foreground="White"
+                                                        Text="{Binding Name}"
+                                                        TextAlignment="Center"
+                                                        TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock
+                                                        Grid.Row="2"
+                                                        FontSize="{DynamicResource Font9}"
+                                                        Foreground="{Binding MarkBrush}"
+                                                        Text="{Binding MarkText}"
+                                                        TextAlignment="Center"
+                                                        TextTrimming="CharacterEllipsis" />
+                                                </Grid>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </Viewbox>
+                            <TextBlock
+                                Margin="0,8,0,4"
+                                FontSize="{DynamicResource Font12}"
+                                Foreground="White"
+                                Text="{Binding PlacementSummary}"
+                                TextWrapping="Wrap" />
+                            <ItemsControl ItemsSource="{Binding PlacementMoves}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Margin="0,0,0,6">
+                                            <TextBlock FontSize="{DynamicResource Font13}" TextWrapping="Wrap">
+                                                <Run
+                                                    FontWeight="SemiBold"
+                                                    Foreground="{Binding Brush, Mode=OneWay}"
+                                                    Text="{Binding Arrow, Mode=OneWay}" />
+                                                <Run Text=" " />
+                                                <Run Foreground="White" Text="{Binding Name, Mode=OneWay}" />
+                                                <Run Foreground="#888888" Text="  " />
+                                                <Run Foreground="#AAAAAA" Text="{Binding Reason, Mode=OneWay}" />
+                                            </TextBlock>
+                                            <TextBlock
+                                                Margin="58,1,0,0"
+                                                FontSize="{DynamicResource Font11}"
+                                                Foreground="#888888"
+                                                Text="{Binding Stats}"
+                                                TextWrapping="Wrap"
+                                                Visibility="{Binding HasStats, Converter={StaticResource BoolToVisibility}}" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <Border
+                                Margin="0,2,0,6"
+                                Padding="10,6"
+                                Background="{DynamicResource PanelBrush}"
+                                CornerRadius="3"
+                                Visibility="{Binding HasPlacementPerformance, Converter={StaticResource BoolToVisibility}}">
+                                <StackPanel>
+                                    <TextBlock
+                                        FontSize="{DynamicResource Font13}"
+                                        FontWeight="SemiBold"
+                                        Foreground="White"
+                                        Text="{Binding PlacementPerformance}"
+                                        TextWrapping="Wrap" />
+                                    <TextBlock
+                                        Margin="0,2,0,0"
+                                        FontSize="{DynamicResource Font12}"
+                                        Foreground="#4FA3E0"
+                                        Text="{Binding PlacementEffect, StringFormat=지금 보드 대비 {0}}"
+                                        TextWrapping="Wrap"
+                                        Visibility="{Binding HasPlacementEffect, Converter={StaticResource BoolToVisibility}}" />
+                                    <TextBlock
+                                        Margin="0,2,0,0"
+                                        FontSize="{DynamicResource Font10}"
+                                        Foreground="#777777"
+                                        Text="게임 카드 데이터(시너지·패시브·스킬 포함)로 30초 전투를 돌려 본 값입니다. 상대 행동과 운은 빠져 있습니다."
+                                        TextWrapping="Wrap" />
+                                </StackPanel>
+                            </Border>
+                            <ItemsControl ItemsSource="{Binding PlacementNotes}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock
+                                            Margin="0,0,0,2"
+                                            FontSize="{DynamicResource Font11}"
+                                            Foreground="#AAAAAA"
+                                            Text="{Binding StringFormat='• {0}'}"
+                                            TextWrapping="Wrap" />
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+
+            <Grid Grid.Row="2">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="3*" />
                     <ColumnDefinition Width="16" />
@@ -176,7 +321,7 @@
                                                         <TextBlock
                                                             HorizontalAlignment="Center"
                                                             VerticalAlignment="Center"
-                                                            FontSize="22"
+                                                            FontSize="{DynamicResource Font22}"
                                                             Foreground="#777777"
                                                             Text="{Binding Initial}" />
                                                         <Image
@@ -200,7 +345,7 @@
                                                     <TextBlock
                                                         HorizontalAlignment="Center"
                                                         VerticalAlignment="Center"
-                                                        FontSize="11"
+                                                        FontSize="{DynamicResource Font11}"
                                                         FontWeight="Bold"
                                                         Foreground="White"
                                                         Text="{Binding RankText}" />
@@ -211,53 +356,68 @@
                                                 <WrapPanel>
                                                     <TextBlock
                                                         Margin="0,0,6,0"
-                                                        FontSize="15"
+                                                        FontSize="{DynamicResource Font15}"
                                                         FontWeight="SemiBold"
                                                         Foreground="White"
                                                         Text="{Binding Name}" />
                                                     <TextBlock
                                                         Margin="0,3,8,0"
-                                                        FontSize="11"
+                                                        FontSize="{DynamicResource Font11}"
                                                         Foreground="#777777"
                                                         Text="{Binding SubName}" />
                                                     <TextBlock
                                                         Margin="0,2,8,0"
-                                                        FontSize="12"
+                                                        FontSize="{DynamicResource Font12}"
                                                         Foreground="{Binding TierBrush}"
                                                         Text="{Binding TierText}" />
                                                     <TextBlock
                                                         Margin="0,2,8,0"
-                                                        FontSize="12"
+                                                        FontSize="{DynamicResource Font12}"
                                                         Foreground="#888888"
                                                         Text="{Binding TypeText}" />
                                                     <TextBlock
                                                         Margin="0,2,8,0"
-                                                        FontSize="12"
+                                                        FontSize="{DynamicResource Font12}"
                                                         Foreground="#C77DFF"
                                                         Text="{Binding EnchantText}" />
                                                     <TextBlock
                                                         Margin="0,2,8,0"
-                                                        FontSize="12"
+                                                        FontSize="{DynamicResource Font12}"
                                                         Foreground="#D4A017"
                                                         Text="{Binding PriceText}" />
                                                     <TextBlock
                                                         Margin="0,2,8,0"
-                                                        FontSize="12"
+                                                        FontSize="{DynamicResource Font12}"
                                                         Foreground="#F47067"
                                                         Text="{Binding Warning}"
                                                         Visibility="{Binding HasWarning, Converter={StaticResource BoolToVisibility}}" />
                                                 </WrapPanel>
                                                 <TextBlock
                                                     Margin="0,4,0,0"
-                                                    FontSize="12"
+                                                    FontSize="{DynamicResource Font12}"
                                                     Foreground="#4FC3F7"
                                                     Text="{Binding BuildText}" />
                                                 <TextBlock
                                                     Margin="0,4,0,0"
-                                                    FontSize="12"
+                                                    FontSize="{DynamicResource Font12}"
                                                     Foreground="#AAAAAA"
                                                     Text="{Binding ReasonsText}"
                                                     TextWrapping="Wrap" />
+                                                <TextBlock
+                                                    Margin="0,6,0,0"
+                                                    FontSize="{DynamicResource Font12}"
+                                                    Foreground="#DDDDDD"
+                                                    Text="{Binding EffectText}"
+                                                    TextWrapping="Wrap"
+                                                    Visibility="{Binding HasEffect, Converter={StaticResource BoolToVisibility}}" />
+                                                <TextBlock
+                                                    Margin="0,4,0,0"
+                                                    FontSize="{DynamicResource Font12}"
+                                                    FontWeight="SemiBold"
+                                                    Foreground="#2EA043"
+                                                    Text="{Binding InteractionText}"
+                                                    TextWrapping="Wrap"
+                                                    Visibility="{Binding HasInteraction, Converter={StaticResource BoolToVisibility}}" />
                                             </StackPanel>
 
                                             <StackPanel
@@ -270,7 +430,7 @@
                                                     Background="{Binding VerdictBrush}"
                                                     CornerRadius="3">
                                                     <TextBlock
-                                                        FontSize="12"
+                                                        FontSize="{DynamicResource Font12}"
                                                         FontWeight="SemiBold"
                                                         Foreground="White"
                                                         Text="{Binding VerdictText}" />
@@ -278,7 +438,7 @@
                                                 <TextBlock
                                                     Margin="0,6,0,0"
                                                     HorizontalAlignment="Right"
-                                                    FontSize="11"
+                                                    FontSize="{DynamicResource Font11}"
                                                     Foreground="#888888">
                                                     <Run Text="점수 " />
                                                     <Run Text="{Binding ScoreText, Mode=OneWay}" />
@@ -291,7 +451,7 @@
                                                     Command="{Binding DataContext.OpenUrlCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                     CommandParameter="{Binding DbUrl}"
                                                     Content="DB"
-                                                    FontSize="11"
+                                                    FontSize="{DynamicResource Font11}"
                                                     Style="{StaticResource SecondaryButtonStyle}"
                                                     ToolTip="bazaardb.gg에서 보기"
                                                     Visibility="{Binding HasDbUrl, Converter={StaticResource BoolToVisibility}}" />
@@ -301,158 +461,41 @@
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
-
-                        <StackPanel Visibility="{Binding HasPlacement, Converter={StaticResource BoolToVisibility}}">
-                            <TextBlock
-                                Margin="0,16,0,8"
-                                Style="{StaticResource SectionTitleStyle}"
-                                Text="배치 추천" />
-                            <Viewbox
-                                HorizontalAlignment="Left"
-                                Stretch="Uniform"
-                                StretchDirection="DownOnly">
-                                <ItemsControl Width="{Binding PlacementBoardWidth}" ItemsSource="{Binding Placement}">
-                                    <ItemsControl.ItemsPanel>
-                                        <ItemsPanelTemplate>
-                                            <StackPanel Orientation="Horizontal" />
-                                        </ItemsPanelTemplate>
-                                    </ItemsControl.ItemsPanel>
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate>
-                                            <Border
-                                                Width="{Binding Width}"
-                                                Height="96"
-                                                Margin="2,0"
-                                                Background="{DynamicResource PanelBrush}"
-                                                BorderBrush="{Binding BorderBrush}"
-                                                BorderThickness="1"
-                                                CornerRadius="3"
-                                                Cursor="Hand"
-                                                ToolTip="{Binding ToolTip}">
-                                                <Border.InputBindings>
-                                                    <MouseBinding
-                                                        Command="{Binding DataContext.OpenUrlCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                        CommandParameter="{Binding DbUrl}"
-                                                        MouseAction="LeftClick" />
-                                                </Border.InputBindings>
-                                                <Grid Margin="3">
-                                                    <Grid.RowDefinitions>
-                                                        <RowDefinition Height="*" />
-                                                        <RowDefinition Height="Auto" />
-                                                        <RowDefinition Height="Auto" />
-                                                    </Grid.RowDefinitions>
-                                                    <TextBlock
-                                                        HorizontalAlignment="Center"
-                                                        VerticalAlignment="Center"
-                                                        FontSize="18"
-                                                        Foreground="#666666"
-                                                        Text="{Binding Initial}" />
-                                                    <Image
-                                                        RenderOptions.BitmapScalingMode="HighQuality"
-                                                        Source="{Binding Image}"
-                                                        Stretch="Uniform"
-                                                        Visibility="{Binding HasImage, Converter={StaticResource BoolToVisibility}}" />
-                                                    <TextBlock
-                                                        Grid.Row="1"
-                                                        FontSize="10"
-                                                        Foreground="White"
-                                                        Text="{Binding Name}"
-                                                        TextAlignment="Center"
-                                                        TextTrimming="CharacterEllipsis" />
-                                                    <TextBlock
-                                                        Grid.Row="2"
-                                                        FontSize="9"
-                                                        Foreground="{Binding MarkBrush}"
-                                                        Text="{Binding MarkText}"
-                                                        TextAlignment="Center"
-                                                        TextTrimming="CharacterEllipsis" />
-                                                </Grid>
-                                            </Border>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-                            </Viewbox>
-                            <TextBlock
-                                Margin="0,8,0,4"
-                                FontSize="12"
-                                Foreground="White"
-                                Text="{Binding PlacementSummary}"
-                                TextWrapping="Wrap" />
-                            <ItemsControl ItemsSource="{Binding PlacementMoves}">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <StackPanel Margin="0,0,0,6">
-                                            <TextBlock FontSize="13" TextWrapping="Wrap">
-                                                <Run
-                                                    FontWeight="SemiBold"
-                                                    Foreground="{Binding Brush, Mode=OneWay}"
-                                                    Text="{Binding Arrow, Mode=OneWay}" />
-                                                <Run Text=" " />
-                                                <Run Foreground="White" Text="{Binding Name, Mode=OneWay}" />
-                                                <Run Foreground="#888888" Text="  " />
-                                                <Run Foreground="#AAAAAA" Text="{Binding Reason, Mode=OneWay}" />
-                                            </TextBlock>
-                                            <TextBlock
-                                                Margin="58,1,0,0"
-                                                FontSize="11"
-                                                Foreground="#888888"
-                                                Text="{Binding Stats}"
-                                                TextWrapping="Wrap"
-                                                Visibility="{Binding HasStats, Converter={StaticResource BoolToVisibility}}" />
-                                        </StackPanel>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                            <Border
-                                Margin="0,2,0,6"
-                                Padding="10,6"
-                                Background="{DynamicResource PanelBrush}"
-                                CornerRadius="3"
-                                Visibility="{Binding HasPlacementEffect, Converter={StaticResource BoolToVisibility}}">
-                                <StackPanel>
-                                    <TextBlock
-                                        FontSize="13"
-                                        Foreground="White"
-                                        Text="{Binding PlacementEffect}"
-                                        TextWrapping="Wrap" />
-                                    <TextBlock
-                                        Margin="0,2,0,0"
-                                        FontSize="10"
-                                        Foreground="#777777"
-                                        Text="카드 기본 수치로 어림한 값입니다. 시너지·패시브·조건부 효과는 빠져 있습니다."
-                                        TextWrapping="Wrap" />
-                                </StackPanel>
-                            </Border>
-                            <ItemsControl ItemsSource="{Binding PlacementNotes}">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <TextBlock
-                                            Margin="0,0,0,2"
-                                            FontSize="11"
-                                            Foreground="#AAAAAA"
-                                            Text="{Binding StringFormat='• {0}'}"
-                                            TextWrapping="Wrap" />
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </StackPanel>
                     </StackPanel>
                 </ScrollViewer>
 
                 <!--  오른쪽: 목표 빌드, 빌드별 가능성, 보유 카드, 팁  -->
                 <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto">
                     <StackPanel>
+                        <!--  목표 빌드: 기본은 접어 두고 제목줄을 누르면 펼친다(빌드 가능성까지 함께)  -->
                         <Border Style="{StaticResource CardBorderStyle}">
                             <StackPanel>
-                                <TextBlock
-                                    FontSize="14"
-                                    FontWeight="SemiBold"
-                                    Foreground="White"
-                                    Text="{Binding TargetText}"
-                                    TextWrapping="Wrap" />
+                                <Grid Background="Transparent" Cursor="Hand" ToolTip="눌러서 펼치기/접기">
+                                    <Grid.InputBindings>
+                                        <MouseBinding Command="{Binding ToggleBuildCommand}" MouseAction="LeftClick" />
+                                    </Grid.InputBindings>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock
+                                        Grid.Column="0"
+                                        Margin="0,0,8,0"
+                                        FontSize="{DynamicResource Font12}"
+                                        Foreground="#AAAAAA"
+                                        Text="{Binding BuildArrow}" />
+                                    <TextBlock
+                                        Grid.Column="1"
+                                        FontSize="{DynamicResource Font14}"
+                                        FontWeight="SemiBold"
+                                        Foreground="White"
+                                        Text="{Binding TargetText}"
+                                        TextWrapping="Wrap" />
+                                </Grid>
+                                <StackPanel Visibility="{Binding IsBuildExpanded, Converter={StaticResource BoolToVisibility}}">
                                 <TextBlock
                                     Margin="0,6,0,0"
-                                    FontSize="12"
+                                    FontSize="{DynamicResource Font12}"
                                     Foreground="#F2CC60"
                                     Text="{Binding MissingText}"
                                     TextWrapping="Wrap"
@@ -481,9 +524,11 @@
                                         Style="{StaticResource SecondaryButtonStyle}"
                                         ToolTip="%AppData%\BazaarAdvisor\builds — 여기에 mak_builds.json을 두면 기본 가이드 대신 씁니다" />
                                 </StackPanel>
+                                </StackPanel>
                             </StackPanel>
                         </Border>
 
+                        <StackPanel Visibility="{Binding IsBuildExpanded, Converter={StaticResource BoolToVisibility}}">
                         <TextBlock Style="{StaticResource SectionTitleStyle}" Text="빌드 가능성" />
                         <ItemsControl ItemsSource="{Binding Builds}">
                             <ItemsControl.ItemTemplate>
@@ -491,12 +536,12 @@
                                     <StackPanel Margin="0,0,0,12">
                                         <Grid>
                                             <TextBlock
-                                                FontSize="13"
+                                                FontSize="{DynamicResource Font13}"
                                                 Foreground="White"
                                                 Text="{Binding Name}" />
                                             <TextBlock
                                                 HorizontalAlignment="Right"
-                                                FontSize="13"
+                                                FontSize="{DynamicResource Font13}"
                                                 Foreground="White"
                                                 Text="{Binding PercentText}" />
                                         </Grid>
@@ -509,7 +554,7 @@
                                             Maximum="100"
                                             Value="{Binding Percent, Mode=OneWay}" />
                                         <TextBlock
-                                            FontSize="11"
+                                            FontSize="{DynamicResource Font11}"
                                             Foreground="#888888"
                                             TextWrapping="Wrap">
                                             <Run Text="{Binding CoreText, Mode=OneWay}" />
@@ -520,12 +565,22 @@
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
+                        </StackPanel>
 
+                        <!--  내 카드: 게임에서도 보이는 정보라 기본은 접어 둔다  -->
                         <TextBlock
                             Margin="0,8,0,8"
+                            Background="Transparent"
+                            Cursor="Hand"
                             Style="{StaticResource SectionTitleStyle}"
-                            Text="내 카드" />
-                        <ItemsControl ItemsSource="{Binding Owned}">
+                            ToolTip="눌러서 펼치기/접기">
+                            <TextBlock.InputBindings>
+                                <MouseBinding Command="{Binding ToggleOwnedCommand}" MouseAction="LeftClick" />
+                            </TextBlock.InputBindings>
+                            <Run Foreground="#AAAAAA" Text="{Binding OwnedArrow, Mode=OneWay}" />
+                            <Run Text=" 내 카드" />
+                        </TextBlock>
+                        <ItemsControl ItemsSource="{Binding Owned}" Visibility="{Binding IsOwnedExpanded, Converter={StaticResource BoolToVisibility}}">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
                                     <WrapPanel />
@@ -559,10 +614,10 @@
                                             Visibility="{Binding HasImage, Converter={StaticResource BoolToVisibility}}" />
                                         <StackPanel VerticalAlignment="Center">
                                             <TextBlock
-                                                FontSize="12"
+                                                FontSize="{DynamicResource Font12}"
                                                 Foreground="White"
                                                 Text="{Binding Name}" />
-                                            <TextBlock FontSize="10">
+                                            <TextBlock FontSize="{DynamicResource Font10}">
                                                 <Run Foreground="#888888" Text="{Binding WhereText, Mode=OneWay}" />
                                                 <Run Text=" " />
                                                 <Run Foreground="{Binding RoleBrush, Mode=OneWay}" Text="{Binding RoleText, Mode=OneWay}" />
@@ -574,6 +629,106 @@
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
 
+                        <!--  전투 기록: 승/패가 바뀔 때마다 내 보드·상대 보드를 남긴다  -->
+                        <Grid Margin="0,8,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock
+                                Background="Transparent"
+                                Cursor="Hand"
+                                Style="{StaticResource SectionTitleStyle}"
+                                ToolTip="눌러서 펼치기/접기">
+                                <TextBlock.InputBindings>
+                                    <MouseBinding Command="{Binding ToggleBattlesCommand}" MouseAction="LeftClick" />
+                                </TextBlock.InputBindings>
+                                <Run Foreground="#AAAAAA" Text="{Binding BattlesArrow, Mode=OneWay}" />
+                                <Run Text="{Binding BattlesTitle, Mode=OneWay}" />
+                            </TextBlock>
+                            <TextBlock
+                                Grid.Column="1"
+                                VerticalAlignment="Center"
+                                Cursor="Hand"
+                                FontSize="{DynamicResource Font10}"
+                                Foreground="#888888"
+                                Text="파일 열기"
+                                ToolTip="battles.jsonl"
+                                Visibility="{Binding HasBattles, Converter={StaticResource BoolToVisibility}}">
+                                <TextBlock.InputBindings>
+                                    <MouseBinding Command="{Binding OpenBattleFileCommand}" MouseAction="LeftClick" />
+                                </TextBlock.InputBindings>
+                            </TextBlock>
+                        </Grid>
+                        <StackPanel Visibility="{Binding IsBattlesExpanded, Converter={StaticResource BoolToVisibility}}">
+                            <TextBlock
+                                FontSize="{DynamicResource Font11}"
+                                Foreground="#888888"
+                                Text="아직 기록이 없습니다. 전투가 끝나면 자동으로 남습니다."
+                                TextWrapping="Wrap">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding HasBattles}" Value="False">
+                                                <Setter Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                            <ItemsControl ItemsSource="{Binding Battles}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border
+                                            Margin="0,0,0,6"
+                                            Padding="8,6"
+                                            Background="{DynamicResource PanelBrush}"
+                                            CornerRadius="3">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock
+                                                    Margin="0,0,10,0"
+                                                    VerticalAlignment="Top"
+                                                    FontSize="{DynamicResource Font16}"
+                                                    FontWeight="Bold"
+                                                    Foreground="{Binding ResultBrush}"
+                                                    Text="{Binding ResultText}" />
+                                                <StackPanel Grid.Column="1">
+                                                    <TextBlock
+                                                        FontSize="{DynamicResource Font12}"
+                                                        Foreground="White"
+                                                        TextWrapping="Wrap">
+                                                        <Run Text="{Binding Title, Mode=OneWay}" />
+                                                        <Run Foreground="#777777" Text="{Binding TimeText, Mode=OneWay}" />
+                                                    </TextBlock>
+                                                    <TextBlock
+                                                        FontSize="{DynamicResource Font11}"
+                                                        Foreground="#BBBBBB"
+                                                        Text="{Binding MineText}"
+                                                        TextWrapping="Wrap" />
+                                                    <TextBlock
+                                                        FontSize="{DynamicResource Font11}"
+                                                        Foreground="#E0A0A0"
+                                                        Text="{Binding TheirsText}"
+                                                        TextWrapping="Wrap"
+                                                        Visibility="{Binding HasTheirs, Converter={StaticResource BoolToVisibility}}" />
+                                                    <TextBlock
+                                                        FontSize="{DynamicResource Font11}"
+                                                        Foreground="#888888"
+                                                        Text="{Binding PredictionText}"
+                                                        Visibility="{Binding HasPrediction, Converter={StaticResource BoolToVisibility}}" />
+                                                </StackPanel>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+
                         <TextBlock
                             Margin="0,8,0,8"
                             Style="{StaticResource SectionTitleStyle}"
@@ -583,7 +738,7 @@
                                 <DataTemplate>
                                     <TextBlock
                                         Margin="0,0,0,4"
-                                        FontSize="12"
+                                        FontSize="{DynamicResource Font12}"
                                         Foreground="#CCCCCC"
                                         Text="{Binding StringFormat='• {0}'}"
                                         TextWrapping="Wrap" />

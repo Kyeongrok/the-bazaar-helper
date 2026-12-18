@@ -10,7 +10,7 @@ using UnityEngine.AddressableAssets;
 namespace BazaarAdvisor.Plugin;
 
 /// <summary>
-/// 카드 그림을 %LocalAppData%\BazaarAdvisor\images\&lt;ArtKey&gt;.png 로 저장한다.
+/// 카드 그림을 %LocalAppData%\BazaarAdvisor\cards\&lt;ArtKey&gt;.png 로 저장한다.
 /// 게임과 같은 방법으로 읽는다: ArtKey(Addressables 주소) → CardAssetDataSO → cardMaterialReference(Material) → 텍스처.
 /// 한 번에 한 장씩, 이미 있는 파일은 건너뛴다. 앱이 원하는 그림(빌드 가이드 아이템 등)은 wanted.txt에 ArtKey로 적어 둔다.
 /// </summary>
@@ -18,6 +18,9 @@ internal sealed class ArtExporter
 {
     // 앱에서 쓰기엔 이 정도면 충분하고, 파일·메모리도 작다.
     private const int MaxSize = 256;
+
+    /// <summary>그림 폴더. 합성 방식이 바뀌어 옛 그림(images)과 섞이지 않게 새 폴더를 쓴다. 앱의 ImageStore와 맞춘다.</summary>
+    public const string ImageFolder = "cards";
 
     private readonly string _imageDir;
     private readonly string _wantedPath;
@@ -29,7 +32,7 @@ internal sealed class ArtExporter
 
     public ArtExporter(string baseDir, Action<string> log)
     {
-        _imageDir = Path.Combine(baseDir, "images");
+        _imageDir = Path.Combine(baseDir, ImageFolder);
         _wantedPath = Path.Combine(baseDir, "wanted.txt");
         _log = log;
         Directory.CreateDirectory(_imageDir);
@@ -95,7 +98,7 @@ internal sealed class ArtExporter
                 {
                     var texture = PickArtTexture(material);
                     if (texture != null)
-                        Save(texture, PathOf(artKey));
+                        Save(material!, texture, PathOf(artKey));
                 }
                 finally
                 {
@@ -129,30 +132,64 @@ internal sealed class ArtExporter
             .FirstOrDefault();
     }
 
-    /// <summary>GPU 텍스처는 바로 못 읽으니 RenderTexture로 복사해 읽는다(크기도 이때 줄인다).</summary>
-    private static void Save(Texture source, string path)
+    /// <summary>
+    /// 카드 그림은 배경·인물·앞쪽 장식 같은 여러 텍스처를 카드 셰이더가 겹쳐 그린 것이다.
+    /// 그래서 머티리얼 자체로 사각형을 한 번 그려(게임과 같은 셰이더로 합성) 저장한다.
+    /// 그렇게 그린 결과가 거의 투명하면(셰이더가 메시 정보를 더 원하는 경우) 가장 큰 텍스처 한 장으로 대신한다.
+    /// </summary>
+    private static void Save(Material material, Texture largest, string path)
     {
-        var scale = Math.Min(1f, (float)MaxSize / Math.Max(source.width, source.height));
-        var w = Math.Max(1, (int)(source.width * scale));
-        var h = Math.Max(1, (int)(source.height * scale));
+        var scale = Math.Min(1f, (float)MaxSize / Math.Max(largest.width, largest.height));
+        var w = Math.Max(1, (int)(largest.width * scale));
+        var h = Math.Max(1, (int)(largest.height * scale));
 
+        var png = Render(w, h, rt => DrawWithMaterial(material, rt));
+        if (png is null)
+            png = Render(w, h, rt => Graphics.Blit(largest, rt), requireOpaque: false);
+        if (png is null)
+            return;
+
+        var tmp = path + ".tmp";
+        File.WriteAllBytes(tmp, png);
+        if (File.Exists(path))
+            File.Delete(path);
+        File.Move(tmp, path);
+    }
+
+    /// <summary>머티리얼의 0번 패스로 화면 가득 사각형(UV 0~1)을 그린다. 머티리얼의 텍스처는 그대로 쓴다.</summary>
+    private static void DrawWithMaterial(Material material, RenderTexture rt)
+    {
+        GL.Clear(true, true, new Color(0, 0, 0, 0));
+        if (!material.SetPass(0))
+            return;
+        GL.PushMatrix();
+        GL.LoadOrtho();
+        GL.Begin(GL.QUADS);
+        GL.TexCoord2(0, 0); GL.Vertex3(0, 0, 0);
+        GL.TexCoord2(0, 1); GL.Vertex3(0, 1, 0);
+        GL.TexCoord2(1, 1); GL.Vertex3(1, 1, 0);
+        GL.TexCoord2(1, 0); GL.Vertex3(1, 0, 0);
+        GL.End();
+        GL.PopMatrix();
+    }
+
+    /// <summary>RenderTexture에 그리게 하고 PNG로 읽는다. requireOpaque면 절반 넘게 투명할 때 null(합성 실패로 본다).</summary>
+    private static byte[]? Render(int w, int h, Action<RenderTexture> draw, bool requireOpaque = true)
+    {
         var rt = RenderTexture.GetTemporary(w, h, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
         var previous = RenderTexture.active;
         try
         {
-            Graphics.Blit(source, rt);
+            RenderTexture.active = rt;
+            draw(rt);
             RenderTexture.active = rt;
             var copy = new Texture2D(w, h, TextureFormat.RGBA32, false);
             copy.ReadPixels(new Rect(0, 0, w, h), 0, 0);
             copy.Apply();
-            var png = copy.EncodeToPNG();
+            var opaque = requireOpaque ? copy.GetPixels32().Count(p => p.a > 200) : w * h;
+            var png = opaque > w * h / 2 ? copy.EncodeToPNG() : null;
             UnityEngine.Object.Destroy(copy);
-
-            var tmp = path + ".tmp";
-            File.WriteAllBytes(tmp, png);
-            if (File.Exists(path))
-                File.Delete(path);
-            File.Move(tmp, path);
+            return png;
         }
         finally
         {

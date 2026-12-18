@@ -4,7 +4,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     Title="설정"
     Width="520"
-    Height="470"
+    Height="510"
     Background="#1E1E1E"
     ResizeMode="NoResize"
     ShowInTaskbar="False"
@@ -86,6 +86,38 @@
             Foreground="#888888"
             Text="게임을 끈 상태에서 설치하세요. 게임 폴더의 BepInEx\plugins에 BazaarAdvisor.Plugin.dll을 복사합니다."
             TextWrapping="Wrap" />
+
+        <!--  글자 크기: 화면 전체 글자에 더할 포인트(움직이는 동안 바로 미리보기)  -->
+        <Grid Grid.Row="4" Margin="0,14,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="50" />
+            </Grid.ColumnDefinitions>
+            <TextBlock
+                Grid.Column="0"
+                Margin="0,0,12,0"
+                VerticalAlignment="Center"
+                FontSize="13"
+                Foreground="#CCCCCC"
+                Text="글자 크기" />
+            <Slider
+                x:Name="FontSizeSlider"
+                Grid.Column="1"
+                VerticalAlignment="Center"
+                IsSnapToTickEnabled="True"
+                Maximum="10"
+                Minimum="-2"
+                TickFrequency="1"
+                ValueChanged="OnFontSizeChanged" />
+            <TextBlock
+                x:Name="FontSizeText"
+                Grid.Column="2"
+                HorizontalAlignment="Right"
+                VerticalAlignment="Center"
+                FontSize="13"
+                Foreground="White" />
+        </Grid>
 
         <!--  배경 투명도: 낮추면 게임이 비쳐 보인다(슬라이더를 움직이는 동안 바로 미리보기)  -->
         <Grid Grid.Row="5" Margin="0,14,0,0">

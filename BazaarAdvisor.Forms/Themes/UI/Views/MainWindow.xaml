@@ -18,7 +18,7 @@
         <Setter Property="WindowStyle" Value="None" />
         <Setter Property="ShowTitleText" Value="True" />
 
-        <!--  타이틀바 맨 왼쪽: 설정(게임 폴더, 플러그인 설치, 투명도), 항상 위 핀  -->
+        <!--  타이틀바 맨 왼쪽: 설정(게임 폴더, 플러그인 설치, 투명도), 게임 실행  -->
         <Setter Property="TitleBarLeftContent">
             <Setter.Value>
                 <StackPanel VerticalAlignment="Center" Orientation="Horizontal">
@@ -35,25 +35,13 @@
                         Width="30"
                         Height="26"
                         Margin="4,0,0,0"
-                        Command="{Binding ToggleAlwaysOnTopCommand}"
+                        Command="{Binding LaunchGameCommand}"
+                        Content="&#xE768;"
                         FontFamily="Segoe MDL2 Assets"
-                        FontSize="13"
-                        WindowChrome.IsHitTestVisibleInChrome="True">
-                        <Button.Style>
-                            <Style BasedOn="{StaticResource SecondaryButtonStyle}" TargetType="Button">
-                                <!--  E718 = 핀(꺼짐), E840 = 꽂힌 핀(켜짐)  -->
-                                <Setter Property="Content" Value="&#xE718;" />
-                                <Setter Property="ToolTip" Value="항상 위에 표시: 꺼짐 (누르면 게임 위에 띄워 둠)" />
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding AlwaysOnTop}" Value="True">
-                                        <Setter Property="Content" Value="&#xE840;" />
-                                        <Setter Property="Background" Value="#0078D4" />
-                                        <Setter Property="ToolTip" Value="항상 위에 표시: 켜짐 (누르면 끔)" />
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </Button.Style>
-                    </Button>
+                        FontSize="{DynamicResource Font13}"
+                        Style="{StaticResource SecondaryButtonStyle}"
+                        ToolTip="게임 실행 (Steam)"
+                        WindowChrome.IsHitTestVisibleInChrome="True" />
                 </StackPanel>
             </Setter.Value>
         </Setter>
@@ -101,14 +89,39 @@
             </Setter.Value>
         </Setter>
 
-        <!--  타이틀바 오른쪽(창 버튼 앞): 게임 연결 상태  -->
+        <!--  타이틀바 오른쪽(창 버튼 앞): 게임 연결 상태, 항상 위 핀(최소화 버튼 바로 왼쪽)  -->
         <Setter Property="TitleBarRightContent">
             <Setter.Value>
-                <TextBlock
-                    VerticalAlignment="Center"
-                    FontSize="12"
-                    Foreground="{Binding ConnectionBrush}"
-                    Text="{Binding ConnectionText}" />
+                <StackPanel VerticalAlignment="Center" Orientation="Horizontal">
+                    <TextBlock
+                        VerticalAlignment="Center"
+                        FontSize="{DynamicResource Font12}"
+                        Foreground="{Binding ConnectionBrush}"
+                        Text="{Binding ConnectionText}" />
+                    <Button
+                        Width="30"
+                        Height="26"
+                        Margin="10,0,4,0"
+                        Command="{Binding ToggleAlwaysOnTopCommand}"
+                        FontFamily="Segoe MDL2 Assets"
+                        FontSize="{DynamicResource Font13}"
+                        WindowChrome.IsHitTestVisibleInChrome="True">
+                        <Button.Style>
+                            <Style BasedOn="{StaticResource SecondaryButtonStyle}" TargetType="Button">
+                                <!--  E718 = 핀(꺼짐), E840 = 꽂힌 핀(켜짐)  -->
+                                <Setter Property="Content" Value="&#xE718;" />
+                                <Setter Property="ToolTip" Value="항상 위에 표시: 꺼짐 (누르면 게임 위에 띄워 둠)" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding AlwaysOnTop}" Value="True">
+                                        <Setter Property="Content" Value="&#xE840;" />
+                                        <Setter Property="Background" Value="#0078D4" />
+                                        <Setter Property="ToolTip" Value="항상 위에 표시: 켜짐 (누르면 끔)" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                </StackPanel>
             </Setter.Value>
         </Setter>
 

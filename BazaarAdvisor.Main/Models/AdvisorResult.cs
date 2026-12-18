@@ -1,3 +1,5 @@
+using BazaarAdvisor.Main.Services;
+
 namespace BazaarAdvisor.Main.Models;
 
 /// <summary>스냅샷 하나에 대한 추천 결과 전체.</summary>
@@ -75,6 +77,12 @@ public sealed class OptionAdvice
     public bool IsGuess { get; init; }
 
     public IReadOnlyList<string> Reasons { get; init; } = Array.Empty<string>();
+
+    /// <summary>이 카드를 가졌을 때 30초 전투력이 얼마나 바뀌는지(시뮬레이션). 계산 안 했으면 null.</summary>
+    public double? PowerGain { get; init; }
+
+    /// <summary>아이템을 넣으려면 보드에서 빼야 하는 카드.</summary>
+    public IReadOnlyList<CardInfo> Replaces { get; init; } = Array.Empty<CardInfo>();
 }
 
 public sealed class OwnedAdvice
@@ -110,6 +118,12 @@ public sealed class PlacementPlan
 
     /// <summary>배치 이유(붙여 둘 쌍, 켜지는 시너지, 빈칸).</summary>
     public IReadOnlyList<string> Notes { get; init; } = Array.Empty<string>();
+
+    /// <summary>지금 보드의 30초 전투 시뮬레이션(시뮬레이터가 없으면 null).</summary>
+    public BattleResult? Current { get; init; }
+
+    /// <summary>추천 보드의 30초 전투 시뮬레이션.</summary>
+    public BattleResult? Planned { get; init; }
 
     /// <summary>지금 보드가 이미 추천 배치와 같음.</summary>
     public bool Unchanged { get; init; }

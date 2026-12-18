@@ -72,6 +72,34 @@ public sealed class CardPresenter
         }
     }
 
+    // 가이드 문장에 영어로 섞여 나오는 게임 용어(카드 이름 말고).
+    private static readonly string[] GuideTerms =
+    {
+        "Reagent", "Potion", "Weapon", "Slow", "Freeze", "Poison", "Regen", "Burn", "Shield", "Haste",
+        "Crit", "Ammo", "Multicast", "Transform", "Relic", "Tool", "Friend", "Property", "Small", "Medium", "Large",
+    };
+
+    /// <summary>
+    /// 가이드 팁처럼 한글 문장에 영어 카드 이름이 섞인 글을 화면 언어로 바꾼다.
+    /// 가이드에 나오는 카드 이름과 몇몇 게임 용어만, 긴 이름부터 단어 단위로 바꾼다(번역이 없으면 그대로).
+    /// </summary>
+    public string Localize(string text, IEnumerable<string> cardNames)
+    {
+        if (IsEnglish || string.IsNullOrEmpty(text))
+            return text;
+        foreach (var name in cardNames.Concat(GuideTerms).Distinct().OrderByDescending(n => n.Length))
+        {
+            if (!text.Contains(name, StringComparison.Ordinal))
+                continue;
+            var shown = Name(name);
+            if (shown == name)
+                continue;
+            text = System.Text.RegularExpressions.Regex.Replace(
+                text, $@"(?<![A-Za-z]){System.Text.RegularExpressions.Regex.Escape(name)}(?![A-Za-z])", shown.Replace("$", "$$"));
+        }
+        return text;
+    }
+
     /// <summary>bazaardb.gg 검색 주소(설치돼 있던 BazaarWheelClickFunc 플러그인과 같은 형식).</summary>
     public static string DbUrl(string? englishName, string? type)
     {
