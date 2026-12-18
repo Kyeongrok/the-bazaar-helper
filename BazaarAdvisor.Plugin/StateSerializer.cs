@@ -30,6 +30,8 @@ internal static class StateSerializer
         EPlayerAttributeType.Gold, EPlayerAttributeType.Income, EPlayerAttributeType.Level,
         EPlayerAttributeType.Experience, EPlayerAttributeType.Health, EPlayerAttributeType.HealthMax,
         EPlayerAttributeType.HealthRegen, EPlayerAttributeType.Prestige, EPlayerAttributeType.Shield,
+        // 카르녹 분노: 영웅마다 최대치 · 격노 시간이 달라 시뮬에 넘긴다.
+        EPlayerAttributeType.RageMax, EPlayerAttributeType.EnragedDurationMax,
     };
 
     /// <param name="onArtKey">상태에 나온 카드마다 ArtKey를 넘겨 그림 내보내기를 예약한다.</param>
