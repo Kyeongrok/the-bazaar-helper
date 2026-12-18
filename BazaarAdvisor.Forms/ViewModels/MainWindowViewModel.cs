@@ -41,6 +41,16 @@ public partial class MainWindowViewModel : ObservableObject
         CardTiles.ImageOffsetsX = settings.ImageOffsetsX;
         CardTiles.ImageOffsetsY = settings.ImageOffsetsY;
         _advisor.ShowGameOverlay = settings.ShowGameOverlay;
+        _advisor.OverlayOpacity = settings.OverlayOpacity;
+        _advisor.OverlayPosition = settings.OverlayPosition;
+        _advisor.OverlayFontScale = settings.OverlayFontScale;
+        _advisor.OverlayBoardScale = settings.OverlayBoardScale;
+        _advisor.OverlayBadges = settings.OverlayBadges;
+        _advisor.OverlayMoves = settings.OverlayMoves;
+        _advisor.OverlayBottomLine = settings.OverlayBottomLine;
+        _advisor.OverlayOptionsPanel = settings.OverlayOptionsPanel;
+        _advisor.OverlayPlacementPanel = settings.OverlayPlacementPanel;
+        _advisor.OverlayOpponentPanel = settings.OverlayOpponentPanel;
 
         _advisor.SnapshotApplied += snapshot =>
         {
@@ -212,6 +222,17 @@ public partial class MainWindowViewModel : ObservableObject
             _settings.Save();
             _advisor.ShowCardEffects = _settings.ShowCardEffects;
             _advisor.ShowGameOverlay = _settings.ShowGameOverlay;
+            _advisor.OverlayOpacity = _settings.OverlayOpacity;
+            _advisor.OverlayPosition = _settings.OverlayPosition;
+            _advisor.OverlayFontScale = _settings.OverlayFontScale;
+            _advisor.OverlayBoardScale = _settings.OverlayBoardScale;
+            _advisor.OverlayBadges = _settings.OverlayBadges;
+            _advisor.OverlayMoves = _settings.OverlayMoves;
+            _advisor.OverlayBottomLine = _settings.OverlayBottomLine;
+            _advisor.OverlayOptionsPanel = _settings.OverlayOptionsPanel;
+            _advisor.OverlayPlacementPanel = _settings.OverlayPlacementPanel;
+            _advisor.OverlayOpponentPanel = _settings.OverlayOpponentPanel;
+            _advisor.RewriteOverlay();
             CardTiles.ImageWidths = _settings.ImageWidths;
             CardTiles.ImageHeights = _settings.ImageHeights;
             CardTiles.ImageZooms = _settings.ImageZooms;

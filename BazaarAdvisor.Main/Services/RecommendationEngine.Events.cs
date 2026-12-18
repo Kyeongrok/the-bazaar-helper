@@ -111,17 +111,33 @@ public sealed partial class RecommendationEngine
                 var weight = group.TryGetProperty("RandomWeight", out var w) && w.ValueKind == JsonValueKind.Number ? w.GetDouble() : 1;
                 if (weight <= 0)
                     weight = 1;
-                var pool = Pool(group, allowedTier).ToList();
+                var pool = PoolWeighted(group, allowedTier);
                 if (pool.Count == 0)
                     continue;
-                poolSize += pool.Count;
-                foreach (var e in pool)
-                    weighted.Add((e, Value(e, allowedTier, depth), weight / pool.Count,
+                var reps = pool.Sum(x => x.Rep);
+                poolSize += (int)Math.Round(reps);
+                foreach (var (e, rep) in pool)
+                {
+                    // 이미 가진 아이템이 나오면 내 아이템 등급으로 나오고(게임 TierDuplicateCardHandling), 사서 합치면 한 단계 업그레이드된다.
+                    if (DuplicateUpgrade(e) is { } dup)
+                    {
+                        weighted.Add((e, dup.Gain, weight * rep / reps, budget is null ? 0 : BuyPrice(e, dup.Tier)));
+                        continue;
+                    }
+                    weighted.Add((e, Value(e, allowedTier, depth), weight * rep / reps,
                         budget is null ? 0 : BuyPrice(e, TierFor(e, allowedTier) ?? e.StartingTier ?? "Bronze")));
+                }
             }
             if (weighted.Count == 0)
                 return null;
 
+            // 고정 선택지(Sequential, 정글 폐허 …): 무작위가 아니라 순서대로 최대 Limit 개를 다 보여 준다 → 그중 가장 좋은 것.
+            if (Str(spawn, "SelectionMethod") == "Sequential" && groups.EnumerateArray().All(g => Str(g, "SelectionMethod") == "Sequential"))
+            {
+                var shown = weighted.Take(limit > 0 ? limit : weighted.Count).ToList();
+                var top = shown.GroupBy(x => x.Entry.Id).Select(g => (g.First().Entry, g.First().Value)).OrderByDescending(x => x.Value).ToList();
+                return (top.Count > 0 ? Math.Max(0, top[0].Value) : 0, top.Take(3).ToList(), shown.Count, shown.Count);
+            }
             // 보이는 k개 중 가장 좋은 것을 고른다고 보고 기대값을 낸다(한 개만 주면 그냥 평균).
             var k = limit > 0 ? limit : Math.Min(3, weighted.Count);
             var total = weighted.Sum(x => x.P);
@@ -218,7 +234,7 @@ public sealed partial class RecommendationEngine
             try
             {
                 if (entry.Type == "Item")
-                    value = ItemGain(card);
+                    value = Math.Max(ItemGain(card), SellBuff(entry, card.Tier)?.Gain ?? double.MinValue);
                 else if (entry.Type == "Skill")
                     value = SkillFloor + Math.Max(0, _sim.Run(_board, _skills.Append(card)).Power - _baseline.Power);
                 else if (entry.Type == "CombatEncounter" &&
@@ -230,6 +246,8 @@ public sealed partial class RecommendationEngine
                     value = stat.Gain;
                 else if (Pedestal(entry, n => n) is { } pedestal)
                     value = pedestal.Gain;
+                else if (depth < 2 && StepEffects(entry, tier, n => n, depth) is { } step)
+                    value = step.Gain;
                 else if (depth < 2 && Evaluate(entry, tier, depth + 1) is { } inner)
                     value = inner.Expected;
                 else if (depth < 2 && EvaluateDeal(entry, tier, depth + 1) is { } dealt)
@@ -385,6 +403,306 @@ public sealed partial class RecommendationEngine
             return result;
         }
 
+        /// <summary>
+        /// 이벤트 선택지가 고르는 즉시 하는 일(게임 데이터의 TTriggerOnCardSelected 능력, TActionAnd 는 풀어서 합산):
+        /// 아이템을 그냥 준다(TActionGameSpawnCards), 아이템 업그레이드(TActionCardUpgrade), 인챈트(TActionCardEnchant/Random),
+        /// 아이템 수치 영구 변경(TActionCardModifyAttribute: 극대화 +25%, 판매가 +10 …). 바뀐 보드로 전투를 다시 돌린다.
+        /// 대상: 맨 왼쪽(TTargetCardXMost)이면 그 아이템, 무작위면 후보 평균, 구역 전체(개수 없음)면 해당 아이템 모두.
+        /// </summary>
+        public (double Gain, string Text)? StepEffects(CardEntry entry, string? tier, Func<string, string> cardName, int depth = 0)
+        {
+            if (entry.Abilities is not { ValueKind: JsonValueKind.Object } abilities)
+                return null;
+            double gain = 0;
+            var parts = new List<string>();
+            var any = false;
+            foreach (var ability in abilities.EnumerateObject().Select(p => p.Value))
+            {
+                if (ability.ValueKind != JsonValueKind.Object ||
+                    !ability.TryGetProperty("Trigger", out var trigger) || trigger.ValueKind != JsonValueKind.Object ||
+                    Str(trigger, "$type") != "TTriggerOnCardSelected" ||
+                    !ability.TryGetProperty("Action", out var root) || root.ValueKind != JsonValueKind.Object)
+                    continue;
+                foreach (var action in Flatten(root))
+                {
+                    if (StepAction(action, tier, cardName, depth) is not { } one)
+                        continue;
+                    any = true;
+                    gain += one.Gain;
+                    if (one.Text.Length > 0)
+                        parts.Add(one.Text);
+                }
+            }
+            return any ? (gain, string.Join(" · ", parts)) : null;
+        }
+
+        private static IEnumerable<JsonElement> Flatten(JsonElement action)
+        {
+            if (Str(action, "$type") == "TActionAnd" && action.TryGetProperty("Actions", out var list) && list.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var a in list.EnumerateArray())
+                    foreach (var x in Flatten(a))
+                        yield return x;
+            }
+            else
+                yield return action;
+        }
+
+        private (double Gain, string Text)? StepAction(JsonElement action, string? tier, Func<string, string> cardName, int depth)
+        {
+            switch (Str(action, "$type"))
+            {
+                case "TActionGameSpawnCards":
+                {
+                    if (action.TryGetProperty("TargetPlayer", out var who) && who.ValueKind == JsonValueKind.Object && Str(who, "TargetMode") == "Opponent")
+                        return null;
+                    if (!action.TryGetProperty("SpawnContext", out var spawn) || spawn.ValueKind != JsonValueKind.Object ||
+                        Gift(spawn, tier, depth) is not { } gift)
+                        return null;
+                    var names = gift.Best.Count == 1 ? cardName(gift.Best[0].Name) : $"후보 {gift.Pool}개 중 무작위";
+                    return (gift.Value, $"{names} {gift.Count}개 받음 {Signed(gift.Value)}");
+                }
+                case "TActionCardUpgrade":
+                {
+                    var targets = StepTargets(action, out var upMode);
+                    var each = new List<(CardInfo Item, double Gain, string Next)>();
+                    foreach (var item in targets)
+                    {
+                        var itemEntry = _db.FindById(item.TemplateId) ?? _db.Find(item.DisplayName);
+                        var at = Array.IndexOf(CardEntry.TierOrder, item.Tier ?? "Bronze");
+                        var next = Str(action, "UpgradeToTier") ?? (at >= 0 && at + 1 < CardEntry.TierOrder.Length ? CardEntry.TierOrder[at + 1] : null);
+                        if (itemEntry is null || next is null || !itemEntry.Tiers.ContainsKey(next))
+                            continue;
+                        each.Add((item, Changed(item, c => c.Tier = next), next));
+                    }
+                    if (each.Count == 0)
+                        return (0, "업그레이드할 아이템 없음");
+                    return Pick(each.Select(e => (e.Item, e.Gain, $"{cardName(e.Item.DisplayName)} {TierLabel(e.Next)} 업그레이드")).ToList(), upMode);
+                }
+                case "TActionCardEnchant":
+                case "TActionCardEnchantRandom":
+                {
+                    var choices = new List<(string Name, double Weight)>();
+                    if (Str(action, "Enchantment") is { } fixedOne)
+                        choices.Add((fixedOne, 1));
+                    foreach (var e in Items(action, "Enchantments"))
+                        if (Str(e, "Enchantment") is { } name)
+                            choices.Add((name, e.TryGetProperty("Weight", out var w) && w.ValueKind == JsonValueKind.Number ? w.GetDouble() : 1));
+                    var keep = action.TryGetProperty("PreventOverride", out var po) && po.ValueKind == JsonValueKind.True;
+                    var each = new List<(CardInfo Item, double Gain, string Text)>();
+                    var enchantTargets = StepTargets(action, out var mode);
+                    foreach (var item in enchantTargets)
+                    {
+                        if (keep && item.Enchantment is not null)
+                            continue;
+                        var itemEntry = _db.FindById(item.TemplateId) ?? _db.Find(item.DisplayName);
+                        var usable = itemEntry is null ? new() : choices.Where(c => HasEnchantment(itemEntry, c.Name) && c.Name != item.Enchantment).ToList();
+                        if (usable.Count == 0)
+                            continue;
+                        var total = usable.Sum(c => c.Weight);
+                        var g = usable.Sum(c => c.Weight / total * Changed(item, x => x.Enchantment = c.Name));
+                        each.Add((item, g, usable.Count == 1
+                            ? $"{cardName(item.DisplayName)}에 {cardName(usable[0].Name)} 인챈트"
+                            : $"{cardName(item.DisplayName)}에 무작위 인챈트({usable.Count}종 평균)"));
+                    }
+                    if (each.Count == 0)
+                        return (0, "인챈트할 아이템 없음");
+                    return Pick(each, mode);
+                }
+                case "TActionCardTransform":
+                {
+                    if (!action.TryGetProperty("SpawnContext", out var spawn) || spawn.ValueKind != JsonValueKind.Object ||
+                        !spawn.TryGetProperty("Groups", out var groups) || groups.ValueKind != JsonValueKind.Array)
+                        return null;
+                    var pool = groups.EnumerateArray().Where(GroupAllowed).SelectMany(g => Pool(g, null))
+                        .Where(e => e.Type == "Item" && e.StartingTier != "Legendary").DistinctBy(e => e.Id).ToList();
+                    var each = new List<(CardInfo Item, double Gain, string Text)>();
+                    var transformTargets = StepTargets(action, out var tmode);
+                    foreach (var item in transformTargets.Where(c => c.Tier != "Legendary"))
+                    {
+                        var same = pool.Where(e => e.Size == item.Size && e.Id != item.TemplateId).ToList();
+                        if (same.Count == 0)
+                            continue;
+                        if (same.Count > 12)
+                        {
+                            var stride = same.Count / 12.0;
+                            same = Enumerable.Range(0, 12).Select(i => same[(int)(i * stride)]).ToList();
+                        }
+                        var cap = Math.Max(500, _baseline.Power * 2);
+                        var avg = same.Average(e => Math.Clamp(Changed(item, c =>
+                        {
+                            c.TemplateId = e.Id; c.Name = e.Name; c.InternalName = e.Name; c.Tier = TierFor(e, item.Tier);
+                            c.Attributes = new Dictionary<string, int>(); c.LiveBonus = null; c.Enchantment = null;
+                        }), -cap, cap));
+                        each.Add((item, avg, $"{cardName(item.DisplayName)} 무작위 변환"));
+                    }
+                    if (each.Count == 0)
+                        return (0, "변환할 아이템 없음");
+                    return Pick(each, tmode);
+                }
+                case "TActionCardModifyAttribute":
+                {
+                    if (Str(action, "AttributeType") is not { } attr || !action.TryGetProperty("Value", out var v) ||
+                        PlayerValue(v) is not double amount || amount == 0)
+                        return null;
+                    if (Str(action, "Operation") == "Subtract")
+                        amount = -amount;
+                    var targets = StepTargets(action, out var mode);
+                    if (targets.Count == 0)
+                        return (0, "해당 아이템 없음");
+                    var label = $"{AttrLabel(attr)} {(amount > 0 ? "+" : "−")}{Math.Abs(amount):0.##}";
+                    // 판매가는 나중에 팔 때 골드(절반만 친다: 팔지 않을 수도 있다).
+                    if (attr == "SellPrice")
+                    {
+                        var count = mode == "all" ? targets.Count : 1;
+                        var money = amount * count * GoldPower * 0.5;
+                        return (money, $"{count}개 {label} {Signed(money)}");
+                    }
+                    if (mode == "all")
+                    {
+                        var changed = targets.ToHashSet();
+                        var board = _board.Select(c => changed.Contains(c) ? WithBonus(c, attr, amount) : c).ToList();
+                        var g = _sim.Run(board, _skills).Power - _baseline.Power;
+                        var who = targets.Count == 1 ? cardName(targets[0].DisplayName) : $"아이템 {targets.Count}개";
+                        return (g, $"{who} {label} {Signed(g)}");
+                    }
+                    var each = targets.Select(t => (t, Changed(t, c => c.LiveBonus = WithBonus(t, attr, amount).LiveBonus),
+                        $"{cardName(t.DisplayName)} {label}")).ToList();
+                    return Pick(each, mode);
+                }
+                default:
+                    return null;
+            }
+        }
+
+        private static string Signed(double v) => $"{(v >= 0 ? "+" : "−")}{Math.Abs(v):0}";
+
+        private static string AttrLabel(string attr) => attr switch
+        {
+            "CritChance" => "극대화 확률", "DamageAmount" => "피해", "ShieldApplyAmount" => "보호막", "HealAmount" => "회복",
+            "PoisonApplyAmount" => "독", "BurnApplyAmount" => "화상", "CooldownMax" => "재사용 대기", "SellPrice" => "판매가",
+            "Multicast" => "다중 시전", "AmmoMax" => "탄약", "Value" => "가치", _ => attr,
+        };
+
+        /// <summary>LiveBonus 에 수치를 더한 복사본(영구 강화로 취급).</summary>
+        private static CardInfo WithBonus(CardInfo item, string attr, double amount)
+        {
+            var copy = System.Text.Json.JsonSerializer.Deserialize<CardInfo>(System.Text.Json.JsonSerializer.Serialize(item))!;
+            var bonus = item.LiveBonus is null ? new Dictionary<string, double>() : new Dictionary<string, double>(item.LiveBonus);
+            bonus[attr] = bonus.GetValueOrDefault(attr) + amount;
+            copy.LiveBonus = bonus;
+            return copy;
+        }
+
+        /// <summary>대상 방식에 따라 하나로 모은다: 맨 왼쪽/정해진 하나 → 그것, 무작위 → 평균, 고를 수 있으면 → 최고.</summary>
+        private static (double Gain, string Text) Pick(List<(CardInfo Item, double Gain, string Text)> each, string mode)
+        {
+            if (mode == "all" && each.Count > 1)
+            {
+                // 구역 전체: 아이템마다 따로 계산해 더한다(서로 주고받는 효과는 무시한 어림).
+                var sum = each.Sum(e => e.Gain);
+                return (sum, $"아이템 {each.Count}개 모두 {Signed(sum)} (가장 큰 것 {each.MaxBy(e => e.Gain).Text})");
+            }
+            if (mode == "random" && each.Count > 1)
+            {
+                var avg = each.Average(e => e.Gain);
+                var top = each.MaxBy(e => e.Gain);
+                return (avg, $"무작위 {each.Count}개 중 하나 평균 {Signed(avg)} (최고 {top.Text} {Signed(top.Gain)})");
+            }
+            var pick = mode == "first" ? each[0] : each.MaxBy(e => e.Gain);
+            return (pick.Gain, $"{pick.Text} {Signed(pick.Gain)}");
+        }
+
+        /// <summary>
+        /// 선택지 효과의 대상 아이템. mode: first(맨 왼쪽/오른쪽), random(무작위 하나), all(구역 전체).
+        /// 구역: AbsolutePlayerHand(보드) · AbsolutePlayerHandAndStash(보드+보관함) · AbsolutePlayerStash.
+        /// </summary>
+        private List<CardInfo> StepTargets(JsonElement action, out string mode)
+        {
+            mode = "all";
+            if (!action.TryGetProperty("Target", out var target) || target.ValueKind != JsonValueKind.Object)
+                return new List<CardInfo>();
+            var section = Str(target, "TargetSection") ?? "AbsolutePlayerHand";
+            IEnumerable<CardInfo> pool = section switch
+            {
+                "AbsolutePlayerHandAndStash" or "SelfHandAndStash" => _board.OrderBy(c => c.Socket ?? 99).Concat(_snapshot.Stash),
+                "AbsolutePlayerStash" or "SelfStash" => _snapshot.Stash,
+                _ => _board.OrderBy(c => c.Socket ?? 99),
+            };
+            JsonElement? conditions = target.TryGetProperty("Conditions", out var cond) && cond.ValueKind == JsonValueKind.Object ? cond : null;
+            var list = pool.Where(c => c.IsItem).Where(c =>
+                (_db.FindById(c.TemplateId) ?? _db.Find(c.DisplayName)) is { } e && CriteriaAllows(conditions, c, e)).ToList();
+            switch (Str(target, "$type"))
+            {
+                case "TTargetCardXMost":
+                    mode = "first";
+                    if (Str(target, "TargetMode") == "RightMostCard")
+                        list.Reverse();
+                    return list.Take(1).ToList();
+                case "TTargetCardRandom":
+                    mode = "random";
+                    return list;
+                default:
+                    // 개수가 정해져 있으면 그중 무작위.
+                    if (action.TryGetProperty("TargetCount", out var tc) && tc.ValueKind == JsonValueKind.Object)
+                        mode = "random";
+                    return list;
+            }
+        }
+
+        /// <summary>그냥 받는 아이템(TActionGameSpawnCards): 후보 평균 × 개수(두 번째부터는 보드 칸을 나눠 쓰므로 0.6, 0.35).</summary>
+        private (double Value, int Count, int Pool, List<CardEntry> Best)? Gift(JsonElement spawn, string? tier, int depth)
+        {
+            if (!spawn.TryGetProperty("Groups", out var groups) || groups.ValueKind != JsonValueKind.Array)
+                return null;
+            var count = spawn.TryGetProperty("Limit", out var lim) && lim.ValueKind == JsonValueKind.Object ? Math.Max(1, (int)Num(lim, "Value")) : 1;
+            var weighted = new List<(CardEntry Entry, double Value, double P)>();
+            foreach (var group in groups.EnumerateArray())
+            {
+                if (!GroupAllowed(group))
+                    continue;
+                var weight = group.TryGetProperty("RandomWeight", out var w) && w.ValueKind == JsonValueKind.Number && w.GetDouble() > 0 ? w.GetDouble() : 1;
+                var pool = Pool(group, tier).ToList();
+                foreach (var e in pool)
+                    weighted.Add((e, Value(e, tier, depth + 1), weight / pool.Count));
+            }
+            if (weighted.Count == 0)
+                return null;
+            var total = weighted.Sum(x => x.P);
+            var mean = weighted.Sum(x => x.Value * x.P) / total;
+            double[] share = { 1, 0.6, 0.35 };
+            var value = Enumerable.Range(0, count).Sum(i => mean * (i < share.Length ? share[i] : 0.2));
+            var best = weighted.GroupBy(x => x.Entry.Id).Select(g => g.First().Entry).ToList();
+            return (value, count, best.Count, best);
+        }
+
+        /// <summary>
+        /// 가진 아이템(보드 · 보관함)과 같은 아이템이면: 그 등급으로 사서 합쳐 한 단계 올렸을 때의 전투력 변화.
+        /// 다이아 이상이거나 다음 등급이 없으면 null(새 아이템으로 본다).
+        /// </summary>
+        private (double Gain, string Tier)? DuplicateUpgrade(CardEntry entry)
+        {
+            var owned = _board.Concat(_snapshot.Stash)
+                .Where(c => c.IsItem && string.Equals(c.TemplateId, entry.Id, StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(c => Array.IndexOf(CardEntry.TierOrder, c.Tier ?? "Bronze"))
+                .FirstOrDefault();
+            if (owned is null)
+                return null;
+            var key = $"dup|{owned.Id ?? owned.TemplateId}|{owned.Tier}";
+            var tier = owned.Tier ?? "Bronze";
+            var at = Array.IndexOf(CardEntry.TierOrder, tier);
+            if (at < 0 || at + 1 >= CardEntry.TierOrder.Length || tier is "Diamond" or "Legendary" ||
+                !entry.Tiers.ContainsKey(CardEntry.TierOrder[at + 1]))
+                return null;
+            if (!_cache.TryGetValue(key, out var gain))
+            {
+                var next = CardEntry.TierOrder[at + 1];
+                gain = Changed(owned, c => c.Tier = next);
+                _cache[key] = gain;
+            }
+            return (gain, tier);
+        }
+
         private static string TierLabel(string tier) => tier switch
         {
             "Silver" => "실버", "Gold" => "골드", "Diamond" => "다이아", "Legendary" => "전설", _ => tier,
@@ -397,6 +715,8 @@ public sealed partial class RecommendationEngine
         private double Changed(CardInfo item, Action<CardInfo> change)
         {
             var copy = System.Text.Json.JsonSerializer.Deserialize<CardInfo>(System.Text.Json.JsonSerializer.Serialize(item))!;
+            // 런 중 얻은 영구 강화(LiveBonus)는 직렬화되지 않으므로 따로 옮긴다(안 옮기면 강화를 잃은 것처럼 손해로 나온다).
+            copy.LiveBonus = item.LiveBonus is null ? null : new Dictionary<string, double>(item.LiveBonus);
             change(copy);
             if (_board.Contains(item))
                 return _sim.Run(_board.Select(c => c == item ? copy : c), _skills).Power - _baseline.Power;
@@ -432,11 +752,46 @@ public sealed partial class RecommendationEngine
                     result = Str(c, "CardType") is not { } type || type == item.Type;
                     break;
                 case "TCardConditionalHasEnchantment":
-                    result = Str(c, "Enchantment") is { } wanted ? item.Enchantment == wanted : item.Enchantment is not null;
+                    // 게임(TCardConditionalHasEnchantment): 인챈트 == 지정값(지정 없으면 "인챈트 없음"), IsNot 이면 반대.
+                    result = item.Enchantment == Str(c, "Enchantment");
                     break;
                 case "TCardConditionalEnchantmentEligible":
                     result = Str(c, "Enchantment") is not { } e || HasEnchantment(entry, e);
                     break;
+                case "TCardConditionalTag":
+                case "TCardConditionalHiddenTag":
+                {
+                    var tags = Items(c, "Tags").Select(t => t.GetString() ?? "").ToList();
+                    var has = tags.Where(t => entry.AllTags.Contains(t, StringComparer.OrdinalIgnoreCase) ||
+                                                item.Tags.Contains(t, StringComparer.OrdinalIgnoreCase)).Count();
+                    result = Str(c, "Operator") == "All" ? has == tags.Count : has > 0;
+                    break;
+                }
+                case "TCardConditionalId":
+                    result = Str(c, "Id") is not { } id || string.Equals(id, entry.Id, StringComparison.OrdinalIgnoreCase);
+                    break;
+                case "TCardConditionalSize":
+                    result = !c.TryGetProperty("Sizes", out var sizes) || sizes.ValueKind != JsonValueKind.Array ||
+                             sizes.EnumerateArray().Any(x => x.GetString() == (item.Size ?? entry.Size));
+                    break;
+                case "TCardConditionalAttribute" when Str(c, "Attribute") is { } attr &&
+                                                      c.TryGetProperty("ComparisonValue", out var cmp) && cmp.ValueKind == JsonValueKind.Object:
+                {
+                    var have = item.Attributes.TryGetValue(attr, out var live)
+                        ? live
+                        : entry.Attributes(item.Tier, item.Enchantment).GetValueOrDefault(attr);
+                    var want = Num(cmp, "Value");
+                    result = Str(c, "ComparisonOperator") switch
+                    {
+                        "GreaterThan" => have > want,
+                        "GreaterThanOrEqual" => have >= want,
+                        "LessThan" => have < want,
+                        "LessThanOrEqual" => have <= want,
+                        "NotEqual" => Math.Abs(have - want) > 1e-9,
+                        _ => Math.Abs(have - want) < 1e-9,
+                    };
+                    break;
+                }
                 default:
                     result = true;
                     break;
@@ -603,6 +958,81 @@ public sealed partial class RecommendationEngine
             return result;
         }
 
+        /// <summary>
+        /// "팔면 내 (맨 왼쪽 · 오른쪽 …) 아이템이 영구히 +N"(화약 "맨 왼쪽 탄약 아이템 최대 탄약 +2", 치명적인 쿠폰 …):
+        /// 보드에서 그 대상을 찾아 그만큼 올린 보드의 전투력 변화 + 판매 골드. 대상이 없으면 null.
+        /// </summary>
+        public (double Gain, CardInfo Target, string Attribute, double Amount)? SellBuff(CardEntry entry, string? tier)
+        {
+            if (entry.Abilities is not { ValueKind: JsonValueKind.Object } abilities)
+                return null;
+            var t = TierFor(entry, tier) ?? "Bronze";
+            var attrs = entry.Attributes(t, null);
+            (double Gain, CardInfo Target, string Attribute, double Amount)? best = null;
+            foreach (var ability in abilities.EnumerateObject().Select(p => p.Value))
+            {
+                if (ability.ValueKind != JsonValueKind.Object ||
+                    !ability.TryGetProperty("Trigger", out var trigger) || Str(trigger, "$type") != "TTriggerOnCardSold" ||
+                    !ability.TryGetProperty("Action", out var action) || Str(action, "$type") != "TActionCardModifyAttribute" ||
+                    (action.TryGetProperty("Duration", out var dur) && dur.ValueKind == JsonValueKind.Object) ||
+                    Str(action, "AttributeType") is not { } attribute || Str(action, "Operation") != "Add" ||
+                    !action.TryGetProperty("Target", out var target) || target.ValueKind != JsonValueKind.Object)
+                    continue;
+                double amount;
+                var value = action.TryGetProperty("Value", out var vv) ? vv : default;
+                switch (Str(value, "$type"))
+                {
+                    case "TFixedValue":
+                        amount = value.TryGetProperty("Value", out var fv) && fv.ValueKind == JsonValueKind.Number ? fv.GetDouble() : 0;
+                        break;
+                    case "TReferenceValueCardAttribute":
+                        amount = attrs.GetValueOrDefault(Str(value, "AttributeType") ?? "");
+                        if (value.TryGetProperty("Modifier", out var mod) && mod.ValueKind == JsonValueKind.Object &&
+                            Str(mod, "ModifyMode") == "Multiply" && mod.TryGetProperty("Value", out var mv) &&
+                            mv.TryGetProperty("Value", out var mvv) && mvv.ValueKind == JsonValueKind.Number)
+                            amount *= mvv.GetDouble();
+                        break;
+                    default:
+                        continue;
+                }
+                if (amount == 0)
+                    continue;
+                var ordered = _board.Where(c => c.IsItem).OrderBy(c => c.Socket ?? 0).ToList();
+                var cond = target.TryGetProperty("Conditions", out var cc) && cc.ValueKind == JsonValueKind.Object ? cc : (JsonElement?)null;
+                bool Fits(CardInfo c)
+                {
+                    if (cond is not { } k)
+                        return true;
+                    // 흔한 조건만: 속성 > 0(탄약 · 대기 있는 아이템), 극대화 가능. 모르는 조건은 통과.
+                    if (Str(k, "$type") == "TCardConditionalAttribute" && Str(k, "ComparisonOperator") == "GreaterThan")
+                        return (_db.FindById(c.TemplateId)?.Attributes(c.Tier, c.Enchantment).GetValueOrDefault(Str(k, "Attribute") ?? "") ?? 0) > 0;
+                    if (Str(k, "$type") == "TCardConditionalAnd" && k.TryGetProperty("Conditions", out var list) && list.ValueKind == JsonValueKind.Array)
+                        return list.EnumerateArray().All(x => Str(x, "$type") != "TCardConditionalAttribute" || Str(x, "ComparisonOperator") != "GreaterThan" ||
+                            (_db.FindById(c.TemplateId)?.Attributes(c.Tier, c.Enchantment).GetValueOrDefault(Str(x, "Attribute") ?? "") ?? 0) > 0);
+                    return true;
+                }
+                var fits = ordered.Where(Fits).ToList();
+                CardInfo? victim = (Str(target, "$type"), Str(target, "TargetMode")) switch
+                {
+                    ("TTargetCardXMost", "LeftMostCard") => fits.FirstOrDefault(),
+                    ("TTargetCardXMost", "RightMostCard") => fits.LastOrDefault(),
+                    _ => null,
+                };
+                if (victim is null)
+                    continue;
+                var copy = System.Text.Json.JsonSerializer.Deserialize<CardInfo>(System.Text.Json.JsonSerializer.Serialize(victim))!;
+                copy.LiveBonus = new Dictionary<string, double>(victim.LiveBonus ?? new Dictionary<string, double>());
+                copy.LiveBonus[attribute] = copy.LiveBonus.GetValueOrDefault(attribute) + amount;
+                if (attribute == "AmmoMax")
+                    copy.LiveBonus["Ammo"] = copy.LiveBonus.GetValueOrDefault("Ammo") + amount;
+                var gain = _sim.Run(_board.Select(c => c == victim ? copy : c), _skills).Power - _baseline.Power
+                           + SellPrice(entry, t) * GoldPower;
+                if (best is null || gain > best.Value.Gain)
+                    best = (gain, victim, attribute, amount);
+            }
+            return best;
+        }
+
         /// <summary>아이템을 넣었을 때 전투력 변화: 빈칸이 있으면 그냥, 없으면 가장 덜 쓰이는 (크기가 맞는) 아이템과 바꾼다.</summary>
         private double ItemGain(CardInfo item)
         {
@@ -673,17 +1103,32 @@ public sealed partial class RecommendationEngine
             return true;
         }
 
-        private IEnumerable<CardEntry> Pool(JsonElement group, string? maxTier)
+        private IEnumerable<CardEntry> Pool(JsonElement group, string? maxTier) =>
+            PoolWeighted(group, maxTier).Select(x => x.Entry);
+
+        /// <summary>
+        /// 후보와 각 후보가 대표하는 카드 수(Rep). 후보가 많으면 고르게 일부만 뽑아 각자 여러 장을 대표하게 하되,
+        /// 이미 가진 아이템은 늘 넣는다(나오면 업그레이드라 값이 크다) — 그것은 자기 한 장만 대표한다.
+        /// </summary>
+        private List<(CardEntry Entry, double Rep)> PoolWeighted(JsonElement group, string? maxTier)
         {
             if (!group.TryGetProperty("Filters", out var filters) || filters.ValueKind != JsonValueKind.Array)
-                return Enumerable.Empty<CardEntry>();
-            var result = new List<CardEntry>();
+                return new List<(CardEntry, double)>();
+            var result = new List<(CardEntry Entry, double Rep)>();
+            var owned = _board.Concat(_snapshot.Stash).Select(c => c.TemplateId).OfType<string>()
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
             foreach (var filter in filters.EnumerateArray())
             {
                 switch (Str(filter, "$type"))
                 {
                     case "TSpawnFilterIdList" when filter.TryGetProperty("Ids", out var ids) && ids.ValueKind == JsonValueKind.Array:
-                        result.AddRange(ids.EnumerateArray().Select(i => _db.FindById(i.GetString())).OfType<CardEntry>());
+                    {
+                        // 영웅 전용 선택지(정글 폐허 "막이면 시약 받기" …)는 내 영웅 것만 나온다.
+                        var me = _snapshot.Hero ?? "";
+                        result.AddRange(ids.EnumerateArray().Select(i => _db.FindById(i.GetString())).OfType<CardEntry>()
+                            .Where(e => e.Heroes.Count == 0 || e.Heroes.Contains("Common") || e.Heroes.Contains(me) || me.Length == 0)
+                            .Select(e => (e, 1.0)));
+                    }
                         break;
                     case "TSpawnFilterQuery" when filter.TryGetProperty("Constraints", out var constraints):
                     {
@@ -694,13 +1139,17 @@ public sealed partial class RecommendationEngine
                             .Where(e => Constraint(constraints, e, hero))
                             .Where(e => TierAllowed(e, maxTier))
                             .ToList();
-                        // 후보가 많으면 고르게 일부만(계산 시간).
-                        if (matches.Count > PoolSampleLimit)
+                        // 후보가 많으면 고르게 일부만(계산 시간). 가진 아이템은 따로 빼서 늘 넣는다.
+                        var mine = matches.Where(e => e.Id is not null && owned.Contains(e.Id)).ToList();
+                        var rest = matches.Where(e => e.Id is null || !owned.Contains(e.Id)).ToList();
+                        var rep = 1.0;
+                        if (rest.Count > PoolSampleLimit)
                         {
-                            var step = matches.Count / (double)PoolSampleLimit;
-                            matches = Enumerable.Range(0, PoolSampleLimit).Select(i => matches[(int)(i * step)]).ToList();
+                            rep = rest.Count / (double)PoolSampleLimit;
+                            rest = Enumerable.Range(0, PoolSampleLimit).Select(i => rest[(int)(i * rep)]).ToList();
                         }
-                        result.AddRange(matches);
+                        result.AddRange(rest.Select(e => (e, rep)));
+                        result.AddRange(mine.Select(e => (e, 1.0)));
                         break;
                     }
                 }

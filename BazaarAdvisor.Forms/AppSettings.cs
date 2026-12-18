@@ -40,6 +40,36 @@ public sealed class AppSettings
     /// <summary>게임 화면의 선택지 카드 위에 순위·점수 배지를 띄울지(플러그인이 그린다). 기본 켬.</summary>
     public bool ShowGameOverlay { get; set; } = true;
 
+    /// <summary>게임 화면 배지 · 창의 배경 불투명도(0.1~1). 낮추면 아래 카드 수치가 비쳐 보인다.</summary>
+    public double OverlayOpacity { get; set; } = 0.9;
+
+    /// <summary>카드 배지 위치: top(카드 윗변에 걸침, 기본) · inside(카드 안 위쪽) · middle(가운데) · bottom(카드 아래).</summary>
+    public string OverlayPosition { get; set; } = "top";
+
+    /// <summary>게임 오버레이 글자 크기 배율(0.6~2, 기본 1).</summary>
+    public double OverlayFontScale { get; set; } = 1.0;
+
+    /// <summary>오버레이 배치 추천 그림 크기 배율(1~3, 기본 1).</summary>
+    public double OverlayBoardScale { get; set; } = 1.0;
+
+    /// <summary>게임 오버레이에 보일 항목: 선택지 카드 위 순위·점수 배지.</summary>
+    public bool OverlayBadges { get; set; } = true;
+
+    /// <summary>게임 오버레이에 보일 항목: 내 카드 위 배치 배지 (→ 2번째, ↓ 보관함으로).</summary>
+    public bool OverlayMoves { get; set; } = true;
+
+    /// <summary>게임 오버레이에 보일 항목: 화면 아래 전투 요약 줄.</summary>
+    public bool OverlayBottomLine { get; set; }
+
+    /// <summary>게임 오버레이에 보일 항목: 선택지 추천 창.</summary>
+    public bool OverlayOptionsPanel { get; set; } = true;
+
+    /// <summary>게임 오버레이에 보일 항목: 배치 추천 창.</summary>
+    public bool OverlayPlacementPanel { get; set; } = true;
+
+    /// <summary>게임 오버레이에 보일 항목: 이번 상대 창.</summary>
+    public bool OverlayOpponentPanel { get; set; } = true;
+
     /// <summary>앱을 켤 때 창 위치(화면 좌표 X, Y). 비어 있으면 Windows 가 정한 기본 위치.</summary>
     public double? WindowLeft { get; set; }
 

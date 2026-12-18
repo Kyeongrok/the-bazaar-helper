@@ -99,7 +99,8 @@ public sealed class OptionRow
         TierBrush = TierColor(card.Tier);
         EnchantText = presenter.Term(card.Enchantment);
         PriceText = card.BuyPrice is int price ? $"{price}G" : "";
-        ScoreText = advice.Score.ToString("0.#");
+        // 소수점은 버린다(1 미만만 한 자리).
+        ScoreText = Math.Abs(advice.Score) >= 1 ? advice.Score.ToString("N0") : advice.Score.ToString("0.#");
         (VerdictText, VerdictBrush) = advice.Verdict switch
         {
             OptionVerdict.Best => ("추천", "#2EA043"),
@@ -115,7 +116,7 @@ public sealed class OptionRow
             LootImage = presenter.Image(loot.ArtKey, loot.DisplayName);
             LootName = presenter.Name(loot.DisplayName);
             LootInitial = LootImage is null && LootName.Length > 0 ? LootName[..1] : "";
-            LootText = $"+{advice.LootValue:0}";
+            LootText = $"+{advice.LootValue:0} (무작위 {advice.LootKinds}가지 중 1, 기대 +{advice.LootExpected:0})";
             LootBrush = TierColor(loot.Tier);
             HasLoot = true;
         }
@@ -403,13 +404,38 @@ public sealed class BattleRow
             ? "상대 정보 없음(플러그인 업데이트 필요)"
             : (string.IsNullOrEmpty(r.Opponent.Name) ? "" : r.Opponent.Name + " ") + $"({r.Opponent.Hero}" +
               (r.Opponent.HealthMax > 0 ? $", HP {r.Opponent.HealthMax}" : "") + ")";
-        Title = $"{r.Day}일차 {r.Hour}시 · {who} · {r.Record}";
+        var predicted = r.Predicted?.Win is { } pw
+            ? $" · 예측 {(pw ? "이김" : "짐")}{(pw == r.Win ? "" : " ✗")}"
+            : "";
+        Title = r.Kind == "npc"
+            ? $"{r.Day}일차 {r.Hour}시 · NPC {who}{predicted}"
+            : $"{r.Day}일차 {r.Hour}시 · {who} · {r.Record}{predicted}";
         TimeText = r.Time.ToString("MM-dd HH:mm");
         MineText = (r.Recovered ? "내 보드(앱이 꺼져 있던 동안의 전투 · 그 뒤 보드): " : "내 보드: ") + Names(r.Board);
         TheirsText = r.Opponent is null ? "" : "상대 보드: " + Names(r.Opponent.Board) +
                      (r.Opponent.Skills.Count > 0 ? " · 스킬: " + Names(r.Opponent.Skills) : "");
         PredictionText = r.Predicted is { } p ? $"30초 피해 예측: 나 {p.MyDamage30:0} / 상대 {p.TheirDamage30:0}" : "";
+        if (r.Actual is { Seconds: > 0 } a)
+        {
+            // 실제(서버 계산)와 예측(30초 → 실제 걸린 시간으로 환산)을 카드별로 나란히.
+            var scale = Math.Min(a.Seconds, 120) / 30.0;
+            var mine = a.Cards.Where(c => c.Mine && (c.Damage > 0 || c.Uses > 0)).OrderByDescending(c => c.Damage).Take(6)
+                .Select(c =>
+                {
+                    var predicted = r.Predicted?.MyByCard is { } by && c.Name is not null && by.TryGetValue(c.Name, out var v)
+                        ? $" · 예측 {v * scale:0}" : "";
+                    return $"{name(c.Name ?? "?")} {c.Damage}({c.Uses}회){predicted}";
+                });
+            var mineTotal = a.Cards.Where(c => c.Mine).Sum(c => c.Damage);
+            var theirTotal = a.Cards.Where(c => !c.Mine).Sum(c => c.Damage);
+            ActualText = $"실제 {a.Seconds:0.#}초: 내 피해 {mineTotal}" +
+                         (r.Predicted is { } pr ? $"(예측 {pr.MyDamage30 * scale:0})" : "") +
+                         $" / 상대 {theirTotal}\n" + string.Join(", ", mine);
+        }
     }
+
+    public string ActualText { get; } = "";
+    public bool HasActual => ActualText.Length > 0;
 
     public string ResultText { get; }
     public string ResultBrush { get; }

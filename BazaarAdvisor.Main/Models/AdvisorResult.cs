@@ -89,10 +89,19 @@ public sealed class OptionAdvice
     /// <summary>아이템을 넣으려면 보드에서 빼야 하는 카드.</summary>
     public IReadOnlyList<CardInfo> Replaces { get; init; } = Array.Empty<CardInfo>();
 
-    /// <summary>싸움을 이기면 고를 전리품 중 가장 도움 되는 것과 그 전투력(싸움 선택지만).</summary>
+    /// <summary>
+    /// 싸움을 이기면 상대 보드의 아이템·스킬 중 하나가 무작위로 들어온다(고르지 않음 — 게임 로그 LootState "dealt=1").
+    /// Loot 은 나올 수 있는 것 중 지금 가장 도움 되는 것, LootValue 는 그 전투력.
+    /// </summary>
     public CardInfo? Loot { get; init; }
 
     public double LootValue { get; init; }
+
+    /// <summary>무작위로 나오는 전리품 하나의 기대 전투력(나쁜 것은 팔면 되므로 0으로).</summary>
+    public double LootExpected { get; init; }
+
+    /// <summary>나올 수 있는 전리품 가짓수.</summary>
+    public int LootKinds { get; init; }
 }
 
 public sealed class OwnedAdvice

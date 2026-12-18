@@ -26,8 +26,10 @@ public sealed partial class RecommendationEngine
     {
         var previous = t_boardSlots;
         var previousPlayer = BattleSimulator.AmbientPlayer;
+        var previousDay = BattleSimulator.AmbientDay;
         t_boardSlots = snapshot.BoardSlots;
         BattleSimulator.AmbientPlayer = snapshot.Attributes;
+        BattleSimulator.AmbientDay = snapshot.Day;
         try
         {
             var offset = snapshot.EffectiveSockets.Min();
@@ -36,6 +38,7 @@ public sealed partial class RecommendationEngine
         finally
         {
             BattleSimulator.AmbientPlayer = previousPlayer;
+            BattleSimulator.AmbientDay = previousDay;
             t_boardSlots = previous;
         }
     }

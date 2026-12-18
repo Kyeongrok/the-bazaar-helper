@@ -51,6 +51,9 @@ public sealed record CardEntry(string Name, string Type, string? ArtKey, string?
     public System.Text.Json.JsonElement? EnchantmentData { get; init; }
     public IReadOnlyList<string> AllTags { get; init; } = Array.Empty<string>();
 
+    /// <summary>보이는 종류 태그만(숨은 태그 빼고). "다른 아이템의 서로 다른 종류 수"(지게차 …)에 쓴다.</summary>
+    public IReadOnlyList<string> Tags { get; init; } = Array.Empty<string>();
+
     /// <summary>게임 카드 Id(조건 "이 카드가 아닌 것" 등에 쓰인다).</summary>
     public string? Id { get; init; }
 
@@ -233,6 +236,7 @@ public sealed partial class CardDatabase : ICardDatabase
                 Auras = Raw(card, "Auras"),
                 EnchantmentData = Raw(card, "Enchantments"),
                 AllTags = Strings(card, "Tags").Concat(Strings(card, "HiddenTags")).Distinct().ToList(),
+                Tags = Strings(card, "Tags").Distinct().ToList(),
                 Id = String(card, "Id"),
                 SelectionContext = Raw(card, "SelectionContext"),
                 Behavior = Raw(card, "Behavior"),

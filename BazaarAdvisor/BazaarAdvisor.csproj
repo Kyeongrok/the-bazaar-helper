@@ -8,7 +8,7 @@
         <ApplicationManifest>app.manifest</ApplicationManifest>
         <ApplicationIcon>app.ico</ApplicationIcon>
         <!--  타이틀바에 표시된다(Bazaar Advisor vX.Y.Z).  -->
-        <Version>0.1.0</Version>
+        <Version>0.1.81</Version>
         <!--  게임 설치 폴더. 있으면 BepInEx 플러그인도 함께 빌드해 출력 폴더의 Plugin\에 넣는다(설정 창의 "플러그인 설치"가 이걸 복사).  -->
         <BazaarDir Condition="'$(BazaarDir)' == ''">C:\Program Files (x86)\Steam\steamapps\common\The Bazaar</BazaarDir>
     </PropertyGroup>

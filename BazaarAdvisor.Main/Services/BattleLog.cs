@@ -13,6 +13,9 @@ public sealed class BattleRecord
     [JsonPropertyName("day")] public int Day { get; set; }
     [JsonPropertyName("hour")] public int Hour { get; set; }
     [JsonPropertyName("win")] public bool Win { get; set; }
+
+    /// <summary>"pvp"(다른 플레이어, 승패 수에 들어감) 또는 "npc"(몬스터 · 이벤트 전투).</summary>
+    [JsonPropertyName("kind")] public string Kind { get; set; } = "pvp";
     [JsonPropertyName("record")] public string Record { get; set; } = "";
     [JsonPropertyName("health")] public int Health { get; set; }
     [JsonPropertyName("healthMax")] public int HealthMax { get; set; }
@@ -22,6 +25,9 @@ public sealed class BattleRecord
 
     /// <summary>싸우기 전 시뮬레이션 예측(맞았는지 나중에 비교).</summary>
     [JsonPropertyName("predicted")] public BattlePrediction? Predicted { get; set; }
+
+    /// <summary>서버가 계산한 실제 전투 결과(플러그인 combats.jsonl). 시뮬레이터 예측과 비교한다.</summary>
+    [JsonPropertyName("actual")] public BattleActual? Actual { get; set; }
 
     /// <summary>앱이 꺼져 있던 동안 끝난 전투를 나중에 채운 기록(내 보드는 그 뒤 상태일 수 있다).</summary>
     [JsonPropertyName("recovered")] public bool Recovered { get; set; }
@@ -37,8 +43,30 @@ public sealed class BattleOpponent
     [JsonPropertyName("skills")] public List<BattleCard> Skills { get; set; } = new();
 }
 
+/// <summary>실제 전투 결과: 걸린 시간과 카드별 통계(서버 CombatSim.CardStats).</summary>
+public sealed class BattleActual
+{
+    [JsonPropertyName("seconds")] public double Seconds { get; set; }
+    [JsonPropertyName("winner")] public string? Winner { get; set; }
+    [JsonPropertyName("cards")] public List<BattleActualCard> Cards { get; set; } = new();
+}
+
+public sealed class BattleActualCard
+{
+    [JsonPropertyName("name")] public string? Name { get; set; }
+    [JsonPropertyName("mine")] public bool Mine { get; set; }
+    [JsonPropertyName("damage")] public int Damage { get; set; }
+    [JsonPropertyName("uses")] public int Uses { get; set; }
+    [JsonPropertyName("shield")] public int Shield { get; set; }
+    [JsonPropertyName("heal")] public int Heal { get; set; }
+    [JsonPropertyName("burn")] public int Burn { get; set; }
+    [JsonPropertyName("poison")] public int Poison { get; set; }
+    [JsonPropertyName("haste")] public int Haste { get; set; }
+}
+
 public sealed class BattleCard
 {
+    [JsonPropertyName("id")] public string? Id { get; set; }
     [JsonPropertyName("name")] public string? Name { get; set; }
     [JsonPropertyName("templateId")] public string? TemplateId { get; set; }
     [JsonPropertyName("tier")] public string? Tier { get; set; }
@@ -49,10 +77,14 @@ public sealed class BattleCard
     /// <summary>그때 카드의 실제 수치(피해 · 독 · 재사용 대기 …). 나중에 다시 시뮬레이션해 볼 때 쓴다.</summary>
     [JsonPropertyName("attributes")] public Dictionary<string, int>? Attributes { get; set; }
 
+    /// <summary>그때 카드의 종류 태그(유압 프레스처럼 런 중 얻은 종류 포함 — "기술 아이템 충전" 같은 효과 대상이 달라진다).</summary>
+    [JsonPropertyName("tags")] public List<string>? Tags { get; set; }
+
     public static BattleCard Of(CardInfo c) => new()
     {
-        Name = c.DisplayName, TemplateId = c.TemplateId, Tier = c.Tier, Enchantment = c.Enchantment, Size = c.Size, Socket = c.Socket,
+        Id = c.Id, Name = c.DisplayName, TemplateId = c.TemplateId, Tier = c.Tier, Enchantment = c.Enchantment, Size = c.Size, Socket = c.Socket,
         Attributes = c.Attributes.Count > 0 ? new Dictionary<string, int>(c.Attributes) : null,
+        Tags = c.Tags.Count > 0 ? new List<string>(c.Tags) : null,
     };
 }
 
@@ -63,6 +95,9 @@ public sealed class BattlePrediction
     [JsonPropertyName("theirKill")] public double? TheirKill { get; set; }
     [JsonPropertyName("myDamage30")] public double MyDamage30 { get; set; }
     [JsonPropertyName("theirDamage30")] public double TheirDamage30 { get; set; }
+
+    /// <summary>내 카드별 30초 피해 예측.</summary>
+    [JsonPropertyName("myByCard")] public Dictionary<string, double>? MyByCard { get; set; }
 }
 
 /// <summary>
@@ -84,7 +119,11 @@ public sealed class BattleLog
     private (int Wins, int Losses)? _last;
     private string? _lastRunKey;
     private GameSnapshot? _combatStart;
+
+    /// <summary>전투 밖의 마지막 스냅샷. 전투 중 첫 스냅샷은 이미 몇 초 지나 전투 중 강화(극대화 대기 감소, 막자사발 피해 + …)가 붙어 있다.</summary>
+    private GameSnapshot? _lastIdle;
     private OpponentInfo? _opponent;
+    private OpponentInfo? _combatOpponent;
 
     public BattleLog(BattleSimulator simulator)
         : this(Path.Combine(GamePaths.AdvisorData, "battles.jsonl"), simulator)
@@ -111,6 +150,7 @@ public sealed class BattleLog
                 _last = null;
                 _combatStart = null;
                 _opponent = null;
+                _combatOpponent = null;
                 return;
             }
 
@@ -121,13 +161,41 @@ public sealed class BattleLog
                 _last = null;
                 _combatStart = null;
                 _opponent = null;
+                _combatOpponent = null;
             }
             _lastRunKey = runKey;
 
+            // 상대는 전투가 시작되기 전(또는 시작 순간)의 것만 쓴다. 전투 중 스냅샷의 상대 수치에는 전투 중 강화
+            // (Trained "둔화할 때마다 무기 피해 +", 대기 감소 …)가 이미 붙어 있어, 기록 · 예측 비교가 부풀려진다.
             if (snapshot.Opponent is { Board.Count: > 0 } opp)
-                _opponent = opp;
+            {
+                if (_combatStart is null && !snapshot.InCombat)
+                    _opponent = opp;
+                // NPC 상대는 전투가 시작돼야 들어오고, 전투 밖 상태엔 직전 PvP 상대가 남아 있기도 하다:
+                // 전투 중 처음 보인 상대를 따로 둔다(그 뒤 스냅샷은 전투 중 강화가 붙으므로 덮어쓰지 않는다).
+                if (snapshot.InCombat && _combatOpponent is null)
+                    _combatOpponent = opp;
+            }
             if (snapshot.InCombat && _combatStart is null)
-                _combatStart = snapshot;
+                _combatStart = StartOf(snapshot);
+            if (!snapshot.InCombat)
+                _lastIdle = snapshot;
+
+            // NPC(몬스터) 전투는 승패 수가 바뀌지 않는다: 전투 상태(Combat)가 끝나면 그 전투를 기록한다.
+            // 승패는 플러그인의 실제 전투 기록(combats.jsonl)에서 읽는다.
+            if (!snapshot.InCombat && _combatStart is { State: "Combat" } npcStart)
+            {
+                var record = Build(npcStart, snapshot, win: false, _combatOpponent ?? _opponent);
+                record.Kind = "npc";
+                // NPC 전투는 플러그인이 상대 이름을 따로 보내지 않아 직전 PvP 상대 이름이 남아 있다: 조우 카드의 몬스터 이름으로 바꾼다.
+                if (record.Opponent is not null)
+                    record.Opponent.Name = MonsterName(npcStart) ?? MonsterName(snapshot) ?? "NPC";
+                record.Win = record.Actual?.Winner == "Player";
+                Write(record);
+                _combatStart = null;
+                _opponent = null;
+                _combatOpponent = null;
+            }
 
             var now = (snapshot.Victories, snapshot.Losses);
             if (_last is null)
@@ -135,12 +203,41 @@ public sealed class BattleLog
             if (_last is { } before && (now.Victories != before.Wins || now.Losses != before.Losses))
             {
                 var win = now.Victories > before.Wins;
-                Write(Build(_combatStart ?? snapshot, snapshot, win, _opponent));
+                Write(Build(_combatStart ?? snapshot, snapshot, win, _opponent ?? _combatOpponent));
                 _combatStart = null;
                 _opponent = null;
+                _combatOpponent = null;
             }
             _last = now;
         }
+    }
+
+    /// <summary>
+    /// 전투 시작 상태: 바로 전 전투 밖 스냅샷의 보드 · 스킬 · 능력치(같은 카드들일 때)에 전투 상태 표시만 이번 것으로.
+    /// 보드가 달라졌으면(전투 밖 스냅샷이 오래됨) 이번 스냅샷을 그대로 쓴다.
+    /// </summary>
+    private GameSnapshot StartOf(GameSnapshot combat)
+    {
+        if (_lastIdle is not { } idle)
+            return combat;
+        static string Key(GameSnapshot s) => string.Join(",", s.Board.Where(c => c.IsItem).Select(c => c.Id).OrderBy(x => x));
+        if (Key(idle) != Key(combat))
+            return combat;
+        return new GameSnapshot
+        {
+            InRun = combat.InRun, InCombat = true, Hero = combat.Hero, Day = combat.Day, Hour = combat.Hour,
+            Victories = combat.Victories, Losses = combat.Losses, State = combat.State, EncounterId = combat.EncounterId ?? idle.EncounterId,
+            Attributes = idle.Attributes, Board = idle.Board, Stash = idle.Stash, Skills = idle.Skills,
+            UnlockedSockets = idle.UnlockedSockets, Opponent = combat.Opponent,
+        };
+    }
+
+    private string? MonsterName(GameSnapshot snapshot)
+    {
+        var db = _simulator?.Database;
+        if (db is null || db.FindById(snapshot.EncounterId) is not { } entry)
+            return null;
+        return db.FindMonster(entry.MonsterId)?.Name ?? entry.Name;
     }
 
     /// <summary>
@@ -194,25 +291,87 @@ public sealed class BattleLog
             };
             if (_simulator is not null)
             {
+                var previousDay = BattleSimulator.AmbientDay;
+                BattleSimulator.AmbientDay = start.Day;
                 try
                 {
                     _simulator.Calibrate(board, start.Skills, start.Attributes);
                     _simulator.Calibrate(opponent.Board, opponent.Skills, opponent.Attributes);
                     var mine = _simulator.Run(board, start.Skills);
                     var theirs = _simulator.Run(opponent.Board.OrderBy(c => c.Socket ?? 99), opponent.Skills);
+                    var forecast = FightForecast.Predict(_simulator, start, opponent);
                     record.Predicted = new BattlePrediction
                     {
+                        Win = forecast?.Win,
+                        MyKill = forecast?.MyKill,
+                        TheirKill = forecast?.TheirKill,
                         MyDamage30 = Math.Round(mine.TotalDamage),
                         TheirDamage30 = Math.Round(theirs.TotalDamage),
+                        MyByCard = mine.DamageByCard.ToDictionary(k => k.Key, k => Math.Round(k.Value)),
                     };
                 }
                 catch
                 {
                     // 예측은 덤이다.
                 }
+                finally
+                {
+                    BattleSimulator.AmbientDay = previousDay;
+                }
             }
         }
+        record.Actual = ReadActual(record);
         return record;
+    }
+
+    /// <summary>
+    /// 플러그인이 남긴 마지막 실제 전투(combats.jsonl)를 붙인다. 5분 안에 기록된 것만(다른 전투와 섞이지 않게).
+    /// 카드는 인스턴스 id(itm_…)로 내 보드 · 상대 보드에서 이름을 찾는다.
+    /// </summary>
+    private BattleActual? ReadActual(BattleRecord record)
+    {
+        try
+        {
+            var path = Path.Combine(Path.GetDirectoryName(_path)!, "combats.jsonl");
+            if (!File.Exists(path))
+                return null;
+            var line = File.ReadLines(path).LastOrDefault(l => l.Trim().Length > 0);
+            if (line is null)
+                return null;
+            using var doc = JsonDocument.Parse(line);
+            var root = doc.RootElement;
+            if (!root.TryGetProperty("time", out var t) || !DateTime.TryParse(t.GetString(), out var when) ||
+                (DateTime.Now - when).Duration() > TimeSpan.FromMinutes(5))
+                return null;
+            var mine = record.Board.Concat(record.Skills).Where(c => c.Id is not null).ToDictionary(c => c.Id!, c => c.Name);
+            var theirs = (record.Opponent?.Board ?? new()).Concat(record.Opponent?.Skills ?? new())
+                .Where(c => c.Id is not null).GroupBy(c => c.Id!).ToDictionary(g => g.Key, g => g.First().Name);
+            var actual = new BattleActual
+            {
+                Seconds = root.TryGetProperty("frames", out var f) ? f.GetInt32() * 0.05 : 0,
+                Winner = root.TryGetProperty("winner", out var w) ? w.GetString() : null,
+            };
+            if (root.TryGetProperty("cards", out var cards) && cards.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var card in cards.EnumerateObject())
+                {
+                    int Stat(string key) => card.Value.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetInt32() : 0;
+                    var isMine = mine.TryGetValue(card.Name, out var myName);
+                    actual.Cards.Add(new BattleActualCard
+                    {
+                        Name = isMine ? myName : theirs.GetValueOrDefault(card.Name) ?? card.Name,
+                        Mine = isMine,
+                        Damage = Stat("DamageDone"), Uses = Stat("UseCount"), Shield = Stat("ShieldAdded"), Heal = Stat("HealAdded"),
+                        Burn = Stat("BurnAdded"), Poison = Stat("PoisonAdded"), Haste = Stat("HastedCardsCount"),
+                    });
+                }
+            }
+            return actual;
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     private void Write(BattleRecord record)

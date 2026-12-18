@@ -45,16 +45,49 @@ public sealed partial class RecommendationEngine
         if (_simulator is null || options.Count == 0)
             return options;
 
+        // 다음 선택(경험치 +1)에 레벨업하면 보드가 2칸 늘어난다(경험치 8마다 레벨, 칸은 양 끝에 열림).
+        // 그러면 지금 사는 아이템은 무언가를 빼지 않고 새 칸에 들어간다 — 단, 보관함 아이템도 그 칸을 노리므로
+        // 기준 보드는 "늘어난 칸을 보관함에서 가장 좋은 것으로 채운 보드"로 잡는다.
+        var previousSlots = t_boardSlots;
+        if (LevelUpSoon(snapshot) && BoardSlots < 10)
+            t_boardSlots = Math.Min(10, BoardSlots + 2);
+        try
+        {
+            return AddCombatCore(snapshot, options, cardName, previousSlots != t_boardSlots);
+        }
+        finally
+        {
+            t_boardSlots = previousSlots;
+        }
+    }
+
+    /// <summary>경험치가 한 칸만 남았다: 다음 조우 선택(경험치 +1)에 레벨업한다.</summary>
+    internal static bool LevelUpSoon(GameSnapshot snapshot) =>
+        snapshot.InRun && snapshot.Attribute("Experience") >= ExperiencePerLevel - 1;
+
+    private const int ExperiencePerLevel = 8;
+
+    private List<OptionAdvice> AddCombatCore(GameSnapshot snapshot, List<OptionAdvice> options, Func<string, string> cardName, bool levelUp)
+    {
         var board = snapshot.Board.Where(c => c.IsItem).OrderBy(c => c.Socket ?? 99).ToList();
         var skills = snapshot.Skills.ToList();
-        var baseline = _simulator.Run(board, skills);
+        var filledText = "";
+        var rawBoard = board;
+        var stashItems = snapshot.Stash.Where(c => c.IsItem).ToList();
+        if (levelUp)
+        {
+            var before = board.ToList();
+            board = FillFromStash(board, skills, stashItems);
+            filledText = string.Join(" · ", board.Except(before).Select(c => cardName(c.Name ?? "?")));
+        }
+        var baseline = _simulator!.Run(board, skills);
 
         EventValuer? valuer = null;
         var quests = QuestOutlook(snapshot);
         var rescored = new List<(OptionAdvice Advice, double Score, double? Gain, string Text, List<CardInfo> Replaces)>();
         var details = new Dictionary<CardInfo, string>();
         var eventDetails = new Dictionary<CardInfo, string>();
-        var loots = new Dictionary<CardInfo, (CardInfo Card, double Value)>();
+        var loots = new Dictionary<CardInfo, (CardInfo Card, double Value, double Expected, int Kinds)>();
         foreach (var option in options)
         {
             var card = option.Card;
@@ -65,12 +98,15 @@ public sealed partial class RecommendationEngine
                 // 이길 수 있는 싸움이 좋은 선택(보상), 질 싸움은 피한다. 빨리 이길수록 여유가 크다.
                 // 이기면 상대 보드에서 전리품을 고른다: 지금 내게 가장 도움 되는 것의 전투력을 더한다.
                 valuer ??= new EventValuer(_simulator, snapshot, board, skills, baseline);
-                var loot = valuer.Loot(fight.Monster.Items.Concat(fight.Monster.Skills));
+                // 이기면 상대 아이템·스킬 중 하나가 무작위로 들어온다(고르지 않는다). 같은 카드는 한 가지로 센다.
+                var loot = valuer.Loot(fight.Monster.Items.Concat(fight.Monster.Skills)
+                    .GroupBy(c => c.TemplateId ?? c.DisplayName).Select(g => g.First()));
                 var bestLoot = loot.Count > 0 ? loot[0] : default;
+                var lootExpected = loot.Count > 0 ? loot.Average(l => Math.Max(0, l.Value)) : 0;
                 var fightScore = fight.Win switch
                 {
                     true => 3 + Math.Max(0, ((fight.TheirKill ?? FightForecast.Horizon) - (fight.MyKill ?? 0)) / 10) +
-                            Math.Max(0, bestLoot.Value) / PowerPerPoint,
+                            lootExpected / PowerPerPoint,
                     false => -6,
                     _ => 0,
                 };
@@ -93,12 +129,32 @@ public sealed partial class RecommendationEngine
                 }, option.Score + fightScore, null, fight.Short(), new List<CardInfo>()));
                 // 전리품은 문장 대신 아이콘으로 보인다(마우스를 올리면 설명).
                 if (fight.Win == true && bestLoot.Card is not null && bestLoot.Value > 0)
-                    loots[option.Card] = bestLoot;
+                    loots[option.Card] = (bestLoot.Card, bestLoot.Value, lootExpected, loot.Count);
                 if (loot.Count > 0)
-                    lines.Add("전리품 가치(전투력): " + string.Join(", ", loot.Take(5).Select(l =>
+                    lines.Add($"전리품(이기면 {loot.Count}가지 중 하나 무작위, 기대 +{lootExpected:0}): " + string.Join(", ", loot.Select(l =>
                         $"{cardName(l.Card.DisplayName)} {(l.Value >= 0 ? "+" : "−")}{Math.Abs(l.Value):0}")));
                 details[option.Card] = string.Join("\n", lines);
                 continue;
+            }
+            // 이벤트 선택지가 고르는 즉시 하는 일(아이템 지급 · 업그레이드 · 인챈트 · 변환 · 수치 변경). 카드를 나눠 주는 부분이 함께 있으면 더한다.
+            if (!card.IsItem && !card.IsSkill &&
+                (_simulator.Database.FindById(card.TemplateId) ?? _simulator.Database.Find(card.DisplayName)) is { Type: "EncounterStep" } stepEntry)
+            {
+                valuer ??= new EventValuer(_simulator, snapshot, board, skills, baseline);
+                if (valuer.StepEffects(stepEntry, card.Tier, cardName) is { } step)
+                {
+                    var stepGain = step.Gain;
+                    var stepText = step.Text;
+                    if ((valuer.Evaluate(stepEntry, card.Tier) ?? valuer.EvaluateDeal(stepEntry, card.Tier, 0)) is { } dealt)
+                    {
+                        valuer.ResetRules();
+                        stepGain += dealt.Expected;
+                        stepText += $" · 카드 받기 기대 {(dealt.Expected >= 0 ? "+" : "−")}{Math.Abs(dealt.Expected):0}(후보 {dealt.PoolSize}개)";
+                    }
+                    var full = $"전투력 {(stepGain >= 0 ? "+" : "−")}{Math.Abs(stepGain):0} ({stepText})";
+                    rescored.Add((option, option.Score + PowerScore(stepGain), stepGain, full, new List<CardInfo>()));
+                    continue;
+                }
             }
             if (!card.IsItem && !card.IsSkill && _simulator.IsUpgrade(card))
             {
@@ -107,7 +163,7 @@ public sealed partial class RecommendationEngine
                 var upText = Math.Abs(upGain) < 0.5
                     ? "지금 보드에는 강화 받을 아이템이 없음"
                     : PowerText(baseline, upgraded, new List<CardInfo>(), cardName);
-                rescored.Add((option, option.Score + Math.Max(-5, upGain / PowerPerPoint), upGain, upText, new List<CardInfo>()));
+                rescored.Add((option, option.Score + PowerScore(upGain), upGain, upText, new List<CardInfo>()));
                 continue;
             }
             if (!card.IsItem && !card.IsSkill &&
@@ -119,7 +175,9 @@ public sealed partial class RecommendationEngine
                 {
                     var (multi, rerolls) = valuer.LastRules;
                     valuer.ResetRules();
-                    var how = ev.Pick <= 1
+                    var how = ev.Pick > 1 && ev.Pick == ev.PoolSize && ev.Best.Count > 0
+                        ? $"선택지 {ev.PoolSize}개 중 가장 좋은 것: {cardName(ev.Best[0].Entry.Name ?? "?")}"
+                        : ev.Pick <= 1
                         ? $"후보 {ev.PoolSize}개 중 무작위 1개"
                         : $"후보 {ev.PoolSize}개 중 {ev.Pick}개를 보고 골라서" +
                           (multi ? $" · 여러 개 구매" : "") + (IsPaid(eventEntry) ? $" · 가진 골드 {snapshot.Gold}G" : "") +
@@ -130,25 +188,32 @@ public sealed partial class RecommendationEngine
                         bestText = (ev.Pick <= 1 ? "운 좋으면: " : "나오면 좋은 것: ") + string.Join(", ", ev.Best.Select(b =>
                             $"{cardName(b.Entry.Name)} {(b.Value >= 0 ? "+" : "−")}{Math.Abs(b.Value):0}"));
                     eventDetails[option.Card] = bestText;
-                    rescored.Add((option, option.Score + Math.Max(-5, ev.Expected / PowerPerPoint), ev.Expected, evText, new List<CardInfo>()));
+                    rescored.Add((option, option.Score + PowerScore(ev.Expected), ev.Expected, evText, new List<CardInfo>()));
                     continue;
                 }
                 if (valuer.Pedestal(eventEntry, cardName) is { } pedestal)
                 {
                     var pedText = $"전투력 {(pedestal.Gain >= 0 ? "+" : "−")}{Math.Abs(pedestal.Gain):0} ({pedestal.Text})";
-                    rescored.Add((option, option.Score + Math.Max(-5, pedestal.Gain / PowerPerPoint), pedestal.Gain, pedText, new List<CardInfo>()));
+                    rescored.Add((option, option.Score + PowerScore(pedestal.Gain), pedestal.Gain, pedText, new List<CardInfo>()));
                     continue;
                 }
                 if (valuer.StatChange(eventEntry) is { } stat)
                 {
                     var statText = $"전투력 {(stat.Gain >= 0 ? "+" : "−")}{Math.Abs(stat.Gain):0} ({stat.Text})";
-                    rescored.Add((option, option.Score + Math.Max(-5, stat.Gain / PowerPerPoint), stat.Gain, statText, new List<CardInfo>()));
+                    rescored.Add((option, option.Score + PowerScore(stat.Gain), stat.Gain, statText, new List<CardInfo>()));
                     continue;
                 }
             }
             if (!card.IsItem && !card.IsSkill)
             {
                 rescored.Add((option, option.Score, null, "", new List<CardInfo>()));
+                continue;
+            }
+
+            // 가진 아이템과 같은 아이템 · 같은 등급이면 사서 합쳐 한 단계 올라간다(칸을 차지하지 않는다).
+            if (card.IsItem && MergeUpgrade(board, skills, snapshot.Stash, card, baseline, cardName) is { } merge)
+            {
+                rescored.Add((option, option.Score + PowerScore(merge.Gain), merge.Gain, merge.Text, new List<CardInfo>()));
                 continue;
             }
 
@@ -163,6 +228,19 @@ public sealed partial class RecommendationEngine
             else
             {
                 (best, replaces, var bestBoard) = BestWithItem(board, skills, card);
+                // 레벨업으로 늘어난 칸에 이 아이템을 먼저 넣고 남은 칸을 보관함으로 채우는 쪽이 나을 수도 있다.
+                if (levelUp)
+                {
+                    var (_, rawOut, rawWith) = BestWithItem(rawBoard, skills, card);
+                    var filled = FillFromStash(rawWith, skills, stashItems.Where(c => !rawWith.Contains(c)).ToList());
+                    var alt = _simulator.Run(filled, skills);
+                    if (alt.Power > best.Power + 0.5)
+                    {
+                        best = alt;
+                        bestBoard = filled;
+                        replaces = rawOut.Concat(board.Where(c => !rawBoard.Contains(c) && !filled.Contains(c))).ToList();
+                    }
+                }
                 boardWith = bestBoard;
                 spot = SpotText(bestBoard, card, cardName);
             }
@@ -171,6 +249,8 @@ public sealed partial class RecommendationEngine
             if (card.IsSkill)
                 gain = SkillFloor + Math.Max(0, gain);
             var text = PowerText(baseline, best, replaces, cardName) + spot;
+            if (levelUp && !card.IsSkill)
+                text += $" · 곧 레벨업: {BoardSlots}칸 기준" + (filledText.Length > 0 ? $"(늘어난 칸에 보관함 {filledText} 넣은 보드와 비교)" : "");
             if (card.IsSkill)
                 text = (best.Power - baseline.Power >= 0.5 ? text : "지금 보드에서는 바로 쓰이지 않음") +
                        $" · 스킬 기본 가치 +{SkillFloor:0}";
@@ -189,7 +269,14 @@ public sealed partial class RecommendationEngine
                 gain += future.Value;
                 text += future.Text;
             }
-            rescored.Add((option, option.Score + Math.Max(-5, gain / PowerPerPoint), gain, text, replaces));
+            var score = option.Score + PowerScore(gain);
+            if (!card.IsSkill && gain < -0.5)
+            {
+                text += " · 어디에 넣어도 지금 보드보다 약해짐 — 사지 마세요";
+                // 가이드 빌드 가산점(핵심 · 초반 아이템 …)이 커도 지금 싸움에서 약해지면 추천하지 않는다(목표는 이기기).
+                score = Math.Min(score, PowerScore(gain));
+            }
+            rescored.Add((option, score, gain, text, replaces));
         }
 
         var ordered = rescored.OrderByDescending(r => r.Score).ToList();
@@ -219,6 +306,8 @@ public sealed partial class RecommendationEngine
                 Replaces = r.Replaces,
                 Loot = loots.TryGetValue(r.Advice.Card, out var l) ? l.Card : null,
                 LootValue = loots.TryGetValue(r.Advice.Card, out var lv) ? lv.Value : 0,
+                LootExpected = loots.TryGetValue(r.Advice.Card, out var le) ? le.Expected : 0,
+                LootKinds = loots.TryGetValue(r.Advice.Card, out var lk) ? lk.Kinds : 0,
             })
             .ToList();
     }
@@ -265,13 +354,16 @@ public sealed partial class RecommendationEngine
             pool = Enumerable.Range(0, 8).Select(i => pool[(int)(i * step)]).ToList();
         }
         var extras = new List<(CardEntry Entry, double Extra)>();
+        var basePower = _simulator.Run(board, skills).Power;
         foreach (var e in pool)
         {
             var future = new CardInfo { TemplateId = e.Id, Name = e.Name, InternalName = e.Name, Type = "Item", Tier = e.StartingTier, Size = e.Size };
             var without = BestWithItem(board, skills, future).Result.Power;
             var with = BestWithItem(boardWith, skills, future).Result.Power;
             // 지금 이득이 음수면 0으로 본다: 그것이 들어올 때 이 아이템이 밀려나면(with == without) 덤도 0이어야 한다.
-            extras.Add((e, Math.Max(0, with - without - Math.Max(0, gainNow))));
+            // 시뮬이 폭주하는 후보(자기 증폭 — 예: 힘 물약 + 에테르기 도관 +656744) 하나가 평균을 망치지 않게
+            // 덤은 지금 보드 전투력의 25% 까지만.
+            extras.Add((e, Math.Clamp(with - without - Math.Max(0, gainNow), 0, Math.Max(100, basePower * 0.25))));
         }
         var value = extras.Average(x => x.Extra) * FutureChance;
         if (value < 1)
@@ -280,6 +372,12 @@ public sealed partial class RecommendationEngine
         var kindText = string.Join("·", kinds.Select(KindName));
         return (value, $" · 나중에 {kindText} 아이템이 들어오면 +{value:0}(평균 × {FutureChance:P0}, 예: {cardName(top.Entry.Name)} +{top.Extra:0})");
     }
+
+    /// <summary>
+    /// 전투력 변화를 점수로. 손해는 깎지 않고 그대로 반영한다(전엔 −5점에서 잘려서, 넣으면 −6928 인 아이템도
+    /// 가이드 점수 덕에 "추천"으로 남았다). 이득도 손해도 전투력 100 = 1점.
+    /// </summary>
+    private static double PowerScore(double gain) => gain / PowerPerPoint;
 
     private static string KindName(string kind) => kind switch
     {
@@ -490,6 +588,67 @@ public sealed partial class RecommendationEngine
                 return null;
             return BestWithItem(board, snapshot.Skills, card).Result.Power - baseline.Power;
         };
+    }
+
+    /// <summary>
+    /// 상점의 아이템이 가진 아이템(보드 · 보관함)과 같고 등급도 같으면 사서 합쳐 다음 등급이 된다:
+    /// 보드에 있으면 그 자리에서 등급만 올려 보고, 보관함에 있으면 올린 것을 보드에 넣어 본다.
+    /// </summary>
+    private (double Gain, string Text)? MergeUpgrade(List<CardInfo> board, List<CardInfo> skills, IEnumerable<CardInfo> stash,
+        CardInfo card, BattleResult baseline, Func<string, string> cardName)
+    {
+        var tier = card.Tier ?? "Bronze";
+        var owned = board.Concat(stash.Where(c => c.IsItem))
+            .FirstOrDefault(c => c.TemplateId is not null && string.Equals(c.TemplateId, card.TemplateId, StringComparison.OrdinalIgnoreCase) &&
+                                 (c.Tier ?? "Bronze") == tier);
+        if (owned is null)
+            return null;
+        var at = Array.IndexOf(CardEntry.TierOrder, tier);
+        var entry = _simulator!.Database.FindById(card.TemplateId);
+        if (at < 0 || at + 1 >= CardEntry.TierOrder.Length || tier is "Diamond" or "Legendary" ||
+            entry is null || !entry.Tiers.ContainsKey(CardEntry.TierOrder[at + 1]))
+            return null;
+        var next = CardEntry.TierOrder[at + 1];
+        var copy = System.Text.Json.JsonSerializer.Deserialize<CardInfo>(System.Text.Json.JsonSerializer.Serialize(owned))!;
+        copy.LiveBonus = owned.LiveBonus is null ? null : new Dictionary<string, double>(owned.LiveBonus);
+        copy.Tier = next;
+        BattleResult after;
+        var where = "";
+        if (board.Contains(owned))
+            after = _simulator.Run(board.Select(c => c == owned ? copy : c).ToList(), skills);
+        else
+        {
+            var (result, _, _) = BestWithItem(board, skills, copy);
+            after = result;
+            where = " · 보관함 것을 올려 보드에";
+        }
+        var gain = after.Power - baseline.Power;
+        var label = next switch { "Silver" => "실버", "Gold" => "골드", "Diamond" => "다이아", _ => next };
+        var text = $"합치면 {cardName(owned.DisplayName)} {label} 업그레이드{where} · " + PowerText(baseline, after, new List<CardInfo>(), cardName);
+        return (gain, text);
+    }
+
+    /// <summary>빈칸을 보관함 아이템 중 전투력을 가장 올리는 것부터 채운다(레벨업으로 칸이 늘어날 때의 기준 보드).</summary>
+    private List<CardInfo> FillFromStash(List<CardInfo> board, List<CardInfo> skills, List<CardInfo> stash)
+    {
+        var rest = stash.ToList();
+        while (rest.Count > 0)
+        {
+            var free = BoardSlots - board.Sum(c => Width(c.Size));
+            var power = _simulator!.Run(board, skills).Power;
+            (CardInfo Card, List<CardInfo> Board, double Power)? best = null;
+            foreach (var card in rest.Where(c => Width(c.Size) <= free))
+            {
+                var (result, replaces, next) = BestWithItem(board, skills, card);
+                if (replaces.Count == 0 && result.Power > power + 0.5 && (best is null || result.Power > best.Value.Power))
+                    best = (card, next, result.Power);
+            }
+            if (best is null)
+                break;
+            board = best.Value.Board;
+            rest.Remove(best.Value.Card);
+        }
+        return board;
     }
 
     /// <summary>아이템을 보드에 넣었을 때 가장 센 경우: 빈칸이 있으면 그냥 넣고, 없으면 1~2개를 빼 본다.</summary>

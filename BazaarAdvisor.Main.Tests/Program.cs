@@ -290,6 +290,107 @@ Console.WriteLine("전투 기록");
     Check("상대 없으면 비움", recent[0].Opponent is null);
     File.Delete(logPath);
 }
+// 게임 대기시간 규칙(BazaarCardDealer): 50ms 프레임마다 최대 CooldownMax/20 → 대기시간이 짧아도 1초에 한 번까지만.
+var simTmp = Path.Combine(Path.GetTempPath(), "advisor-sim-cards.json");
+File.WriteAllText(simTmp, """
+{"5.0.0":[
+ {"Id":"fast","Type":"Item","InternalName":"Fast Gun","StartingTier":"Bronze","Size":"Small","Localization":{"Title":{"Text":"Fast Gun"}},
+  "Tiers":{"Bronze":{"Attributes":{"CooldownMax":600,"DamageAmount":10,"Multicast":1}}},
+  "Abilities":{"0":{"Trigger":{"$type":"TTriggerOnCardFired"},"Action":{"$type":"TActionPlayerDamage","Target":{"$type":"TTargetPlayerRelative","TargetMode":"Opponent"}}}}},
+ {"Id":"blade","Type":"Item","InternalName":"Blade","StartingTier":"Bronze","Size":"Small","Tags":["Weapon"],"Localization":{"Title":{"Text":"Blade"}},
+  "Tiers":{"Bronze":{"Attributes":{"CooldownMax":5000,"DamageAmount":10,"Multicast":1}}},
+  "Abilities":{"0":{"Trigger":{"$type":"TTriggerOnCardFired"},"Action":{"$type":"TActionPlayerDamage","Target":{"$type":"TTargetPlayerRelative","TargetMode":"Opponent"}}}}},
+ {"Id":"coil","Type":"Item","InternalName":"Coil","StartingTier":"Bronze","Size":"Small","Localization":{"Title":{"Text":"Coil"}},
+  "Tiers":{"Bronze":{"Attributes":{}}},
+  "Auras":{"0":{"Action":{"$type":"TAuraActionCardModifyAttribute","AttributeType":"Lifesteal","Operation":"Add","Value":{"$type":"TFixedValue","Value":100},
+    "Target":{"$type":"TTargetCardPositional","Origin":"Self","TargetMode":"LeftCard","IncludeOrigin":false}}}}},
+ {"Id":"axe","Type":"Item","InternalName":"Axe","StartingTier":"Bronze","Size":"Small","Localization":{"Title":{"Text":"Axe"}},
+  "Tiers":{"Bronze":{"Attributes":{}}},
+  "Auras":{"0":{"Action":{"$type":"TAuraActionCardModifyAttribute","AttributeType":"CritChance","Operation":"Add","Value":{"$type":"TFixedValue","Value":100},
+    "Target":{"$type":"TTargetCardSection","TargetSection":"SelfHand","Conditions":{"$type":"TCardConditionalAttribute","Attribute":"Lifesteal","ComparisonOperator":"GreaterThan","ComparisonValue":{"$type":"TFixedValue","Value":0}}}}}}},
+ {"Id":"counter","Type":"Item","InternalName":"Counter","StartingTier":"Bronze","Size":"Small","Localization":{"Title":{"Text":"Counter"}},
+  "Tiers":{"Bronze":{"Attributes":{"CooldownMax":5000,"DamageAmount":0,"Multicast":1}}},
+  "Abilities":{"0":{"Trigger":{"$type":"TTriggerOnCardFired"},"Action":{"$type":"TActionPlayerDamage","Target":{"$type":"TTargetPlayerRelative","TargetMode":"Opponent"}}}},
+  "Auras":{"0":{"Action":{"$type":"TAuraActionCardModifyAttribute","AttributeType":"DamageAmount","Operation":"Add",
+    "Value":{"$type":"TReferenceValueCardCount","Target":{"$type":"TTargetCardSection","TargetSection":"SelfHand","Conditions":{"$type":"TCardConditionalTag","Tags":["Weapon"],"Operator":"Any"}},"DefaultValue":0,
+      "Modifier":{"ModifyMode":"Multiply","Value":{"$type":"TFixedValue","Value":7}}},
+    "Target":{"$type":"TTargetCardSelf"}}}}},
+ {"Id":"huge","Type":"Item","InternalName":"Huge","StartingTier":"Bronze","Size":"Small","Localization":{"Title":{"Text":"Huge"}},
+  "Tiers":{"Bronze":{"Attributes":{"CooldownMax":5000,"DamageAmount":1000000,"Multicast":1}}},
+  "Abilities":{"0":{"Trigger":{"$type":"TTriggerOnCardFired"},"Action":{"$type":"TActionPlayerDamage","Target":{"$type":"TTargetPlayerRelative","TargetMode":"Opponent"}}}}},
+ {"Id":"grow","Type":"Item","InternalName":"Grow","StartingTier":"Bronze","Size":"Small","Localization":{"Title":{"Text":"Grow"}},
+  "Tiers":{"Bronze":{"Attributes":{"CooldownMax":2000,"DamageAmount":10,"Multicast":1}}},
+  "Abilities":{"0":{"Trigger":{"$type":"TTriggerOnCardFired"},"Action":{"$type":"TActionPlayerDamage","Target":{"$type":"TTargetPlayerRelative","TargetMode":"Opponent"}}},
+    "1":{"Trigger":{"$type":"TTriggerOnCardFired"},"Action":{"$type":"TActionCardModifyAttribute","AttributeType":"FlatCooldownReduction","Operation":"Subtract","Value":{"$type":"TFixedValue","Value":3000},"Target":{"$type":"TTargetCardSelf"}}}}},
+ {"Id":"lance","Type":"Item","InternalName":"Lance","StartingTier":"Bronze","Size":"Small","Localization":{"Title":{"Text":"Lance"}},
+  "Tiers":{"Bronze":{"Attributes":{"CooldownMax":5000,"DamageAmount":10,"Multicast":1}}},
+  "Abilities":{"0":{"Trigger":{"$type":"TTriggerOnCardFired"},"Action":{"$type":"TActionPlayerDamage","Target":{"$type":"TTargetPlayerRelative","TargetMode":"Opponent"}}},
+    "1":{"Trigger":{"$type":"TTriggerOnCardPerformedHaste","Subject":{"$type":"TTargetCardSection","TargetSection":"SelfBoard"},"Target":{"$type":"TTargetCardSelf"}},
+      "Action":{"$type":"TActionCardModifyAttribute","AttributeType":"DamageAmount","Operation":"Add","Value":{"$type":"TFixedValue","Value":100},"Target":{"$type":"TTargetCardSelf"}}}}},
+ {"Id":"hasten","Type":"Item","InternalName":"Hasten","StartingTier":"Bronze","Size":"Small","Localization":{"Title":{"Text":"Hasten"}},
+  "Tiers":{"Bronze":{"Attributes":{"CooldownMax":2000,"HasteAmount":1000,"HasteTargets":1,"Multicast":1}}},
+  "Abilities":{"0":{"Trigger":{"$type":"TTriggerOnCardFired"},"Action":{"$type":"TActionCardHaste",
+    "Target":{"$type":"TTargetCardSection","TargetSection":"SelfHand","Conditions":{"$type":"TCardConditionalTag","Tags":["Weapon"],"Operator":"Any"}}}}}},
+ {"Id":"fork","Type":"Item","InternalName":"Fork","StartingTier":"Bronze","Size":"Small","Localization":{"Title":{"Text":"Fork"}},
+  "Tiers":{"Bronze":{"Attributes":{"CooldownMax":5000,"DamageAmount":0,"Multicast":1}}},
+  "Abilities":{"0":{"Trigger":{"$type":"TTriggerOnCardFired"},"Action":{"$type":"TActionPlayerDamage","Target":{"$type":"TTargetPlayerRelative","TargetMode":"Opponent"}}}},
+  "Auras":{"0":{"Action":{"$type":"TAuraActionCardModifyAttribute","AttributeType":"DamageAmount","Operation":"Add",
+    "Value":{"$type":"TReferenceValueCardTagCount","Distinct":true,"Target":{"$type":"TTargetCardSection","TargetSection":"SelfHand","ExcludeSelf":true},"DefaultValue":0,
+      "Modifier":{"ModifyMode":"Multiply","Value":{"$type":"TFixedValue","Value":100}}},
+    "Target":{"$type":"TTargetCardSelf"}}}}},
+ {"Id":"daily","Type":"Item","InternalName":"Daily","StartingTier":"Bronze","Size":"Small","Localization":{"Title":{"Text":"Daily"}},
+  "Tiers":{"Bronze":{"Attributes":{"CooldownMax":5000,"DamageAmount":0,"Multicast":1}}},
+  "Abilities":{"0":{"Trigger":{"$type":"TTriggerOnCardFired"},"Action":{"$type":"TActionPlayerDamage","Target":{"$type":"TTargetPlayerRelative","TargetMode":"Opponent"}}}},
+  "Auras":{"1":{"Action":{"$type":"TAuraActionCardModifyAttribute","AttributeType":"DamageAmount","Operation":"Add","Value":{"$type":"TFixedValue","Value":10},"Target":{"$type":"TTargetCardSelf"}},
+      "Prerequisites":[{"$type":"TPrerequisiteRun","Conditions":{"$type":"TRunConditionalCurrentDay","CurrentDay":1,"ComparisonOperator":"GreaterThanOrEqual"}}]},
+    "3":{"Action":{"$type":"TAuraActionCardModifyAttribute","AttributeType":"DamageAmount","Operation":"Add","Value":{"$type":"TFixedValue","Value":10},"Target":{"$type":"TTargetCardSelf"}},
+      "Prerequisites":[{"$type":"TPrerequisiteRun","Conditions":{"$type":"TRunConditionalCurrentDay","CurrentDay":3,"ComparisonOperator":"GreaterThanOrEqual"}}]}}},
+ {"Id":"slow","Type":"Item","InternalName":"Slow Gun","StartingTier":"Bronze","Size":"Small","Localization":{"Title":{"Text":"Slow Gun"}},
+  "Tiers":{"Bronze":{"Attributes":{"CooldownMax":4000,"DamageAmount":10,"Multicast":1}}},
+  "Abilities":{"0":{"Trigger":{"$type":"TTriggerOnCardFired"},"Action":{"$type":"TActionPlayerDamage","Target":{"$type":"TTargetPlayerRelative","TargetMode":"Opponent"}}}}}
+]}
+""");
+var simDb = new CardDatabase(simTmp);
+var gameSim = new BattleSimulator(simDb);
+CardInfo Gun(string id, string name) => new() { TemplateId = id, Name = name, InternalName = name, Type = "Item", Tier = "Bronze", Size = "Small", Socket = 0 };
+var fastRun = gameSim.Run(new[] { Gun("fast", "Fast Gun") }, Array.Empty<CardInfo>(), 10);
+var slowRun = gameSim.Run(new[] { Gun("slow", "Slow Gun") }, Array.Empty<CardInfo>(), 10);
+Check("대기 0.6초라도 1초에 한 번(10초 10회)", fastRun.UsesByCard.GetValueOrDefault("Fast Gun") == 10, string.Join(",", fastRun.UsesByCard));
+Check("대기 4초면 10초 2회", slowRun.UsesByCard.GetValueOrDefault("Slow Gun") == 2, string.Join(",", slowRun.UsesByCard));
+Check("피해 10 × 2회", Math.Abs(slowRun.TotalDamage - 20) < 0.5, $"{slowRun.TotalDamage}");
+// 다른 오라가 붙인 속성을 조건으로 보는 오라: Axe(앞) "흡혈 있는 카드 극대화 +100" ← Coil "왼쪽 카드 흡혈". 순서와 상관없이 붙어야 한다.
+CardInfo Piece(string id, string name, int socket) => new() { TemplateId = id, Name = name, InternalName = name, Type = "Item", Tier = "Bronze", Size = "Small", Socket = socket };
+var auraRun = gameSim.Run(new[] { Piece("axe", "Axe", 0), Piece("blade", "Blade", 1), Piece("coil", "Coil", 2) }, Array.Empty<CardInfo>(), 10);
+Check("흡혈 받은 무기도 극대화 오라 받음(10초 2회 × 10 × 2)", Math.Abs(auraRun.TotalDamage - 40) < 0.5, $"{auraRun.TotalDamage}");
+// "무기 수 × 7" 피해(필멸의 고리 꼴): 무기 Blade 1장 + 자신(무기 아님) → 회당 7, 10초 2회 → 14 (Blade 자체 피해 10×2 따로).
+var countRun = gameSim.Run(new[] { Piece("counter", "Counter", 0), Piece("blade", "Blade", 1) }, Array.Empty<CardInfo>(), 10);
+Check("카드 수 비례 피해(무기 1장 × 7 × 2회)", Math.Abs(countRun.DamageByCard.GetValueOrDefault("Counter") - 14) < 0.5, string.Join(",", countRun.DamageByCard));
+// "쓸 때마다 이 아이템 대기 +3초"(바다그림자 꼴, Subtract): 2초 → 5초 → 8초, 10초에 2회(2초, 7초).
+var growRun = gameSim.Run(new[] { Piece("grow", "Grow", 0) }, Array.Empty<CardInfo>(), 10);
+// 게임 순서: 쓰면 남은 대기를 그때 최대치(2초)로 되돌린 뒤 "대기 +3초"가 걸린다 → 2초 · 4초(남은 2초) · 9초(남은 5초) = 3회.
+Check("Subtract 는 빼기(대기 늘어남, 10초 3회)", growRun.UsesByCard.GetValueOrDefault("Grow") == 3, string.Join(",", growRun.UsesByCard));
+// "이것을 가속하면 피해 +100"(열 창 꼴): 가속은 무기(Blade)에만 → Lance 는 안 커짐(10 × 2회).
+var lanceRun = gameSim.Run(new[] { Piece("hasten", "Hasten", 0), Piece("blade", "Blade", 1), Piece("lance", "Lance", 2) }, Array.Empty<CardInfo>(), 10);
+Check("다른 카드가 가속받으면 '이것을 가속하면' 안 걸림", Math.Abs(lanceRun.DamageByCard.GetValueOrDefault("Lance") - 20) < 0.5, string.Join(",", lanceRun.DamageByCard));
+// "다른 아이템의 서로 다른 종류마다 피해 100"(지게차 꼴): Blade(무기) 2장 → 종류 1 → 회당 100, 10초 2회.
+var forkRun = gameSim.Run(new[] { Piece("fork", "Fork", 0), Piece("blade", "Blade", 1), Piece("blade", "Blade", 2) }, Array.Empty<CardInfo>(), 10);
+Check("서로 다른 종류 수 × 100", Math.Abs(forkRun.DamageByCard.GetValueOrDefault("Fork") - 200) < 0.5, string.Join(",", forkRun.DamageByCard));
+// "N일째 이후" 오라(산호 갑옷 꼴): 2일째면 1일 오라만 → 회당 10, 10초 2회.
+var dayBefore = BattleSimulator.AmbientDay;
+BattleSimulator.AmbientDay = 2;
+var dailyRun = gameSim.Run(new[] { Piece("daily", "Daily", 0) }, Array.Empty<CardInfo>(), 10);
+BattleSimulator.AmbientDay = dayBefore;
+Check("날짜 조건 오라는 그날까지만", Math.Abs(dailyRun.TotalDamage - 20) < 0.5, $"{dailyRun.TotalDamage}");
+File.Delete(simTmp);
+
+// 게임 모래폭풍 규칙(30초 시작, 틱 250ms → 150ms, 바닥부터 피해 +2): 누적 피해.
+Check("모래폭풍 30초 전엔 없음", FightForecast.SandstormBySecond[30] == 0);
+Check("모래폭풍 35초 누적 450", Math.Abs(FightForecast.SandstormBySecond[35] - 450) < 0.5, $"{FightForecast.SandstormBySecond[35]}");
+Check("모래폭풍은 계속 세짐", FightForecast.SandstormBySecond[60] > FightForecast.SandstormBySecond[50] * 2);
+// 과잉 피해: 한 타는 상대 최대 체력까지만 센다(룬 칼날 "극대화마다 피해 2배"가 수십억이 되지 않게).
+var hugeRun = gameSim.Run(new[] { Piece("huge", "Huge", 0) }, Array.Empty<CardInfo>(), 10,
+    player: new Dictionary<string, int> { ["HealthMax"] = 1000 }, opponent: new Dictionary<string, int> { ["HealthMax"] = 3000 });
+Check("한 타 피해는 상대 최대 체력까지(10초 2회 × 3000)", Math.Abs(hugeRun.TotalDamage - 6000) < 1, hugeRun.TotalDamage.ToString());
 Console.WriteLine($"{passed} passed, {failures} failed");
 return failures == 0 ? 0 : 1;
 

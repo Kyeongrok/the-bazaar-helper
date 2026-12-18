@@ -448,6 +448,12 @@
                                                         Foreground="#888888"
                                                         Text="{Binding PredictionText}"
                                                         Visibility="{Binding HasPrediction, Converter={StaticResource BoolToVisibility}}" />
+                                                    <TextBlock
+                                                        FontSize="{DynamicResource Font11}"
+                                                        Foreground="#A0C4E8"
+                                                        Text="{Binding ActualText}"
+                                                        TextWrapping="Wrap"
+                                                        Visibility="{Binding HasActual, Converter={StaticResource BoolToVisibility}}" />
                                                 </StackPanel>
                                             </Grid>
                                         </Border>
@@ -513,10 +519,21 @@
 
             <!--  배치 추천(메인): 안내 문구 아래 한 줄 전체  -->
                         <StackPanel Grid.Row="1" Margin="0,0,0,12" Visibility="{Binding HasPlacement, Converter={StaticResource BoolToVisibility}}">
-                            <TextBlock
-                                Margin="0,0,0,8"
-                                Style="{StaticResource SectionTitleStyle}"
-                                Text="배치 추천" />
+                            <StackPanel Margin="0,0,0,8" Orientation="Horizontal">
+                                <TextBlock
+                                    VerticalAlignment="Center"
+                                    Style="{StaticResource SectionTitleStyle}"
+                                    Text="배치 추천" />
+                                <Button
+                                    Height="26"
+                                    Margin="10,0,0,0"
+                                    Padding="10,0"
+                                    Command="{Binding ShowSimulationCommand}"
+                                    Content="시뮬레이션"
+                                    FontSize="{DynamicResource Font12}"
+                                    Style="{StaticResource SecondaryButtonStyle}"
+                                    ToolTip="지금 배치와 추천 배치의 30초 전투를 좌우로 놓고, 어떤 효과 · 어떤 카드 때문에 추천이 나은지 보여 줍니다" />
+                            </StackPanel>
                             <!--  칸 크기는 설정값 그대로. 창보다 넓을 때만 줄인다  -->
                             <Viewbox
                                 HorizontalAlignment="Left"

@@ -26,6 +26,23 @@ public partial class SettingsDialog : Window
         FontSizeSlider.Value = settings.FontSizeOffset;
         ShowCardEffectsCheckBox.IsChecked = settings.ShowCardEffects;
         ShowGameOverlayCheckBox.IsChecked = settings.ShowGameOverlay;
+        OverlayBadgesCheckBox.IsChecked = settings.OverlayBadges;
+        OverlayMovesCheckBox.IsChecked = settings.OverlayMoves;
+        OverlaySummaryCheckBox.IsChecked = settings.OverlayBottomLine;
+        OverlayOptionsPanelCheckBox.IsChecked = settings.OverlayOptionsPanel;
+        OverlayPlacementPanelCheckBox.IsChecked = settings.OverlayPlacementPanel;
+        OverlayOpponentPanelCheckBox.IsChecked = settings.OverlayOpponentPanel;
+        OverlayFontSlider.Value = Math.Clamp(settings.OverlayFontScale, 0.6, 2);
+        OverlayFontText.Text = $"{OverlayFontSlider.Value:P0}";
+        OverlayBoardSlider.Value = Math.Clamp(settings.OverlayBoardScale, 1, 3);
+        OverlayBoardText.Text = $"{OverlayBoardSlider.Value:P0}";
+        OverlayOpacitySlider.Value = Math.Clamp(settings.OverlayOpacity, 0.1, 1);
+        OverlayOpacityText.Text = $"{OverlayOpacitySlider.Value:P0}";
+        foreach (System.Windows.Controls.ComboBoxItem item in OverlayPositionCombo.Items)
+            if ((string)item.Tag == settings.OverlayPosition)
+                OverlayPositionCombo.SelectedItem = item;
+        if (OverlayPositionCombo.SelectedItem is null)
+            OverlayPositionCombo.SelectedIndex = 0;
         ShowTileSizes(settings.ImageWidths, settings.ImageHeights, settings.ImageZooms, settings.ImageOffsetsX, settings.ImageOffsetsY);
         WindowLeftTextBox.Text = settings.WindowLeft?.ToString("0") ?? "";
         WindowTopTextBox.Text = settings.WindowTop?.ToString("0") ?? "";
@@ -138,6 +155,16 @@ public partial class SettingsDialog : Window
         _settings.BackgroundOpacity = Math.Clamp(OpacitySlider.Value, AppSettings.MinimumBackgroundOpacity, 1.0);
         _settings.ShowCardEffects = ShowCardEffectsCheckBox.IsChecked == true;
         _settings.ShowGameOverlay = ShowGameOverlayCheckBox.IsChecked == true;
+        _settings.OverlayBadges = OverlayBadgesCheckBox.IsChecked == true;
+        _settings.OverlayMoves = OverlayMovesCheckBox.IsChecked == true;
+        _settings.OverlayBottomLine = OverlaySummaryCheckBox.IsChecked == true;
+        _settings.OverlayOptionsPanel = OverlayOptionsPanelCheckBox.IsChecked == true;
+        _settings.OverlayPlacementPanel = OverlayPlacementPanelCheckBox.IsChecked == true;
+        _settings.OverlayOpponentPanel = OverlayOpponentPanelCheckBox.IsChecked == true;
+        _settings.OverlayOpacity = Math.Clamp(OverlayOpacitySlider.Value, 0.1, 1);
+        _settings.OverlayFontScale = Math.Clamp(OverlayFontSlider.Value, 0.6, 2);
+        _settings.OverlayBoardScale = Math.Clamp(OverlayBoardSlider.Value, 1, 3);
+        _settings.OverlayPosition = (OverlayPositionCombo.SelectedItem as System.Windows.Controls.ComboBoxItem)?.Tag as string ?? "top";
         var tileW = new[] { TileW0, TileW1, TileW2 };
         var tileH = new[] { TileH0, TileH1, TileH2 };
         var tileZ = new[] { TileZ0, TileZ1, TileZ2 };
@@ -168,5 +195,23 @@ public partial class SettingsDialog : Window
     private void OnCancelClick(object sender, RoutedEventArgs e)
     {
         DialogResult = false;
+    }
+
+    private void OnOverlayBoardChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (OverlayBoardText is not null)
+            OverlayBoardText.Text = $"{e.NewValue:P0}";
+    }
+
+    private void OnOverlayFontChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (OverlayFontText is not null)
+            OverlayFontText.Text = $"{e.NewValue:P0}";
+    }
+
+    private void OnOverlayOpacityChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (OverlayOpacityText is not null)
+            OverlayOpacityText.Text = $"{e.NewValue:P0}";
     }
 }

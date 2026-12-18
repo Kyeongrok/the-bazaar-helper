@@ -40,11 +40,50 @@ public partial class AdvisorViewModel : ObservableObject
             _battles.Observe(snapshot);
             Application.Current?.Dispatcher.InvokeAsync(() => Apply(snapshot));
         };
-        _battles.Recorded += _ => Application.Current?.Dispatcher.InvokeAsync(LoadBattles);
+        _battles.Recorded += _ =>
+        {
+            Application.Current?.Dispatcher.InvokeAsync(LoadBattles);
+            StartTuning();
+        };
         LoadBattles();
+        // 지난번에 기록으로 맞춘 시뮬 배율을 쓰고, 켤 때 한 번 다시 맞춘다.
+        SimTuner.LoadSaved();
+        StartTuning();
 
         // 플러그인이 새 카드 그림을 저장하면 같은 상태로 다시 그려 그림을 채운다.
         images.ImagesChanged += () => Application.Current?.Dispatcher.InvokeAsync(Refresh);
+    }
+
+    private int _tuning;
+
+    /// <summary>
+    /// 전투 기록이 늘 때마다 시뮬 배율을 기록에 다시 맞춘다(뒤에서, 낮은 우선순위로 — 게임을 방해하지 않게).
+    /// 맞춘 값이 바뀌면 지금 화면을 다시 계산한다.
+    /// </summary>
+    private void StartTuning()
+    {
+        if (Interlocked.Exchange(ref _tuning, 1) == 1)
+            return;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                var before = SimTuning.Snapshot();
+                var result = new SimTuner(_cards).Tune();
+                if (result?.Values is { } v && v != before)
+                    Application.Current?.Dispatcher.InvokeAsync(Refresh);
+            }
+            catch (Exception)
+            {
+                // 맞춤이 실패해도 추천은 기존 배율로 계속.
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _tuning, 0);
+            }
+        })
+        { IsBackground = true, Priority = ThreadPriority.Lowest, Name = "SimTuner" };
+        thread.Start();
     }
 
     /// <summary>마지막으로 받은 상태. 상태가 바뀌었다는 걸 다른 VM(타이틀바 연결 표시 등)이 알 수 있게 이벤트도 낸다.</summary>
@@ -215,6 +254,22 @@ public partial class AdvisorViewModel : ObservableObject
     [RelayCommand]
     private void ToggleDetail() => IsDetailVisible = !IsDetailVisible;
 
+    /// <summary>지금 배치와 추천 배치의 시뮬레이션을 좌우로 비교하는 창.</summary>
+    [RelayCommand]
+    private void ShowSimulation()
+    {
+        if (_lastPlan?.Current is not { } current)
+            return;
+        var planned = _lastPlan.Planned ?? current;
+        string Order(IEnumerable<CardInfo> cards) => string.Join(" · ", cards.Select(c => _presenter.Name(c.DisplayName)));
+        var now = Order(Snapshot?.Board.Where(c => c.IsItem).OrderBy(c => c.Socket ?? 99) ?? Enumerable.Empty<CardInfo>());
+        var next = Order(_lastPlan.Board.OrderBy(b => b.Socket).Select(b => b.Card));
+        new BazaarAdvisor.Forms.UI.Views.SimulationWindow(now, current, next, planned, _presenter.Name)
+        {
+            Owner = System.Windows.Application.Current?.MainWindow,
+        }.Show();
+    }
+
     /// <summary>목표 빌드·빌드 가능성 펼침 여부. 기본은 접힘(배치·선택지가 메인).</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(BuildArrow))]
@@ -233,6 +288,29 @@ public partial class AdvisorViewModel : ObservableObject
     /// <summary>게임 화면 위 순위·점수 배지(설정, 기본 켬). 끄면 overlay.txt 를 비운다.</summary>
     public bool ShowGameOverlay { get; set; } = true;
 
+    /// <summary>게임 화면 배지 · 창의 배경 불투명도(설정).</summary>
+    public double OverlayOpacity { get; set; } = 0.9;
+
+    /// <summary>카드 배지 위치(설정): top · above · middle · bottom.</summary>
+    public string OverlayPosition { get; set; } = "top";
+
+    /// <summary>게임 오버레이 글자 크기 배율(설정).</summary>
+    public double OverlayFontScale { get; set; } = 1.0;
+
+    /// <summary>오버레이 배치 추천 그림 크기 배율(설정).</summary>
+    public double OverlayBoardScale { get; set; } = 1.0;
+    public bool OverlayBadges { get; set; } = true;
+    public bool OverlayMoves { get; set; } = true;
+    public bool OverlayBottomLine { get; set; }
+    public bool OverlayOptionsPanel { get; set; } = true;
+    public bool OverlayPlacementPanel { get; set; } = true;
+    public bool OverlayOpponentPanel { get; set; } = true;
+
+    private List<(OptionAdvice Advice, OptionRow Row)> _overlayOptions = new();
+
+    /// <summary>설정이 바뀌었을 때 마지막 내용으로 오버레이 파일을 다시 쓴다.</summary>
+    public void RewriteOverlay() => WriteOverlay(_overlayOptions);
+
     private static readonly string OverlayPath = Path.Combine(GamePaths.AdvisorData, "overlay.txt");
     private string? _lastOverlay;
     private string _overlaySummary = "";
@@ -250,7 +328,9 @@ public partial class AdvisorViewModel : ObservableObject
     /// </summary>
     private void WriteOverlay(IEnumerable<(OptionAdvice Advice, OptionRow Row)> options)
     {
-        var lines = ShowGameOverlay
+        _overlayOptions = options.ToList();
+        options = _overlayOptions;
+        var lines = ShowGameOverlay && OverlayBadges
             ? options.Where(o => !string.IsNullOrEmpty(o.Advice.Card.Id)).Select(o => string.Join("\t",
                 Clean(o.Advice.Card.Id!), o.Advice.Rank, Clean(o.Row.VerdictText), o.Row.VerdictBrush,
                 Clean(o.Row.ScoreText), Clean(OverlaySummary(o.Advice))))
@@ -259,10 +339,63 @@ public partial class AdvisorViewModel : ObservableObject
         {
             // 선택지 배지가 이미 붙은 카드에는 배치 배지를 겹치지 않는다.
             var taken = options.Select(o => o.Advice.Card.Id).Where(id => !string.IsNullOrEmpty(id)).ToHashSet();
-            lines = lines.Concat(_moveLines.Where(l => !taken.Contains(l.Split('\t')[0])));
+            if (OverlayMoves)
+                lines = lines.Concat(_moveLines.Where(l => !taken.Contains(l.Split('\t')[0])));
         }
-        if (ShowGameOverlay && _overlaySummary.Length > 0)
+        // 배지 · 창 모양(배경 불투명도, 배지 위치).
+        if (ShowGameOverlay)
+            lines = lines.Append(string.Join("\t", "#style",
+                Math.Clamp(OverlayOpacity, 0.1, 1).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture), OverlayPosition,
+                Math.Clamp(OverlayFontScale, 0.6, 2).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture),
+                Math.Clamp(OverlayBoardScale, 1, 3).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)));
+        // 배치 추천 창의 그림: 추천 보드를 왼쪽부터 "그림 경로|이름|칸 수|표시(옮김·보관함에서)".
+        if (ShowGameOverlay && OverlayPlacementPanel && _lastPlan is { Board.Count: > 0 } boardPlan)
+            lines = lines.Append(string.Join("\t", new[] { "#board" }.Concat(boardPlan.Board.OrderBy(b => b.Socket).Select(b =>
+                string.Join("|",
+                    _presenter.ImagePath(b.Card.ArtKey, b.Card.Name) ?? "",
+                    Clean(_presenter.Name(b.Card.DisplayName)).Replace('|', ' '),
+                    Math.Max(1, b.Width),
+                    b.FromStash ? "up" : b.Moved ? "move" : "")))));
+        // 배치 창 상태: 지금이 가장 좋음(best) / 바꾸면 좋아짐(change), 30초 총 피해 지금 → 추천.
+        if (ShowGameOverlay && OverlayPlacementPanel && _lastPlan is { Board.Count: > 0, Current: { } nowRun } infoPlan)
+        {
+            var nextRun = infoPlan.Planned ?? nowRun;
+            var change = !infoPlan.Unchanged && infoPlan.Planned is not null;
+            var diff = nextRun.TotalDamage - nowRun.TotalDamage;
+            var infoText = change
+                ? $"30초 총 피해 {nowRun.TotalDamage:N0} → {nextRun.TotalDamage:N0} ({(diff >= 0 ? "+" : "")}{diff:N0})"
+                : $"30초 {BattleSummary(nowRun)}";
+            // 바꾸면: 추천 배치의 내역(피해 종류 · 버티기 …)도 같이.
+            if (change)
+                infoText += $" · 추천 배치: {BattleSummary(nextRun)}";
+            lines = lines.Append(string.Join("\t", "#boardinfo", change ? "change" : "best", infoText));
+            // 새 플러그인: 머리줄과 내역(게임 키워드 아이콘 · 색으로 그림)을 따로.
+            // 전투가 30초까지 가는 일은 드물어 10 · 20 · 30초 누적 피해를 같이(바꾸면 지금 → 추천).
+            static double At(BattleResult r, int sec) =>
+                r.DamageBySecond.Count > sec ? r.DamageBySecond[sec] : r.TotalDamage;
+            var head = "총 피해 " + string.Join(" · ", new[] { 10, 20, 30 }.Select(sec =>
+            {
+                var a = sec == 30 ? nowRun.TotalDamage : At(nowRun, sec);
+                if (!change)
+                    return $"{sec}초 {a:N0}";
+                var b = sec == 30 ? nextRun.TotalDamage : At(nextRun, sec);
+                return $"{sec}초 {a:N0}→{b:N0}({(b - a >= 0 ? "+" : "")}{b - a:N0})";
+            }));
+            lines = lines.Append(string.Join("\t", "#boardhead", head));
+            lines = lines.Append(string.Join("\t", new[] { "#boardstats" }.Concat(BattleStats(nextRun))));
+        }
+        if (ShowGameOverlay && OverlayBottomLine && _overlaySummary.Length > 0)
             lines = lines.Append(string.Join("\t", "#summary", Clean(_overlaySummary), Clean(_overlaySummary2)));
+        // 게임 화면 좌우 빈 곳에 띄울 창(플러그인이 끌어서 옮길 수 있게 그린다): "#panel \t 키 \t 제목 \t 줄 \t 줄 …".
+        if (ShowGameOverlay)
+            lines = lines.Concat(OverlayPanels(options).Where(p => p.Key switch
+            {
+                "options" => OverlayOptionsPanel,
+                "placement" => OverlayPlacementPanel,
+                "opponent" => OverlayOpponentPanel,
+                _ => true,
+            }).Select(p =>
+                string.Join("\t", new[] { "#panel", p.Key, Clean(p.Title) }.Concat(p.Lines.Where(l => l.Length > 0).Select(Clean)))));
         // 보관함이 열리면 플러그인이 상점·선택지 배지를 숨기고 내 카드(보드·보관함) 배지만 남긴다.
         if (ShowGameOverlay && _stashIds.Length > 0)
             lines = lines.Append("#stash\t" + _stashIds).Append("#mine\t" + _mineIds);
@@ -283,6 +416,45 @@ public partial class AdvisorViewModel : ObservableObject
         }
 
         static string Clean(string value) => value.Replace('\t', ' ').Replace('\n', ' ').Replace('\r', ' ');
+    }
+
+    /// <summary>게임 화면 좌우에 띄울 창들: 선택지 추천, 배치, 이번 상대.</summary>
+    private IEnumerable<(string Key, string Title, List<string> Lines)> OverlayPanels(IEnumerable<(OptionAdvice Advice, OptionRow Row)> options)
+    {
+        var picks = options.OrderBy(o => o.Advice.Rank).Take(6).Select(o =>
+        {
+            var why = o.Advice.Reasons.FirstOrDefault() ?? "";
+            if (why.Length > 60)
+                why = why[..60] + "…";
+            // 판정 색(추천 초록 · 보통 노랑 · 낮음 회색): 플러그인이 <color> 태그로 칠한다. 어두운 배경에서 보이게 밝은 색으로.
+            var color = o.Row.VerdictText switch
+            {
+                "추천" => "#3FB950",
+                "보통" => "#E3B341",
+                "낮음" => "#9DA5AE",
+                "패스" => "#8B949E",
+                _ => o.Row.VerdictBrush,
+            };
+            static string Plain(string t) => t.Replace("<", "‹").Replace(">", "›");
+            return $"{o.Advice.Rank}. {Plain(o.Row.Name)}  <color={color}><b>[{o.Row.VerdictText} {o.Row.ScoreText}]</b></color>" +
+                   (why.Length > 0 ? $"  {Plain(why)}" : "") +
+                   // 전투 선택지면 전리품(이기면 무작위 1장)도 한 줄 더.
+                   (o.Row.HasLoot ? $"\n    전리품 <color=#E3B341>{Plain(o.Row.LootName)}</color> <color=#7EE787>{Plain(o.Row.LootText)}</color>" : "");
+        }).SelectMany(l => l.Split('\n')).ToList();
+        if (picks.Count > 0)
+            yield return ("options", "선택지 추천", picks);
+
+        var placement = new List<string>();
+        placement.AddRange(PlacementSummary.Split('\n'));
+        placement.AddRange(PlacementMoves.Select(m => $"{m.Arrow} {m.Name}" + (m.Reason.Length > 0 ? $" — {m.Reason}" : "")));
+        if (PlacementEffect.Length > 0)
+            placement.Add(PlacementEffect);
+        if (placement.Any(l => l.Length > 0))
+            yield return ("placement", "배치 추천", placement);
+
+        if (HasOpponent && OpponentHeadline.Length > 0)
+            yield return ("opponent", OpponentTitle.Length > 0 ? OpponentTitle : "이번 상대",
+                new[] { OpponentHeadline }.Concat(OpponentDetail.Split('\n')).ToList());
     }
 
     /// <summary>배지 맨 오른쪽 짧은 값: 전투력 변화("+1647"), 전투면 "이김"/"질 위험".</summary>
@@ -463,6 +635,9 @@ public partial class AdvisorViewModel : ObservableObject
         SelectionTitle = SelectionLabel(snapshot);
 
         var catalog = _catalogs.Get(snapshot.Hero);
+        // 가이드가 없는 영웅(스텔라 …)도 전투력(시뮬)만으로 추천한다: 빈 가이드.
+        if (catalog is null && snapshot.InRun && !string.IsNullOrEmpty(snapshot.Hero))
+            catalog = BuildCatalog.Empty(snapshot.Hero!);
         if (catalog is null)
         {
             Clear();
@@ -504,7 +679,9 @@ public partial class AdvisorViewModel : ObservableObject
             optionRows[0].Row.MarkOnlyChoice();
         foreach (var (advice, row) in optionRows)
             if (advice.Loot is { } loot)
-                row.LootToolTip = Describe(loot) + $"\n— 이기면 고를 전리품 중 지금 가장 도움 됨: 전투력 +{advice.LootValue:0}";
+                row.LootToolTip = Describe(loot) +
+                                  $"\n— 이기면 상대 아이템·스킬 {advice.LootKinds}가지 중 하나가 무작위로 들어옵니다(고르지 않음)." +
+                                  $"\n  이건 그중 가장 좋은 것: 전투력 +{advice.LootValue:0} · 하나 받을 때 기대값 +{advice.LootExpected:0}(점수엔 기대값만)";
         Replace(Options, optionRows.Select(o => o.Row));
         Replace(Owned, result.Owned.Select(o => new OwnedRow(o, _presenter)));
         // 보관함 것을 먼저(공간 확보), 그다음 보드에서 빠지는 것.
@@ -730,13 +907,28 @@ public partial class AdvisorViewModel : ObservableObject
         return string.Join(" · ", parts);
     }
 
+    /// <summary>오버레이 내역 칩: "속성|이름|값"(속성은 게임 키워드 아이콘 · 색을 찾는 열쇠).</summary>
+    private static IEnumerable<string> BattleStats(BattleResult r)
+    {
+        double T(string k) => r.Totals.TryGetValue(k, out var v) ? v : 0;
+        if (T("피해") >= 0.5) yield return $"DamageAmount|피해|{T("피해"):N0}";
+        if (T("독 피해") >= 0.5) yield return $"PoisonApplyAmount|독|{T("독 피해"):N0}";
+        if (T("화상 피해") >= 0.5) yield return $"BurnApplyAmount|연소|{T("화상 피해"):N0}";
+        if (T("보호막") >= 0.5) yield return $"ShieldApplyAmount|보호막|{T("보호막"):N0}";
+        var heal = T("회복") + T("재생 회복");
+        if (heal >= 0.5) yield return $"HealAmount|회복|{heal:N0}";
+        if (T("빙결") >= 0.05) yield return $"FreezeAmount|빙결|{T("빙결"):0.#}초";
+        if (T("감속") >= 0.05) yield return $"SlowAmount|감속|{T("감속"):0.#}초";
+        if (T("가속") >= 0.05) yield return $"HasteAmount|가속|{T("가속"):0.#}초";
+    }
+
     private static string BattleDifference(BattleResult before, BattleResult after)
     {
         var parts = new List<string>();
         void Part(string label, double delta, string unit = "")
         {
             if (Math.Abs(delta) >= (unit.Length > 0 ? 0.05 : 0.5))
-                parts.Add($"{label} {(delta > 0 ? "+" : "−")}{Math.Abs(delta):0.#}{unit}");
+                parts.Add($"{label} {(delta > 0 ? "+" : "−")}{(unit.Length > 0 ? Math.Abs(delta).ToString("0.#") : Math.Abs(delta).ToString("N0"))}{unit}");
         }
         Part("전투력", after.Power - before.Power);
         Part("총 피해", after.TotalDamage - before.TotalDamage);

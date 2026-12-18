@@ -16,6 +16,14 @@ public sealed class BuildCatalog
     [JsonPropertyName("aliases")] public Dictionary<string, string> Aliases { get; set; } = new();
 
     [JsonPropertyName("builds")] public List<BuildGuide> Builds { get; set; } = new();
+
+    /// <summary>가이드가 없는 영웅용: 빈 빌드 하나(가산점 없이 전투력 · 시뮬만으로 추천).</summary>
+    public static BuildCatalog Empty(string hero) => new()
+    {
+        Hero = hero,
+        Source = "가이드 없음 — 전투력으로만",
+        Builds = { new BuildGuide { Id = "none", Name = "(가이드 없음)", NameKo = "(가이드 없음)" } },
+    };
 }
 
 /// <summary>가이드 안에서 아이템/스킬이 맡는 역할별 기본 점수.</summary>

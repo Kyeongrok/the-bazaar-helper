@@ -44,6 +44,10 @@ public sealed class CardPresenter
     /// 카드 그림. 상태에 실린 ArtKey가 없으면(가이드 아이템 등) 게임 카드 DB에서 이름으로 찾는다.
     /// 아직 파일이 없으면 null이고, 플러그인에 요청해 두었다가 생기면 ImagesChanged로 다시 그린다.
     /// </summary>
+    /// <summary>카드 그림 파일 경로(없으면 null). 게임 오버레이 창에 그림을 그릴 때 플러그인에 넘긴다.</summary>
+    public string? ImagePath(string? artKey, string? englishName = null) =>
+        _images.PathFor(string.IsNullOrEmpty(artKey) ? _cards.Find(englishName)?.ArtKey : artKey);
+
     public ImageSource? Image(string? artKey, string? englishName = null)
     {
         var key = string.IsNullOrEmpty(artKey) ? _cards.Find(englishName)?.ArtKey : artKey;

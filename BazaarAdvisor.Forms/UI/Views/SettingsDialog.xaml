@@ -21,279 +21,440 @@
 
     <Grid Margin="16">
         <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!--  게임 설치 폴더  -->
-        <TextBlock
-            Grid.Row="0"
-            Margin="0,0,0,6"
-            FontSize="13"
-            Foreground="#CCCCCC"
-            Text="The Bazaar 설치 폴더" />
-        <Grid Grid.Row="1">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-            <TextBox
-                x:Name="GameDirectoryTextBox"
-                Grid.Column="0"
-                Style="{StaticResource DarkTextBoxStyle}"
-                TextChanged="OnGameDirectoryChanged" />
-            <Button
-                Grid.Column="1"
-                Width="70"
-                Margin="8,0,0,0"
-                Click="OnBrowseClick"
-                Content="찾기"
-                Style="{StaticResource SecondaryButtonStyle}" />
-        </Grid>
+        <TabControl Background="#1E1E1E" BorderBrush="#3A3A3A">
+            <TabItem Header="일반">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <Grid Margin="8">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
 
-        <!--  플러그인(게임 → 앱으로 상태를 보내는 BepInEx 플러그인) 설치  -->
-        <Grid Grid.Row="2" Margin="0,12,0,0">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-            <TextBlock
-                x:Name="PluginStatusText"
-                Grid.Column="0"
-                VerticalAlignment="Center"
-                FontSize="13"
-                Foreground="#CCCCCC"
-                TextWrapping="Wrap" />
-            <Button
-                x:Name="InstallButton"
-                Grid.Column="1"
-                Width="110"
-                Margin="8,0,0,0"
-                Click="OnInstallClick"
-                Content="플러그인 설치"
-                Style="{StaticResource AccentButtonStyle}" />
-        </Grid>
-        <TextBlock
-            Grid.Row="3"
-            Margin="0,6,0,0"
-            FontSize="11"
-            Foreground="#888888"
-            Text="게임을 끈 상태에서 설치하세요. 게임 폴더의 BepInEx\plugins에 BazaarAdvisor.Plugin.dll을 복사합니다."
-            TextWrapping="Wrap" />
+                        <!--  게임 설치 폴더  -->
+                        <TextBlock
+                            Grid.Row="0"
+                            Margin="0,0,0,6"
+                            FontSize="13"
+                            Foreground="#CCCCCC"
+                            Text="The Bazaar 설치 폴더" />
+                        <Grid Grid.Row="1">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox
+                                x:Name="GameDirectoryTextBox"
+                                Grid.Column="0"
+                                Style="{StaticResource DarkTextBoxStyle}"
+                                TextChanged="OnGameDirectoryChanged" />
+                            <Button
+                                Grid.Column="1"
+                                Width="70"
+                                Margin="8,0,0,0"
+                                Click="OnBrowseClick"
+                                Content="찾기"
+                                Style="{StaticResource SecondaryButtonStyle}" />
+                        </Grid>
 
-        <!--  글자 크기: 화면 전체 글자에 더할 포인트(움직이는 동안 바로 미리보기)  -->
-        <Grid Grid.Row="4" Margin="0,14,0,0">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="50" />
-            </Grid.ColumnDefinitions>
-            <TextBlock
-                Grid.Column="0"
-                Margin="0,0,12,0"
-                VerticalAlignment="Center"
-                FontSize="13"
-                Foreground="#CCCCCC"
-                Text="글자 크기" />
-            <Slider
-                x:Name="FontSizeSlider"
-                Grid.Column="1"
-                VerticalAlignment="Center"
-                IsSnapToTickEnabled="True"
-                Maximum="10"
-                Minimum="-2"
-                TickFrequency="1"
-                ValueChanged="OnFontSizeChanged" />
-            <TextBlock
-                x:Name="FontSizeText"
-                Grid.Column="2"
-                HorizontalAlignment="Right"
-                VerticalAlignment="Center"
-                FontSize="13"
-                Foreground="White" />
-        </Grid>
+                        <!--  플러그인(게임 → 앱으로 상태를 보내는 BepInEx 플러그인) 설치  -->
+                        <Grid Grid.Row="2" Margin="0,12,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock
+                                x:Name="PluginStatusText"
+                                Grid.Column="0"
+                                VerticalAlignment="Center"
+                                FontSize="13"
+                                Foreground="#CCCCCC"
+                                TextWrapping="Wrap" />
+                            <Button
+                                x:Name="InstallButton"
+                                Grid.Column="1"
+                                Width="110"
+                                Margin="8,0,0,0"
+                                Click="OnInstallClick"
+                                Content="플러그인 설치"
+                                Style="{StaticResource AccentButtonStyle}" />
+                        </Grid>
+                        <TextBlock
+                            Grid.Row="3"
+                            Margin="0,6,0,0"
+                            FontSize="11"
+                            Foreground="#888888"
+                            Text="게임을 끈 상태에서 설치하세요. 게임 폴더의 BepInEx\plugins에 BazaarAdvisor.Plugin.dll을 복사합니다."
+                            TextWrapping="Wrap" />
 
-        <!--  배경 투명도: 낮추면 게임이 비쳐 보인다(슬라이더를 움직이는 동안 바로 미리보기)  -->
-        <Grid Grid.Row="5" Margin="0,14,0,0">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="50" />
-            </Grid.ColumnDefinitions>
-            <TextBlock
-                Grid.Column="0"
-                Margin="0,0,12,0"
-                VerticalAlignment="Center"
-                FontSize="13"
-                Foreground="#CCCCCC"
-                Text="배경 불투명도" />
-            <Slider
-                x:Name="OpacitySlider"
-                Grid.Column="1"
-                VerticalAlignment="Center"
-                IsSnapToTickEnabled="True"
-                Maximum="1"
-                Minimum="0.2"
-                TickFrequency="0.05"
-                ValueChanged="OnOpacityChanged" />
-            <TextBlock
-                x:Name="OpacityText"
-                Grid.Column="2"
-                HorizontalAlignment="Right"
-                VerticalAlignment="Center"
-                FontSize="13"
-                Foreground="White" />
-        </Grid>
+                        <!--  글자 크기: 화면 전체 글자에 더할 포인트(움직이는 동안 바로 미리보기)  -->
+                        <Grid Grid.Row="4" Margin="0,14,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="50" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock
+                                Grid.Column="0"
+                                Margin="0,0,12,0"
+                                VerticalAlignment="Center"
+                                FontSize="13"
+                                Foreground="#CCCCCC"
+                                Text="글자 크기" />
+                            <Slider
+                                x:Name="FontSizeSlider"
+                                Grid.Column="1"
+                                VerticalAlignment="Center"
+                                IsSnapToTickEnabled="True"
+                                Maximum="10"
+                                Minimum="-2"
+                                TickFrequency="1"
+                                ValueChanged="OnFontSizeChanged" />
+                            <TextBlock
+                                x:Name="FontSizeText"
+                                Grid.Column="2"
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Center"
+                                FontSize="13"
+                                Foreground="White" />
+                        </Grid>
 
-        <StackPanel Grid.Row="6">
-            <!--  카드 이름 등 표시 언어(게임의 번역 파일 사용)  -->
-            <Grid Margin="0,14,0,0">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="*" />
-                </Grid.ColumnDefinitions>
-                <TextBlock
-                    Grid.Column="0"
-                    Margin="0,0,12,0"
-                    VerticalAlignment="Center"
-                    FontSize="13"
-                    Foreground="#CCCCCC"
-                    Text="카드 이름 언어" />
-                <ComboBox
-                    x:Name="LanguageComboBox"
-                    Grid.Column="1"
-                    Style="{StaticResource DarkComboBoxStyle}">
-                    <ComboBoxItem Content="한국어 (게임 번역)" Tag="ko-KR" />
-                    <ComboBoxItem Content="English" Tag="en" />
-                </ComboBox>
-            </Grid>
+                        <!--  배경 투명도: 낮추면 게임이 비쳐 보인다(슬라이더를 움직이는 동안 바로 미리보기)  -->
+                        <Grid Grid.Row="5" Margin="0,14,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="50" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock
+                                Grid.Column="0"
+                                Margin="0,0,12,0"
+                                VerticalAlignment="Center"
+                                FontSize="13"
+                                Foreground="#CCCCCC"
+                                Text="배경 불투명도" />
+                            <Slider
+                                x:Name="OpacitySlider"
+                                Grid.Column="1"
+                                VerticalAlignment="Center"
+                                IsSnapToTickEnabled="True"
+                                Maximum="1"
+                                Minimum="0.2"
+                                TickFrequency="0.05"
+                                ValueChanged="OnOpacityChanged" />
+                            <TextBlock
+                                x:Name="OpacityText"
+                                Grid.Column="2"
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Center"
+                                FontSize="13"
+                                Foreground="White" />
+                        </Grid>
 
-            <!--  선택지 카드 효과 문장(게임 툴팁과 같은 내용)  -->
-            <CheckBox
-                x:Name="ShowCardEffectsCheckBox"
-                Margin="0,12,0,0"
-                Content="선택지에 카드 효과 문장 보이기 (게임 툴팁과 같은 내용)"
-                Foreground="#CCCCCC" />
+                        <StackPanel Grid.Row="6">
+                            <!--  카드 이름 등 표시 언어(게임의 번역 파일 사용)  -->
+                            <Grid Margin="0,14,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock
+                                    Grid.Column="0"
+                                    Margin="0,0,12,0"
+                                    VerticalAlignment="Center"
+                                    FontSize="13"
+                                    Foreground="#CCCCCC"
+                                    Text="카드 이름 언어" />
+                                <ComboBox
+                                    x:Name="LanguageComboBox"
+                                    Grid.Column="1"
+                                    Style="{StaticResource DarkComboBoxStyle}">
+                                    <ComboBoxItem Content="한국어 (게임 번역)" Tag="ko-KR" />
+                                    <ComboBoxItem Content="English" Tag="en" />
+                                </ComboBox>
+                            </Grid>
 
-            <!--  게임 화면 위 점수 배지  -->
-            <CheckBox
-                x:Name="ShowGameOverlayCheckBox"
-                Margin="0,8,0,0"
-                Content="게임 화면의 선택지 카드 위에 순위·점수 띄우기 (플러그인 필요)"
-                Foreground="#CCCCCC" />
+                            <!--  선택지 카드 효과 문장(게임 툴팁과 같은 내용)  -->
+                            <CheckBox
+                                x:Name="ShowCardEffectsCheckBox"
+                                Margin="0,12,0,0"
+                                Content="선택지에 카드 효과 문장 보이기 (게임 툴팁과 같은 내용)"
+                                Foreground="#CCCCCC" />
 
-            <!--  앱을 켤 때 창 위치(X, Y). 비우면 기본 위치  -->
-            <StackPanel
-                Margin="0,12,0,0"
-                Orientation="Horizontal">
-                <TextBlock
-                    Margin="0,0,12,0"
-                    VerticalAlignment="Center"
-                    FontSize="13"
-                    Foreground="#CCCCCC"
-                    Text="실행 위치" />
-                <TextBlock VerticalAlignment="Center" Foreground="#888888" Text="X " />
-                <ui:NumericSpinner x:Name="WindowLeftTextBox" Width="82" Minimum="-10000" Maximum="10000" Step="10" ToolTip="휠/방향키, Shift=10배" />
-                <TextBlock
-                    Margin="10,0,0,0"
-                    VerticalAlignment="Center"
-                    Foreground="#888888"
-                    Text="Y " />
-                <ui:NumericSpinner x:Name="WindowTopTextBox" Width="82" Minimum="-10000" Maximum="10000" Step="10" ToolTip="휠/방향키, Shift=10배" />
-                <Button
-                    Width="90"
-                    Margin="10,0,0,0"
-                    Click="OnCurrentPositionClick"
-                    Content="현 위치"
-                    Style="{StaticResource SecondaryButtonStyle}"
-                    ToolTip="지금 창이 있는 자리를 넣습니다" />
-                <Button
-                    Width="50"
-                    Margin="6,0,0,0"
-                    Click="OnClearPositionClick"
-                    Content="비우기"
-                    Style="{StaticResource SecondaryButtonStyle}"
-                    ToolTip="비우면 Windows 기본 위치에서 켜집니다" />
-            </StackPanel>
-            <!--  카드 그림 크기: 1칸 · 2칸 · 3칸 아이템마다 가로 × 세로(px)  -->
-            <!--  칸 안 그림: 1칸 · 2칸 · 3칸 아이템마다 가로 × 세로(px)와 확대(%)  -->
-            <StackPanel Margin="0,12,0,0">
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock
-                        VerticalAlignment="Center"
-                        FontSize="13"
-                        Foreground="#CCCCCC"
-                        Text="칸 안 그림" />
-                    <Button
-                        Width="50"
-                        Margin="12,0,0,0"
-                        Click="OnTileDefaultClick"
-                        Content="기본"
-                        Style="{StaticResource SecondaryButtonStyle}"
-                        ToolTip="72×156 · 156×156 · 240×156, 확대 100% (칸을 꽉 채움)" />
-                </StackPanel>
-                <StackPanel Margin="0,6,0,0" Orientation="Horizontal">
-                    <TextBlock Width="34" VerticalAlignment="Center" Foreground="#888888" Text="1칸" />
-                    <TextBlock Margin="0,0,4,0" VerticalAlignment="Center" Foreground="#888888" Text="가로" />
-                    <ui:NumericSpinner x:Name="TileW0" Width="72" Minimum="20" Maximum="600" Step="2" ToolTip="그림 가로(px) · 휠/방향키, Shift=10배" />
-                    <TextBlock Margin="12,0,4,0" VerticalAlignment="Center" Foreground="#888888" Text="세로" />
-                    <ui:NumericSpinner x:Name="TileH0" Width="72" Minimum="20" Maximum="600" Step="2" ToolTip="그림 세로(px) · 휠/방향키, Shift=10배" />
-                    <TextBlock Margin="12,0,4,0" VerticalAlignment="Center" Foreground="#888888" Text="확대" />
-                    <ui:NumericSpinner x:Name="TileZ0" Width="72" Minimum="50" Maximum="400" Step="5" ToolTip="그림 확대(%) · 100 = 그대로, 크게 하면 가운데를 확대 · 휠/방향키, Shift=10배" />
-                    <TextBlock Margin="4,0,0,0" VerticalAlignment="Center" Foreground="#888888" Text="%" />
-                    <TextBlock Margin="12,0,4,0" VerticalAlignment="Center" Foreground="#888888" Text="X" />
-                    <ui:NumericSpinner x:Name="TileX0" Width="64" Minimum="-300" Maximum="300" Step="2" ToolTip="그림 가로 위치(px) · +는 오른쪽 · 휠/방향키, Shift=10배" />
-                    <TextBlock Margin="8,0,4,0" VerticalAlignment="Center" Foreground="#888888" Text="Y" />
-                    <ui:NumericSpinner x:Name="TileY0" Width="64" Minimum="-300" Maximum="300" Step="2" ToolTip="그림 세로 위치(px) · +는 아래 · 휠/방향키, Shift=10배" />
-                </StackPanel>
-                <StackPanel Margin="0,6,0,0" Orientation="Horizontal">
-                    <TextBlock Width="34" VerticalAlignment="Center" Foreground="#888888" Text="2칸" />
-                    <TextBlock Margin="0,0,4,0" VerticalAlignment="Center" Foreground="#888888" Text="가로" />
-                    <ui:NumericSpinner x:Name="TileW1" Width="72" Minimum="20" Maximum="600" Step="2" ToolTip="그림 가로(px) · 휠/방향키, Shift=10배" />
-                    <TextBlock Margin="12,0,4,0" VerticalAlignment="Center" Foreground="#888888" Text="세로" />
-                    <ui:NumericSpinner x:Name="TileH1" Width="72" Minimum="20" Maximum="600" Step="2" ToolTip="그림 세로(px) · 휠/방향키, Shift=10배" />
-                    <TextBlock Margin="12,0,4,0" VerticalAlignment="Center" Foreground="#888888" Text="확대" />
-                    <ui:NumericSpinner x:Name="TileZ1" Width="72" Minimum="50" Maximum="400" Step="5" ToolTip="그림 확대(%) · 100 = 그대로, 크게 하면 가운데를 확대 · 휠/방향키, Shift=10배" />
-                    <TextBlock Margin="4,0,0,0" VerticalAlignment="Center" Foreground="#888888" Text="%" />
-                    <TextBlock Margin="12,0,4,0" VerticalAlignment="Center" Foreground="#888888" Text="X" />
-                    <ui:NumericSpinner x:Name="TileX1" Width="64" Minimum="-300" Maximum="300" Step="2" ToolTip="그림 가로 위치(px) · +는 오른쪽 · 휠/방향키, Shift=10배" />
-                    <TextBlock Margin="8,0,4,0" VerticalAlignment="Center" Foreground="#888888" Text="Y" />
-                    <ui:NumericSpinner x:Name="TileY1" Width="64" Minimum="-300" Maximum="300" Step="2" ToolTip="그림 세로 위치(px) · +는 아래 · 휠/방향키, Shift=10배" />
-                </StackPanel>
-                <StackPanel Margin="0,6,0,0" Orientation="Horizontal">
-                    <TextBlock Width="34" VerticalAlignment="Center" Foreground="#888888" Text="3칸" />
-                    <TextBlock Margin="0,0,4,0" VerticalAlignment="Center" Foreground="#888888" Text="가로" />
-                    <ui:NumericSpinner x:Name="TileW2" Width="72" Minimum="20" Maximum="600" Step="2" ToolTip="그림 가로(px) · 휠/방향키, Shift=10배" />
-                    <TextBlock Margin="12,0,4,0" VerticalAlignment="Center" Foreground="#888888" Text="세로" />
-                    <ui:NumericSpinner x:Name="TileH2" Width="72" Minimum="20" Maximum="600" Step="2" ToolTip="그림 세로(px) · 휠/방향키, Shift=10배" />
-                    <TextBlock Margin="12,0,4,0" VerticalAlignment="Center" Foreground="#888888" Text="확대" />
-                    <ui:NumericSpinner x:Name="TileZ2" Width="72" Minimum="50" Maximum="400" Step="5" ToolTip="그림 확대(%) · 100 = 그대로, 크게 하면 가운데를 확대 · 휠/방향키, Shift=10배" />
-                    <TextBlock Margin="4,0,0,0" VerticalAlignment="Center" Foreground="#888888" Text="%" />
-                    <TextBlock Margin="12,0,4,0" VerticalAlignment="Center" Foreground="#888888" Text="X" />
-                    <ui:NumericSpinner x:Name="TileX2" Width="64" Minimum="-300" Maximum="300" Step="2" ToolTip="그림 가로 위치(px) · +는 오른쪽 · 휠/방향키, Shift=10배" />
-                    <TextBlock Margin="8,0,4,0" VerticalAlignment="Center" Foreground="#888888" Text="Y" />
-                    <ui:NumericSpinner x:Name="TileY2" Width="64" Minimum="-300" Maximum="300" Step="2" ToolTip="그림 세로 위치(px) · +는 아래 · 휠/방향키, Shift=10배" />
-                </StackPanel>
-            </StackPanel>
-        </StackPanel>
+                            <!--  앱을 켤 때 창 위치(X, Y). 비우면 기본 위치  -->
+                            <StackPanel
+                                Margin="0,12,0,0"
+                                Orientation="Horizontal">
+                                <TextBlock
+                                    Margin="0,0,12,0"
+                                    VerticalAlignment="Center"
+                                    FontSize="13"
+                                    Foreground="#CCCCCC"
+                                    Text="실행 위치" />
+                                <TextBlock VerticalAlignment="Center" Foreground="#888888" Text="X " />
+                                <ui:NumericSpinner x:Name="WindowLeftTextBox" Width="82" Minimum="-10000" Maximum="10000" Step="10" ToolTip="휠/방향키, Shift=10배" />
+                                <TextBlock
+                                    Margin="10,0,0,0"
+                                    VerticalAlignment="Center"
+                                    Foreground="#888888"
+                                    Text="Y " />
+                                <ui:NumericSpinner x:Name="WindowTopTextBox" Width="82" Minimum="-10000" Maximum="10000" Step="10" ToolTip="휠/방향키, Shift=10배" />
+                                <Button
+                                    Width="90"
+                                    Margin="10,0,0,0"
+                                    Click="OnCurrentPositionClick"
+                                    Content="현 위치"
+                                    Style="{StaticResource SecondaryButtonStyle}"
+                                    ToolTip="지금 창이 있는 자리를 넣습니다" />
+                                <Button
+                                    Width="50"
+                                    Margin="6,0,0,0"
+                                    Click="OnClearPositionClick"
+                                    Content="비우기"
+                                    Style="{StaticResource SecondaryButtonStyle}"
+                                    ToolTip="비우면 Windows 기본 위치에서 켜집니다" />
+                            </StackPanel>
+                            <!--  카드 그림 크기: 1칸 · 2칸 · 3칸 아이템마다 가로 × 세로(px)  -->
+                            <!--  칸 안 그림: 1칸 · 2칸 · 3칸 아이템마다 가로 × 세로(px)와 확대(%)  -->
+                            <StackPanel Margin="0,12,0,0">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock
+                                        VerticalAlignment="Center"
+                                        FontSize="13"
+                                        Foreground="#CCCCCC"
+                                        Text="칸 안 그림" />
+                                    <Button
+                                        Width="50"
+                                        Margin="12,0,0,0"
+                                        Click="OnTileDefaultClick"
+                                        Content="기본"
+                                        Style="{StaticResource SecondaryButtonStyle}"
+                                        ToolTip="72×156 · 156×156 · 240×156, 확대 100% (칸을 꽉 채움)" />
+                                </StackPanel>
+                                <StackPanel Margin="0,6,0,0" Orientation="Horizontal">
+                                    <TextBlock Width="34" VerticalAlignment="Center" Foreground="#888888" Text="1칸" />
+                                    <TextBlock Margin="0,0,4,0" VerticalAlignment="Center" Foreground="#888888" Text="가로" />
+                                    <ui:NumericSpinner x:Name="TileW0" Width="72" Minimum="20" Maximum="600" Step="2" ToolTip="그림 가로(px) · 휠/방향키, Shift=10배" />
+                                    <TextBlock Margin="12,0,4,0" VerticalAlignment="Center" Foreground="#888888" Text="세로" />
+                                    <ui:NumericSpinner x:Name="TileH0" Width="72" Minimum="20" Maximum="600" Step="2" ToolTip="그림 세로(px) · 휠/방향키, Shift=10배" />
+                                    <TextBlock Margin="12,0,4,0" VerticalAlignment="Center" Foreground="#888888" Text="확대" />
+                                    <ui:NumericSpinner x:Name="TileZ0" Width="72" Minimum="50" Maximum="400" Step="5" ToolTip="그림 확대(%) · 100 = 그대로, 크게 하면 가운데를 확대 · 휠/방향키, Shift=10배" />
+                                    <TextBlock Margin="4,0,0,0" VerticalAlignment="Center" Foreground="#888888" Text="%" />
+                                    <TextBlock Margin="12,0,4,0" VerticalAlignment="Center" Foreground="#888888" Text="X" />
+                                    <ui:NumericSpinner x:Name="TileX0" Width="64" Minimum="-300" Maximum="300" Step="2" ToolTip="그림 가로 위치(px) · +는 오른쪽 · 휠/방향키, Shift=10배" />
+                                    <TextBlock Margin="8,0,4,0" VerticalAlignment="Center" Foreground="#888888" Text="Y" />
+                                    <ui:NumericSpinner x:Name="TileY0" Width="64" Minimum="-300" Maximum="300" Step="2" ToolTip="그림 세로 위치(px) · +는 아래 · 휠/방향키, Shift=10배" />
+                                </StackPanel>
+                                <StackPanel Margin="0,6,0,0" Orientation="Horizontal">
+                                    <TextBlock Width="34" VerticalAlignment="Center" Foreground="#888888" Text="2칸" />
+                                    <TextBlock Margin="0,0,4,0" VerticalAlignment="Center" Foreground="#888888" Text="가로" />
+                                    <ui:NumericSpinner x:Name="TileW1" Width="72" Minimum="20" Maximum="600" Step="2" ToolTip="그림 가로(px) · 휠/방향키, Shift=10배" />
+                                    <TextBlock Margin="12,0,4,0" VerticalAlignment="Center" Foreground="#888888" Text="세로" />
+                                    <ui:NumericSpinner x:Name="TileH1" Width="72" Minimum="20" Maximum="600" Step="2" ToolTip="그림 세로(px) · 휠/방향키, Shift=10배" />
+                                    <TextBlock Margin="12,0,4,0" VerticalAlignment="Center" Foreground="#888888" Text="확대" />
+                                    <ui:NumericSpinner x:Name="TileZ1" Width="72" Minimum="50" Maximum="400" Step="5" ToolTip="그림 확대(%) · 100 = 그대로, 크게 하면 가운데를 확대 · 휠/방향키, Shift=10배" />
+                                    <TextBlock Margin="4,0,0,0" VerticalAlignment="Center" Foreground="#888888" Text="%" />
+                                    <TextBlock Margin="12,0,4,0" VerticalAlignment="Center" Foreground="#888888" Text="X" />
+                                    <ui:NumericSpinner x:Name="TileX1" Width="64" Minimum="-300" Maximum="300" Step="2" ToolTip="그림 가로 위치(px) · +는 오른쪽 · 휠/방향키, Shift=10배" />
+                                    <TextBlock Margin="8,0,4,0" VerticalAlignment="Center" Foreground="#888888" Text="Y" />
+                                    <ui:NumericSpinner x:Name="TileY1" Width="64" Minimum="-300" Maximum="300" Step="2" ToolTip="그림 세로 위치(px) · +는 아래 · 휠/방향키, Shift=10배" />
+                                </StackPanel>
+                                <StackPanel Margin="0,6,0,0" Orientation="Horizontal">
+                                    <TextBlock Width="34" VerticalAlignment="Center" Foreground="#888888" Text="3칸" />
+                                    <TextBlock Margin="0,0,4,0" VerticalAlignment="Center" Foreground="#888888" Text="가로" />
+                                    <ui:NumericSpinner x:Name="TileW2" Width="72" Minimum="20" Maximum="600" Step="2" ToolTip="그림 가로(px) · 휠/방향키, Shift=10배" />
+                                    <TextBlock Margin="12,0,4,0" VerticalAlignment="Center" Foreground="#888888" Text="세로" />
+                                    <ui:NumericSpinner x:Name="TileH2" Width="72" Minimum="20" Maximum="600" Step="2" ToolTip="그림 세로(px) · 휠/방향키, Shift=10배" />
+                                    <TextBlock Margin="12,0,4,0" VerticalAlignment="Center" Foreground="#888888" Text="확대" />
+                                    <ui:NumericSpinner x:Name="TileZ2" Width="72" Minimum="50" Maximum="400" Step="5" ToolTip="그림 확대(%) · 100 = 그대로, 크게 하면 가운데를 확대 · 휠/방향키, Shift=10배" />
+                                    <TextBlock Margin="4,0,0,0" VerticalAlignment="Center" Foreground="#888888" Text="%" />
+                                    <TextBlock Margin="12,0,4,0" VerticalAlignment="Center" Foreground="#888888" Text="X" />
+                                    <ui:NumericSpinner x:Name="TileX2" Width="64" Minimum="-300" Maximum="300" Step="2" ToolTip="그림 가로 위치(px) · +는 오른쪽 · 휠/방향키, Shift=10배" />
+                                    <TextBlock Margin="8,0,4,0" VerticalAlignment="Center" Foreground="#888888" Text="Y" />
+                                    <ui:NumericSpinner x:Name="TileY2" Width="64" Minimum="-300" Maximum="300" Step="2" ToolTip="그림 세로 위치(px) · +는 아래 · 휠/방향키, Shift=10배" />
+                                </StackPanel>
+                            </StackPanel>
+                        </StackPanel>
+                    </Grid>
+                </ScrollViewer>
+            </TabItem>
+            <TabItem Header="오버레이">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="8">
+                        <!--  게임 화면 위 점수 배지  -->
+                        <CheckBox
+                            x:Name="ShowGameOverlayCheckBox"
+                            Margin="0,8,0,0"
+                            Content="게임 화면의 선택지 카드 위에 순위·점수 띄우기 (플러그인 필요)"
+                            Foreground="#CCCCCC" />
+
+                        <!--  게임 오버레이 배경 불투명도 · 배지 위치(카드 수치를 가리지 않게)  -->
+                        <Grid Margin="0,12,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="50" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock
+                                Margin="0,0,12,0"
+                                VerticalAlignment="Center"
+                                FontSize="13"
+                                Foreground="#CCCCCC"
+                                Text="오버레이 배경 불투명도" />
+                            <Slider
+                                x:Name="OverlayOpacitySlider"
+                                Grid.Column="1"
+                                VerticalAlignment="Center"
+                                IsSnapToTickEnabled="True"
+                                Maximum="1"
+                                Minimum="0.1"
+                                TickFrequency="0.05"
+                                ValueChanged="OnOverlayOpacityChanged" />
+                            <TextBlock
+                                x:Name="OverlayOpacityText"
+                                Grid.Column="2"
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Center"
+                                FontSize="13"
+                                Foreground="#CCCCCC" />
+                        </Grid>
+                        <StackPanel Margin="0,8,0,0" Orientation="Horizontal">
+                            <TextBlock
+                                Margin="0,0,12,0"
+                                VerticalAlignment="Center"
+                                FontSize="13"
+                                Foreground="#CCCCCC"
+                                Text="카드 배지 위치" />
+                            <ComboBox x:Name="OverlayPositionCombo" Width="220">
+                                <ComboBoxItem Content="카드 윗변에 걸침 (기본)" Tag="top" />
+                                <ComboBoxItem Content="카드 위쪽 바깥 (수치 안 가림)" Tag="above" />
+                                <ComboBoxItem Content="카드 가운데" Tag="middle" />
+                                <ComboBoxItem Content="카드 아래" Tag="bottom" />
+                            </ComboBox>
+                        </StackPanel>
+                        <!--  오버레이에 보일 항목  -->
+                        <TextBlock
+                            Margin="0,12,0,0"
+                            FontSize="13"
+                            Foreground="#CCCCCC"
+                            Text="오버레이에 보일 항목" />
+                        <WrapPanel Margin="12,4,0,0">
+                            <CheckBox
+                                x:Name="OverlayBadgesCheckBox"
+                                Margin="0,4,16,0"
+                                Content="선택지 카드 위 순위·점수 배지"
+                                Foreground="#CCCCCC" />
+                            <CheckBox
+                                x:Name="OverlayMovesCheckBox"
+                                Margin="0,4,16,0"
+                                Content="내 카드 위 배치 배지 (→ 2번째, ↓ 보관함으로)"
+                                Foreground="#CCCCCC" />
+                            <CheckBox
+                                x:Name="OverlaySummaryCheckBox"
+                                Margin="0,4,16,0"
+                                Content="화면 아래 전투 요약 줄"
+                                Foreground="#CCCCCC" />
+                            <CheckBox
+                                x:Name="OverlayOptionsPanelCheckBox"
+                                Margin="0,4,16,0"
+                                Content="선택지 추천 창"
+                                Foreground="#CCCCCC" />
+                            <CheckBox
+                                x:Name="OverlayPlacementPanelCheckBox"
+                                Margin="0,4,16,0"
+                                Content="배치 추천 창"
+                                Foreground="#CCCCCC" />
+                            <CheckBox
+                                x:Name="OverlayOpponentPanelCheckBox"
+                                Margin="0,4,16,0"
+                                Content="이번 상대 창"
+                                Foreground="#CCCCCC" />
+                        </WrapPanel>
+
+                        <!--  오버레이 글자 크기(배지 · 창 · 요약 줄)  -->
+                        <Grid Margin="0,12,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="50" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock
+                                Margin="0,0,12,0"
+                                VerticalAlignment="Center"
+                                FontSize="13"
+                                Foreground="#CCCCCC"
+                                Text="오버레이 글자 크기" />
+                            <Slider
+                                x:Name="OverlayFontSlider"
+                                Grid.Column="1"
+                                VerticalAlignment="Center"
+                                IsSnapToTickEnabled="True"
+                                Maximum="2"
+                                Minimum="0.6"
+                                TickFrequency="0.05"
+                                ValueChanged="OnOverlayFontChanged" />
+                            <TextBlock
+                                x:Name="OverlayFontText"
+                                Grid.Column="2"
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Center"
+                                FontSize="13"
+                                Foreground="#CCCCCC" />
+                        </Grid>
+            <!--  배치 추천 그림 크기(배치 창 폭이 함께 넓어짐)  -->
+                        <Grid Margin="0,12,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="50" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock
+                                Margin="0,0,12,0"
+                                VerticalAlignment="Center"
+                                FontSize="13"
+                                Foreground="#CCCCCC"
+                                Text="배치 추천 그림 크기" />
+                            <Slider
+                                x:Name="OverlayBoardSlider"
+                                Grid.Column="1"
+                                VerticalAlignment="Center"
+                                IsSnapToTickEnabled="True"
+                                Maximum="3"
+                                Minimum="1"
+                                TickFrequency="0.1"
+                                ValueChanged="OnOverlayBoardChanged" />
+                            <TextBlock
+                                x:Name="OverlayBoardText"
+                                Grid.Column="2"
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Center"
+                                FontSize="13"
+                                Foreground="#CCCCCC" />
+                        </Grid>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+        </TabControl>
 
         <TextBlock
             x:Name="StatePathText"
-            Grid.Row="7"
+            Grid.Row="1"
             Margin="0,16,0,0"
             FontSize="11"
             Foreground="#777777"
             TextWrapping="Wrap" />
 
         <StackPanel
-            Grid.Row="8"
+            Grid.Row="2"
             HorizontalAlignment="Right"
             Orientation="Horizontal">
             <Button
