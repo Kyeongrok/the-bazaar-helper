@@ -28,6 +28,11 @@ public sealed partial class RecommendationEngine
         private readonly Dictionary<string, double> _cache = new();
         private List<(CardInfo Card, double Contribution)>? _contributions;
 
+        /// <summary>후보에서 뺄 카드 id(템플릿): 리롤 때 이번 상점에서 이미 본 것(게임은 같은 방문에서 본 건 다시 안 보여 준다).</summary>
+        public HashSet<string>? Exclude { get; set; }
+
+        private bool _captureOffers;
+
         public EventValuer(BattleSimulator sim, GameSnapshot snapshot, List<CardInfo> board, List<CardInfo> skills, BattleResult baseline)
         {
             _sim = sim;
@@ -68,10 +73,51 @@ public sealed partial class RecommendationEngine
             return result;
         }
 
+        /// <summary>마지막으로 평가한 선택지(바깥쪽)가 보여 줄 수 있는 카드: 등급, 값, 그 선택지에서 한 장이라도 볼 확률.</summary>
+        public List<(CardEntry Entry, string? Tier, double Value, double Chance)> LastOffers { get; private set; } = new();
+
+        /// <summary>
+        /// 지금 상인에서 리롤하면 새로 보일 묶음의 기대 전투력(남은 골드 · 남은 리롤 반영). 상인이 아니면 null.
+        /// LastOffers · LastRules 는 바꾸지 않는다(선택지 그림이 리롤 계산에 덮이지 않게).
+        /// </summary>
+        public double? RerollExpected(CardEntry merchant, string? tier, int budget, int rerollsAfter)
+        {
+            if (merchant.SelectionContext is not { } context || !context.TryGetProperty("SpawnContext", out var spawn))
+                return null;
+            var multi = context.TryGetProperty("Rules", out var rules) && rules.ValueKind == JsonValueKind.Object &&
+                        rules.TryGetProperty("CanSelectMultiple", out var m) && m.ValueKind == JsonValueKind.True;
+            var offers = LastOffers;
+            var rulesBefore = LastRules;
+            // 리롤 뒤 묶음은 depth 1 로 평가하지만(안쪽 이벤트 값 재귀 방지) 그 후보 목록은 받아 둔다:
+            // 예전엔 depth 0 일 때만 LastOffers 를 채워서 리롤 후보 그림 줄이 늘 비어 있었다.
+            _captureOffers = true;
+            LastOffers = new();
+            (double Expected, List<(CardEntry Entry, double Value)> Best, int PoolSize, int Pick)? result;
+            try
+            {
+                result = EvaluateSpawn(spawn, tier, 1, multi, Math.Clamp(rerollsAfter, 0, 2), Math.Max(0, budget));
+            }
+            finally
+            {
+                _captureOffers = false;
+            }
+            RerollOffers = LastOffers;
+            LastOffers = offers;
+            LastRules = rulesBefore;
+            return result?.Expected;
+        }
+
+        /// <summary>RerollExpected 가 센 리롤 뒤 묶음 후보(리롤 버튼 옆 그림 줄).</summary>
+        public List<(CardEntry Entry, string? Tier, double Value, double Chance)> RerollOffers { get; private set; } = new();
+
         /// <summary>마지막으로 평가한 상인의 규칙(문장용).</summary>
         public (bool Multi, int Rerolls) LastRules { get; private set; }
 
-        public void ResetRules() => LastRules = (false, 0);
+        public void ResetRules()
+        {
+            LastRules = (false, 0);
+            LastOffers = new();
+        }
 
         /// <summary>고르면 카드를 나눠 주는 단계(예: "무료 스킬 고르기", "무작위 스킬"). 능력의 SpawnContext로 평가한다.</summary>
         public (double Expected, List<(CardEntry Entry, double Value)> Best, int PoolSize, int Pick)? EvaluateDeal(CardEntry entry, string? tier, int depth)
@@ -116,6 +162,13 @@ public sealed partial class RecommendationEngine
                     continue;
                 var reps = pool.Sum(x => x.Rep);
                 poolSize += (int)Math.Round(reps);
+                if (Exclude is { Count: > 0 } exclude)
+                {
+                    pool = pool.Where(x => x.Entry.Id is null || !exclude.Contains(x.Entry.Id)).ToList();
+                    if (pool.Count == 0)
+                        continue;
+                    reps = pool.Sum(x => x.Rep);
+                }
                 foreach (var (e, rep) in pool)
                 {
                     // 이미 가진 아이템이 나오면 내 아이템 등급으로 나오고(게임 TierDuplicateCardHandling), 사서 합치면 한 단계 업그레이드된다.
@@ -135,12 +188,19 @@ public sealed partial class RecommendationEngine
             if (Str(spawn, "SelectionMethod") == "Sequential" && groups.EnumerateArray().All(g => Str(g, "SelectionMethod") == "Sequential"))
             {
                 var shown = weighted.Take(limit > 0 ? limit : weighted.Count).ToList();
+                if (depth == 0 || _captureOffers)
+                    LastOffers = shown.GroupBy(x => x.Entry.Id).Select(g => (g.First().Entry, TierFor(g.First().Entry, allowedTier), g.First().Value, 1.0)).ToList();
                 var top = shown.GroupBy(x => x.Entry.Id).Select(g => (g.First().Entry, g.First().Value)).OrderByDescending(x => x.Value).ToList();
                 return (top.Count > 0 ? Math.Max(0, top[0].Value) : 0, top.Take(3).ToList(), shown.Count, shown.Count);
             }
             // 보이는 k개 중 가장 좋은 것을 고른다고 보고 기대값을 낸다(한 개만 주면 그냥 평균).
             var k = limit > 0 ? limit : Math.Min(3, weighted.Count);
             var total = weighted.Sum(x => x.P);
+            if (depth == 0 || _captureOffers)
+                LastOffers = weighted.GroupBy(x => x.Entry.Id)
+                    .Select(g => (g.First().Entry, TierFor(g.First().Entry, allowedTier), g.First().Value,
+                        Chance: 1 - Math.Pow(1 - Math.Min(1, g.Sum(x => x.P) / Math.Max(1e-9, total)), k)))
+                    .ToList();
             var sorted = weighted.OrderBy(x => x.Value).ToList();
             double cdf = 0, expected = 0;
             foreach (var x in sorted)
@@ -168,34 +228,48 @@ public sealed partial class RecommendationEngine
         {
             var buys = multi ? 3 : 1;
             double[] share = { 1.0, 0.6, 0.35 };
+            // 보드에 빈칸이 있으면 산 아이템이 칸을 나눠 쓰지 않는다: 런 처음(빈 보드)엔 여러 개 사는 값을 다 친다.
+            // 예전엔 둘째 0.6 · 셋째 0.35 로 깎아 1일차 상인(15골드로 여럿)이 무료 아이템 하나 주는 이벤트보다 낮게 나왔다.
+            var freeSlots = Math.Max(0, BoardSlots - _board.Sum(c => Width(c.Size)));
+            var widthOf = weighted.Select(x => Width(x.Entry.Size)).ToArray();
             var total = weighted.Sum(x => x.P);
             var cdf = new double[weighted.Count];
             double acc = 0;
             for (var i = 0; i < weighted.Count; i++)
                 cdf[i] = acc += weighted[i].P / total;
             var rng = new Random(12345);
-            (double Value, int Price) Draw()
+            (double Value, int Price, int Width) Draw()
             {
                 var r = rng.NextDouble();
-                var i = Array.BinarySearch(cdf, r);
-                var x = weighted[Math.Min(weighted.Count - 1, i < 0 ? ~i : i)];
-                return (x.Value, x.Price);
+                var i = Math.Min(weighted.Count - 1, Array.BinarySearch(cdf, r) is var b && b < 0 ? ~b : b);
+                var x = weighted[i];
+                return (x.Value, x.Price, widthOf[i]);
             }
             double Batch()
             {
                 // 좋은 것부터, 남은 골드로 살 수 있으면 산다(골드가 없으면 아무것도 못 산다).
                 var money = budget ?? int.MaxValue;
-                var got = new List<double>();
-                foreach (var (value, price) in Enumerable.Range(0, k).Select(_ => Draw()).Where(x => x.Value > 0).OrderByDescending(x => x.Value))
+                var free = freeSlots;
+                double sum = 0;
+                var crowded = 0;
+                var count = 0;
+                foreach (var (value, price, width) in Enumerable.Range(0, k).Select(_ => Draw()).Where(x => x.Value > 0).OrderByDescending(x => x.Value))
                 {
-                    if (got.Count >= buys)
+                    if (count >= buys)
                         break;
                     if (price > money)
                         continue;
                     money -= price;
-                    got.Add(value);
+                    count++;
+                    if (width <= free)
+                    {
+                        free -= width;
+                        sum += value;
+                    }
+                    else
+                        sum += value * share[Math.Min(share.Length - 1, crowded++)];
                 }
-                return got.Select((v, i) => v * share[i]).Sum();
+                return sum;
             }
             const int samples = 600;
             double sum = 0;
@@ -281,8 +355,21 @@ public sealed partial class RecommendationEngine
                 if (ability.ValueKind != JsonValueKind.Object ||
                     !ability.TryGetProperty("Trigger", out var trigger) || trigger.ValueKind != JsonValueKind.Object ||
                     Str(trigger, "$type") != "TTriggerOnCardSelected" ||
-                    !ability.TryGetProperty("Action", out var action) || action.ValueKind != JsonValueKind.Object ||
-                    Str(action, "$type") != "TActionPlayerModifyAttribute")
+                    !ability.TryGetProperty("Action", out var action) || action.ValueKind != JsonValueKind.Object)
+                    continue;
+                // "재생 2 얻기"(명상 기법, TActionPlayerRegenApply · 기간 없음 = 영구 재생): 양은 카드의 RegenApplyAmount.
+                if (Str(action, "$type") == "TActionPlayerRegenApply" &&
+                    !(action.TryGetProperty("Duration", out var rd) && rd.ValueKind == JsonValueKind.Object))
+                {
+                    var regen = entry.Attributes(entry.StartingTier, null).GetValueOrDefault("RegenApplyAmount");
+                    if (regen > 0)
+                    {
+                        stats["HealthRegen"] = stats.GetValueOrDefault("HealthRegen") + (int)Math.Round(regen);
+                        deltas.Add(("HealthRegen", (int)Math.Round(regen)));
+                    }
+                    continue;
+                }
+                if (Str(action, "$type") != "TActionPlayerModifyAttribute")
                     continue;
                 var attr = Str(action, "AttributeType");
                 if (attr is null || !action.TryGetProperty("Value", out var value) || PlayerValue(value) is not double amount)
@@ -461,6 +548,29 @@ public sealed partial class RecommendationEngine
                         return null;
                     var names = gift.Best.Count == 1 ? cardName(gift.Best[0].Name) : $"후보 {gift.Pool}개 중 무작위";
                     return (gift.Value, $"{names} {gift.Count}개 받음 {Signed(gift.Value)}");
+                }
+                case "TActionCardAddTagsList":
+                case "TActionCardAddTagsRandom":
+                {
+                    // 아이템에 종류(태그) 붙이기: 덫 훈련 "맨 왼쪽 아이템이 덫이 됨", 사진 부스 "아이템 하나에 무작위 종류".
+                    // 태그 시너지(“덫을 쓰면 …”)가 바뀌므로 붙인 보드로 전투를 다시 돌린다. 무작위면 종류마다 평균.
+                    var tagList = Items(action, "Tags").Select(x => x.GetString() ?? "").Where(x => x.Length > 0).ToList();
+                    if (tagList.Count == 0)
+                        return null;
+                    var random = Str(action, "$type") == "TActionCardAddTagsRandom";
+                    var tagTargets = StepTargets(action, out var tagMode).Where(c => _board.Contains(c)).ToList();
+                    var each = new List<(CardInfo Item, double Gain, string Text)>();
+                    foreach (var item in tagTargets)
+                    {
+                        var choices = random ? tagList.Select(t => new List<string> { t }).ToList() : new List<List<string>> { tagList };
+                        var g = choices.Average(add => Changed(item, c => c.Tags = c.Tags.Union(add).ToList()));
+                        each.Add((item, g, random
+                            ? $"{cardName(item.DisplayName)}에 무작위 종류 1개({tagList.Count}종 평균)"
+                            : $"{cardName(item.DisplayName)}이(가) {string.Join("·", tagList.Select(t => QuestWords.TryGetValue(t, out var w) ? w : t))} 종류가 됨"));
+                    }
+                    if (each.Count == 0)
+                        return (0, "종류를 붙일 보드 아이템 없음");
+                    return Pick(each, tagMode);
                 }
                 case "TActionCardUpgrade":
                 {
@@ -1086,9 +1196,35 @@ public sealed partial class RecommendationEngine
                         break;
                     case "TPrerequisiteCardCount":
                     {
-                        // 대개 "이 스킬/아이템을 가졌으면" 조건. Id 조건만 센다.
                         if (!pre.TryGetProperty("Subject", out var subject) ||
-                            !subject.TryGetProperty("Conditions", out var cond) || Str(cond, "$type") != "TCardConditionalId")
+                            !subject.TryGetProperty("Conditions", out var cond) || cond.ValueKind != JsonValueKind.Object)
+                            break;
+                        // "친구 · 덫 · 음식 … 아이템이 있으면"(작은 털복숭이 몬스터: 친구가 있어야 그 스킬이 나온다).
+                        // 예전엔 Id 조건만 봐서 없는 태그 그룹까지 후보에 넣었다(사용자 지적).
+                        if (Str(cond, "$type") is "TCardConditionalTag" or "TCardConditionalHiddenTag")
+                        {
+                            var tags = Items(cond, "Tags").Select(x => x.GetString() ?? "").ToHashSet();
+                            var all = Str(cond, "Operator") == "All";
+                            var tagSection = Str(subject, "TargetSection") ?? "";
+                            var pool = tagSection.Contains("Skill") ? _snapshot.Skills
+                                : tagSection.Contains("Stash") ? _snapshot.Board.Concat(_snapshot.Stash) : _snapshot.Board;
+                            var tagCount = pool.Count(x =>
+                            {
+                                var have = new HashSet<string>(x.Tags);
+                                if ((_db.FindById(x.TemplateId) ?? _db.Find(x.DisplayName)) is { } e)
+                                {
+                                    have.UnionWith(e.Tags);
+                                    if (Str(cond, "$type") == "TCardConditionalHiddenTag")
+                                        have.UnionWith(e.AllTags);
+                                }
+                                return all ? tags.All(have.Contains) : tags.Overlaps(have);
+                            });
+                            if (!Compare(tagCount, Str(pre, "Comparison"), Num(pre, "Amount")))
+                                return false;
+                            break;
+                        }
+                        // 대개 "이 스킬/아이템을 가졌으면" 조건.
+                        if (Str(cond, "$type") != "TCardConditionalId")
                             break;
                         var id = Str(cond, "Id");
                         var section = Str(subject, "TargetSection") ?? "";
@@ -1135,6 +1271,7 @@ public sealed partial class RecommendationEngine
                         var hero = _snapshot.Hero ?? "";
                         var matches = _db.All
                             .Where(e => e.Type is "Item" or "Skill")
+                            .Where(e => !e.Name.StartsWith("[DEBUG]", StringComparison.OrdinalIgnoreCase)) // 게임 데이터의 시험용 카드(상점에 안 나옴)
                             .Where(e => e.Heroes.Count == 0 || e.Heroes.Contains("Common") || e.Heroes.Contains(hero))
                             .Where(e => Constraint(constraints, e, hero))
                             .Where(e => TierAllowed(e, maxTier))
@@ -1148,14 +1285,30 @@ public sealed partial class RecommendationEngine
                             rep = rest.Count / (double)PoolSampleLimit;
                             rest = Enumerable.Range(0, PoolSampleLimit).Select(i => rest[(int)(i * rep)]).ToList();
                         }
-                        result.AddRange(rest.Select(e => (e, rep)));
-                        result.AddRange(mine.Select(e => (e, 1.0)));
+                        var segment = rest.Select(e => (e, rep)).Concat(mine.Select(e => (e, 1.0))).ToList();
+                        // 게임은 내 영웅 아이템을 공용보다 훨씬 자주 보여 준다: choices.jsonl 실제 선택지 아이템 163개 중 내 영웅 133 · 공용 15
+                        // (나머지는 다른 영웅 전용 이벤트). 같은 비중으로 두면 공용이 풀 대부분이라 발파크 후보 294개가 다 2% 로 나왔다.
+                        if (hero.Length > 0)
+                        {
+                            var h = segment.Where(x => x.e.Heroes.Contains(hero)).Sum(x => x.Item2);
+                            var c = segment.Where(x => !x.e.Heroes.Contains(hero)).Sum(x => x.Item2);
+                            if (h > 0 && c > 0)
+                            {
+                                var fh = HeroOfferShare * (h + c) / h;
+                                var fc = (1 - HeroOfferShare) * (h + c) / c;
+                                segment = segment.Select(x => (x.e, x.Item2 * (x.e.Heroes.Contains(hero) ? fh : fc))).ToList();
+                            }
+                        }
+                        result.AddRange(segment);
                         break;
                     }
                 }
             }
             return result;
         }
+
+        /// <summary>선택지(상점 · 이벤트 풀)에서 내 영웅 아이템이 차지하는 몫(실제 기록: 133 / (133 + 15) ≈ 0.9).</summary>
+        private const double HeroOfferShare = 0.9;
 
         /// <summary>그 등급에 나올 수 있는 카드인지: 시작 등급이 더 높으면(예: 다이아 전용) 못 나온다.</summary>
         private static bool TierAllowed(CardEntry e, string? maxTier)

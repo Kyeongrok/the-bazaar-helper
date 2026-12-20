@@ -19,6 +19,9 @@ public sealed class BattleRecord
     [JsonPropertyName("record")] public string Record { get; set; } = "";
     [JsonPropertyName("health")] public int Health { get; set; }
     [JsonPropertyName("healthMax")] public int HealthMax { get; set; }
+
+    /// <summary>전투 시작 때 내 능력치(분노 최대치 RageMax · 재생 …): 시뮬과 실제를 비교할 때 같은 값으로 돌리려고.</summary>
+    [JsonPropertyName("attributes")] public Dictionary<string, int>? Attributes { get; set; }
     [JsonPropertyName("board")] public List<BattleCard> Board { get; set; } = new();
     [JsonPropertyName("skills")] public List<BattleCard> Skills { get; set; } = new();
     [JsonPropertyName("opponent")] public BattleOpponent? Opponent { get; set; }
@@ -39,6 +42,10 @@ public sealed class BattleOpponent
     [JsonPropertyName("hero")] public string? Hero { get; set; }
     [JsonPropertyName("level")] public int? Level { get; set; }
     [JsonPropertyName("healthMax")] public int HealthMax { get; set; }
+
+    /// <summary>상대 플레이어 속성(분노 최대치 · 격노 시간 · 체력 재생). NPC 분노 최대치가 몬스터마다 달라 다시 돌려 볼 때 쓴다.</summary>
+    [JsonPropertyName("attributes")] public Dictionary<string, int>? Attributes { get; set; }
+
     [JsonPropertyName("board")] public List<BattleCard> Board { get; set; } = new();
     [JsonPropertyName("skills")] public List<BattleCard> Skills { get; set; } = new();
 }
@@ -141,12 +148,117 @@ public sealed class BattleLog
     /// <summary>새 기록이 생기면 알린다.</summary>
     public event Action<BattleRecord>? Recorded;
 
+    /// <summary>지고 나서 회고(이길 수 있던 조합 찾기)가 끝나면 알린다. 뒤에서 계산하므로 몇 초 늦게 온다.</summary>
+    public event Action<LossReviewResult>? LossReviewed;
+
+    /// <summary>카드 이름을 화면 언어로(회고 문구용). 앱이 정한다.</summary>
+    public Func<string, string>? CardName { get; set; }
+
+    private readonly HashSet<string> _seenIds = new();
+    private string SeenPath => Path.Combine(Path.GetDirectoryName(_path)!, "choices.jsonl");
+
+    /// <summary>선택지(상점 · 보상)에 나온 아이템을 런마다 한 번씩 choices.jsonl 에 남긴다: 패배 회고의 후보.</summary>
+    private void RecordSeen(GameSnapshot snapshot)
+    {
+        if (snapshot.InCombat || snapshot.Selection.Count == 0)
+            return;
+        var lines = new List<string>();
+        foreach (var card in snapshot.Selection.Where(c => c.IsItem))
+        {
+            var key = card.Id ?? $"{card.TemplateId}/{card.Tier}/{snapshot.Day}";
+            if (!_seenIds.Add(key))
+                continue;
+            lines.Add(JsonSerializer.Serialize(new SeenCard
+            {
+                Time = DateTime.Now, Hero = snapshot.Hero, Day = snapshot.Day, Hour = snapshot.Hour, Gold = snapshot.Gold, Card = card,
+            }, Json));
+        }
+        if (lines.Count == 0)
+            return;
+        try
+        {
+            File.AppendAllLines(SeenPath, lines);
+        }
+        catch
+        {
+            // 기록 실패는 조용히 넘긴다.
+        }
+    }
+
+    /// <summary>
+    /// 이번 런에 본 선택지 아이템: 같은 영웅 기록을 뒤에서부터, 날짜가 거꾸로 커지면(앞 런) · 12시간 넘게 비면 멈춘다.
+    /// </summary>
+    public IReadOnlyList<SeenCard> SeenThisRun(string? hero, int day)
+    {
+        try
+        {
+            if (!File.Exists(SeenPath))
+                return Array.Empty<SeenCard>();
+            var all = File.ReadLines(SeenPath).Select(l =>
+            {
+                try { return JsonSerializer.Deserialize<SeenCard>(l, Json); }
+                catch { return null; }
+            }).Where(s => s is not null && s.Hero == hero).Select(s => s!).ToList();
+            var result = new List<SeenCard>();
+            var limit = day;
+            DateTime? later = null;
+            for (var i = all.Count - 1; i >= 0; i--)
+            {
+                var s = all[i];
+                if (s.Day > limit || (later is { } t && t - s.Time > TimeSpan.FromHours(12)))
+                    break;
+                limit = s.Day;
+                later = s.Time;
+                result.Add(s);
+            }
+            return result;
+        }
+        catch
+        {
+            return Array.Empty<SeenCard>();
+        }
+    }
+
+    /// <summary>진 전투를 뒤에서 회고한다(게임을 방해하지 않게 낮은 우선순위로).</summary>
+    private void StartReview(GameSnapshot start, OpponentInfo? opponent)
+    {
+        if (_simulator is null || opponent is not { Board.Count: > 0 })
+            return;
+        var seen = SeenThisRun(start.Hero, start.Day);
+        var simulator = _simulator;
+        var names = CardName;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                if (LossReview.Review(simulator, start, opponent, seen, names) is { } result)
+                {
+                    try
+                    {
+                        File.AppendAllText(Path.Combine(Path.GetDirectoryName(_path)!, "reviews.jsonl"),
+                            JsonSerializer.Serialize(new { time = DateTime.Now, hero = start.Hero, result.Day, result.Opponent, result.Found, result.PredictedWin, result.Headline, result.Lines }, Json) + Environment.NewLine);
+                    }
+                    catch
+                    {
+                    }
+                    LossReviewed?.Invoke(result);
+                }
+            }
+            catch
+            {
+                // 회고는 덤이다.
+            }
+        }) { IsBackground = true, Priority = ThreadPriority.BelowNormal, Name = "LossReview" };
+        thread.Start();
+    }
+
     public void Observe(GameSnapshot snapshot)
     {
         lock (_gate)
         {
             if (!snapshot.InRun)
             {
+                _seenIds.Clear();
                 _last = null;
                 _combatStart = null;
                 _opponent = null;
@@ -158,12 +270,14 @@ public sealed class BattleLog
             if (_lastRunKey != runKey || (_last is { } prev && snapshot.Victories + snapshot.Losses < prev.Wins + prev.Losses))
             {
                 // 새 런: 기준만 다시 잡는다.
+                _seenIds.Clear();
                 _last = null;
                 _combatStart = null;
                 _opponent = null;
                 _combatOpponent = null;
             }
             _lastRunKey = runKey;
+            RecordSeen(snapshot);
 
             // 상대는 전투가 시작되기 전(또는 시작 순간)의 것만 쓴다. 전투 중 스냅샷의 상대 수치에는 전투 중 강화
             // (Trained "둔화할 때마다 무기 피해 +", 대기 감소 …)가 이미 붙어 있어, 기록 · 예측 비교가 부풀려진다.
@@ -192,6 +306,8 @@ public sealed class BattleLog
                     record.Opponent.Name = MonsterName(npcStart) ?? MonsterName(snapshot) ?? "NPC";
                 record.Win = record.Actual?.Winner == "Player";
                 Write(record);
+                if (!record.Win && record.Actual is not null)
+                    StartReview(npcStart, _combatOpponent ?? _opponent);
                 _combatStart = null;
                 _opponent = null;
                 _combatOpponent = null;
@@ -203,13 +319,31 @@ public sealed class BattleLog
             if (_last is { } before && (now.Victories != before.Wins || now.Losses != before.Losses))
             {
                 var win = now.Victories > before.Wins;
-                Write(Build(_combatStart ?? snapshot, snapshot, win, _opponent ?? _combatOpponent));
+                var pvpOpponent = PvpOpponent(_opponent, _combatOpponent);
+                Write(Build(_combatStart ?? snapshot, snapshot, win, pvpOpponent));
+                if (!win)
+                    StartReview(_combatStart ?? snapshot, pvpOpponent);
                 _combatStart = null;
                 _opponent = null;
                 _combatOpponent = null;
             }
             _last = now;
         }
+    }
+
+    /// <summary>
+    /// PvP 전투의 상대: 전투 전 스냅샷에 직전 NPC(영웅 "Common") 보드가 남아 있는 때가 있다 — 그러면 전투 중 처음 본 상대(실제 플레이어)를 쓴다.
+    /// 예전엔 전투 전 것을 먼저 써서 12-19 14:50 · 15:04 · 15:28 · 15:31 · 15:36 PvP 패배가 몬스터 보드로 기록되고
+    /// 승패 예측이 "이김"으로 틀렸다(상대 HP 300 · 피해 0 같은 기록).
+    /// </summary>
+    internal static OpponentInfo? PvpOpponent(OpponentInfo? before, OpponentInfo? during)
+    {
+        static bool Npc(OpponentInfo? o) => string.Equals(o?.Hero, "Common", StringComparison.OrdinalIgnoreCase);
+        if (before is not null && !Npc(before))
+            return before;
+        if (during is not null && !Npc(during))
+            return during;
+        return before ?? during;
     }
 
     /// <summary>
@@ -275,6 +409,7 @@ public sealed class BattleLog
             Record = $"{end.Victories}승 {end.Losses}패",
             Health = end.Health,
             HealthMax = end.HealthMax,
+            Attributes = new Dictionary<string, int>(start.Attributes),
             Board = board.Select(BattleCard.Of).ToList(),
             Skills = start.Skills.Select(BattleCard.Of).ToList(),
         };
@@ -286,6 +421,7 @@ public sealed class BattleLog
                 Hero = opponent.Hero,
                 Level = opponent.Level,
                 HealthMax = opponent.HealthMax,
+                Attributes = opponent.Attributes.Count > 0 ? new Dictionary<string, int>(opponent.Attributes) : null,
                 Board = opponent.Board.Where(c => c.IsItem || c.Type is null).OrderBy(c => c.Socket ?? 99).Select(BattleCard.Of).ToList(),
                 Skills = opponent.Skills.Select(BattleCard.Of).ToList(),
             };
@@ -297,8 +433,8 @@ public sealed class BattleLog
                 {
                     _simulator.Calibrate(board, start.Skills, start.Attributes);
                     _simulator.Calibrate(opponent.Board, opponent.Skills, opponent.Attributes);
-                    var mine = _simulator.Run(board, start.Skills);
-                    var theirs = _simulator.Run(opponent.Board.OrderBy(c => c.Socket ?? 99), opponent.Skills);
+                    var mine = _simulator.Run(board, start.Skills, BattleSimulator.Seconds);
+                    var theirs = _simulator.Run(opponent.Board.OrderBy(c => c.Socket ?? 99), opponent.Skills, BattleSimulator.Seconds);
                     var forecast = FightForecast.Predict(_simulator, start, opponent);
                     record.Predicted = new BattlePrediction
                     {

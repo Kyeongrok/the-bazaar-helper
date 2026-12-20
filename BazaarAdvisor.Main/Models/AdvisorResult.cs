@@ -22,8 +22,20 @@ public sealed class AdvisorResult
     /// <summary>목표 빌드에서 아직 없는 핵심 아이템/스킬.</summary>
     public IReadOnlyList<string> MissingCore { get; init; } = Array.Empty<string>();
 
+    /// <summary>찾아야 할 핵심 아이템의 영어 이름(그림을 찾을 때). 스킬은 뺀다.</summary>
+    public IReadOnlyList<string> MissingCoreItems { get; init; } = Array.Empty<string>();
+
+    /// <summary>오늘 나오면 좋은 것(내 영웅 풀 · 오늘 나올 만한 등급, 보드에 넣으면 전투력이 가장 많이 오르는 순).</summary>
+    public IReadOnlyList<LikelyItem> LikelyGood { get; init; } = Array.Empty<LikelyItem>();
+
     /// <summary>보드 배치 추천(보드+보관함 아이템으로 보드 10칸을 채우는 방법).</summary>
     public PlacementPlan Placement { get; init; } = PlacementPlan.Empty;
+
+    /// <summary>상점 리롤 평가(리롤할 수 있는 상인에서만). 없으면 null.</summary>
+    public RerollAdvice? Reroll { get; init; }
+
+    /// <summary>분석 단계별 시간(메인 창 "연산 시간").</summary>
+    public IReadOnlyList<PhaseTiming> Timings { get; set; } = Array.Empty<PhaseTiming>();
 
     /// <summary>상황 안내 문구(빌드 결정 시점, 골드 부족 등).</summary>
     public IReadOnlyList<string> Notes { get; init; } = Array.Empty<string>();
@@ -85,6 +97,9 @@ public sealed class OptionAdvice
 
     /// <summary>마우스를 올리면 보일 자세한 내용(예: 전투 예측의 상대 HP·피해·보드). 없으면 빈 문자열.</summary>
     public string Details { get; init; } = "";
+
+    /// <summary>이 선택지(상인 · 이벤트)에서 나올 만한 카드: 볼 확률 높은 순(같으면 전투력 큰 순), 전투력이 오르는 것만.</summary>
+    public IReadOnlyList<LikelyItem> Offers { get; init; } = Array.Empty<LikelyItem>();
 
     /// <summary>아이템을 넣으려면 보드에서 빼야 하는 카드.</summary>
     public IReadOnlyList<CardInfo> Replaces { get; init; } = Array.Empty<CardInfo>();
@@ -150,6 +165,9 @@ public sealed class PlacementPlan
     /// <summary>지금 보드의 30초 전투 시뮬레이션(시뮬레이터가 없으면 null).</summary>
     public BattleResult? Current { get; init; }
 
+    /// <summary>지금 보드 아이템마다 빼면 줄어드는 전투력(이름 → 기여). 남을 강화하는 아이템(추 …)의 값도 보인다.</summary>
+    public IReadOnlyDictionary<string, double> Contribution { get; init; } = new Dictionary<string, double>();
+
     /// <summary>추천 보드의 30초 전투 시뮬레이션.</summary>
     public BattleResult? Planned { get; init; }
 
@@ -174,4 +192,21 @@ public sealed class PlacedCard
 
     /// <summary>목표 빌드에서의 역할. 없으면 null.</summary>
     public string? Role { get; init; }
+}
+/// <summary>오늘 나오면 좋은 아이템 하나: 이름(영어), 그림 키, 크기, 나올 만한 등급, 보드에 넣으면 오르는 전투력, 상점 한 번(4장)에 나올 확률.</summary>
+public sealed record LikelyItem(string Name, string? ArtKey, string Size, string Tier, double Gain, double Chance);
+
+/// <summary>
+/// 리롤 평가: Expected = 리롤 뒤 새 묶음에서 살 것의 기대 전투력(리롤 비용을 뺀 골드로), Current = 지금 보이는 것 중 살 수 있는 가장 좋은 것.
+/// Gain = Expected − Current. 양수면 리롤이 낫다.
+/// </summary>
+public sealed record RerollAdvice(int Cost, int? Left, double Expected, double Current)
+{
+    public double Gain => Expected - Current;
+
+    /// <summary>리롤하면 나올 수 있는 것(볼 확률 순, 최대 8개).</summary>
+    public IReadOnlyList<LikelyItem> Offers { get; init; } = Array.Empty<LikelyItem>();
+
+    /// <summary>리롤 후보 전체 수.</summary>
+    public int PoolSize { get; init; }
 }

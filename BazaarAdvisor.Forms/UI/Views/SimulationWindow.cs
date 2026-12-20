@@ -27,7 +27,7 @@ public sealed class SimulationWindow : Window
 
     public SimulationWindow(string currentOrder, BattleResult current, string plannedOrder, BattleResult planned, Func<string, string> name)
     {
-        Title = "배치 시뮬레이션 비교 (30초)";
+        Title = $"배치 시뮬레이션 비교 ({current.Seconds}초)";
         Width = 980;
         Height = 720;
         Background = Back;
@@ -51,10 +51,10 @@ public sealed class SimulationWindow : Window
             if (Math.Abs(d) >= (unit.Length > 0 ? 0.5 : 1))
                 reasons.Add((Math.Abs(d) * (unit.Length > 0 ? 25 : 1), $"{label} {Signed(d)}{unit}  ({Get(current, key):0.#} → {Get(planned, key):0.#})", d > 0));
         }
-        foreach (var card in current.DamageByCard.Keys.Union(planned.DamageByCard.Keys))
+        foreach (var card in current.AllDamageByCard.Keys.Union(planned.AllDamageByCard.Keys))
         {
-            var before = current.DamageByCard.GetValueOrDefault(card);
-            var after = planned.DamageByCard.GetValueOrDefault(card);
+            var before = current.AllDamageByCard.GetValueOrDefault(card);
+            var after = planned.AllDamageByCard.GetValueOrDefault(card);
             var d = after - before;
             if (Math.Abs(d) < 1)
                 continue;
@@ -92,18 +92,18 @@ public sealed class SimulationWindow : Window
         panel.Children.Add(Line(title, Text, 15, bold: true));
         panel.Children.Add(Line(order, Dim, 12));
         panel.Children.Add(Line($"전투력 {r.Power:0} · 총 피해 {r.TotalDamage:0} · 버티기 {r.Sustain:0} · 묶기 {r.Control:0.#}초", Text, 13));
-        panel.Children.Add(Line("효과별 30초 합계", Dim, 12, top: 8));
+        panel.Children.Add(Line($"효과별 {r.Seconds}초 합계", Dim, 12, top: 8));
         foreach (var (key, label, unit) in Kinds)
         {
             var v = Get(r, key);
             if (Math.Abs(v) >= 0.05)
                 panel.Children.Add(Line($"  {label} {v:0.#}{unit}", Text, 13));
         }
-        panel.Children.Add(Line("카드별 사용 횟수(30초)", Dim, 12, top: 8));
+        panel.Children.Add(Line($"카드별 사용 횟수({r.Seconds}초)", Dim, 12, top: 8));
         foreach (var (card, uses) in r.UsesByCard.OrderByDescending(k => k.Value))
             panel.Children.Add(Line($"  {name(card)} {uses}회", Text, 13));
         panel.Children.Add(Line("카드별 피해 (횟수, 회당)", Dim, 12, top: 8));
-        foreach (var (card, dmg) in r.DamageByCard.OrderByDescending(k => k.Value))
+        foreach (var (card, dmg) in r.AllDamageByCard.OrderByDescending(k => k.Value))
         {
             var hits = r.HitsByCard.GetValueOrDefault(card);
             panel.Children.Add(Line($"  {name(card)} {dmg:0}  ({hits}회, 회당 {Per(dmg, hits):0})", Text, 13));

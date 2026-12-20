@@ -8,6 +8,13 @@ namespace BazaarAdvisor.Main.Services;
 public sealed record CardEntry(string Name, string Type, string? ArtKey, string? StartingTier, string? Size)
 {
     /// <summary>티어 → 수치(CooldownMax, DamageAmount, PoisonApplyAmount …). 낮은 티어 값을 이어받아 누적해 둔다.</summary>
+    /// <summary>
+    /// 등급마다 실제로 쓰는 능력 · 오라 번호(Tiers.&lt;등급&gt;.AbilityIds · AuraIds, 없으면 아래 등급 것을 이어받음).
+    /// 사냥용 소총은 "격노하면 피해 ×2/×3/×4" 를 등급마다 하나씩만 쓰는데, 예전엔 셋 다 걸어 격노마다 ×9.
+    /// </summary>
+    public IReadOnlyDictionary<string, (IReadOnlySet<string>? Abilities, IReadOnlySet<string>? Auras)> TierIds { get; init; } =
+        new Dictionary<string, (IReadOnlySet<string>?, IReadOnlySet<string>?)>();
+
     public IReadOnlyDictionary<string, IReadOnlyDictionary<string, double>> Tiers { get; init; } =
         new Dictionary<string, IReadOnlyDictionary<string, double>>();
 
@@ -229,6 +236,7 @@ public sealed partial class CardDatabase : ICardDatabase
                 String(card, "Size"))
             {
                 Tiers = ReadTiers(card),
+                TierIds = ReadTierIds(card),
                 Enchantments = ReadEnchantments(card),
                 Tooltips = ReadTooltips(card),
                 Effects = ReadEffects(card),
@@ -304,7 +312,13 @@ public sealed partial class CardDatabase : ICardDatabase
     {
         var result = new Dictionary<string, IReadOnlyDictionary<string, double>>();
         if (!card.TryGetProperty("Tiers", out var tiers) || tiers.ValueKind != JsonValueKind.Object)
+        {
+            // 이벤트 단계 카드는 등급표 없이 카드에 바로 수치를 둔다("치유의 샘": 재생 10). 시작 등급 값으로 읽는다.
+            if (card.TryGetProperty("Attributes", out var flat) && flat.ValueKind == JsonValueKind.Object && Numbers(card).Any())
+                result[card.TryGetProperty("StartingTier", out var st) && st.ValueKind == JsonValueKind.String ? st.GetString()! : "Bronze"] =
+                    new Dictionary<string, double>(Numbers(card));
             return result;
+        }
         var running = new Dictionary<string, double>();
         foreach (var name in CardEntry.TierOrder)
         {
@@ -313,6 +327,27 @@ public sealed partial class CardDatabase : ICardDatabase
             foreach (var (k, v) in Numbers(tier))
                 running[k] = v;
             result[name] = new Dictionary<string, double>(running);
+        }
+        return result;
+    }
+
+    private static Dictionary<string, (IReadOnlySet<string>?, IReadOnlySet<string>?)> ReadTierIds(JsonElement card)
+    {
+        var result = new Dictionary<string, (IReadOnlySet<string>?, IReadOnlySet<string>?)>();
+        if (!card.TryGetProperty("Tiers", out var tiers) || tiers.ValueKind != JsonValueKind.Object)
+            return result;
+        IReadOnlySet<string>? abilities = null, auras = null;
+        static IReadOnlySet<string>? Ids(JsonElement tier, string key) =>
+            tier.TryGetProperty(key, out var ids) && ids.ValueKind == JsonValueKind.Array
+                ? ids.EnumerateArray().Select(x => x.ValueKind == JsonValueKind.String ? x.GetString()! : x.ToString()).ToHashSet()
+                : null;
+        foreach (var name in CardEntry.TierOrder)
+        {
+            if (!tiers.TryGetProperty(name, out var tier) || tier.ValueKind != JsonValueKind.Object)
+                continue;
+            abilities = Ids(tier, "AbilityIds") ?? abilities;
+            auras = Ids(tier, "AuraIds") ?? auras;
+            result[name] = (abilities, auras);
         }
         return result;
     }
@@ -417,7 +452,7 @@ public sealed partial class CardDatabase : ICardDatabase
                 else
                     modAttr = String(mv, "AttributeType");
             }
-            if (valueType is not null && valueType.StartsWith("TReferenceValueCardCount"))
+            if (valueType is not null && valueType.StartsWith("TReferenceValueCardCount", StringComparison.Ordinal))
             {
                 attr = null;
                 perCount = true;
@@ -438,7 +473,7 @@ public sealed partial class CardDatabase : ICardDatabase
 
         string? performed = null;
         if (owner.TryGetProperty("Trigger", out var trigger) && trigger.ValueKind == JsonValueKind.Object &&
-            String(trigger, "$type") is { } triggerType && triggerType.StartsWith("TTriggerOnCardPerformed"))
+            String(trigger, "$type") is { } triggerType && triggerType.StartsWith("TTriggerOnCardPerformed", StringComparison.Ordinal))
         {
             performed = triggerType["TTriggerOnCardPerformed".Length..];
         }

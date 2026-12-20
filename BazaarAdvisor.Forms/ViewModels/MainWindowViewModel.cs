@@ -35,6 +35,11 @@ public partial class MainWindowViewModel : ObservableObject
         _settings = settings;
         _alwaysOnTop = settings.AlwaysOnTop;
         _advisor.ShowCardEffects = settings.ShowCardEffects;
+        BattleSimulator.FullLength = settings.FullLengthFights;
+        _advisor.ShowAppOpponent = settings.ShowAppOpponent;
+        _advisor.ShowAppOptions = settings.ShowAppOptions;
+        _advisor.IsMainPlacementVisible = settings.ShowMainPlacement;
+        _advisor.MainPlacementChanged = v => { _settings.ShowMainPlacement = v; _settings.Save(); };
         CardTiles.ImageWidths = settings.ImageWidths;
         CardTiles.ImageHeights = settings.ImageHeights;
         CardTiles.ImageZooms = settings.ImageZooms;
@@ -49,8 +54,13 @@ public partial class MainWindowViewModel : ObservableObject
         _advisor.OverlayMoves = settings.OverlayMoves;
         _advisor.OverlayBottomLine = settings.OverlayBottomLine;
         _advisor.OverlayOptionsPanel = settings.OverlayOptionsPanel;
+        _advisor.GameHotkeys = settings.GameHotkeys;
+        _advisor.HotkeyBindings = settings.HotkeyBindings;
+        _advisor.Header.SetHidden(settings.HiddenHeaderItems);
         _advisor.OverlayPlacementPanel = settings.OverlayPlacementPanel;
         _advisor.OverlayOpponentPanel = settings.OverlayOpponentPanel;
+        _advisor.OverlayBuildPanel = settings.OverlayBuildPanel;
+        _advisor.OverlayReviewPanel = settings.OverlayReviewPanel;
 
         _advisor.SnapshotApplied += snapshot =>
         {
@@ -221,6 +231,9 @@ public partial class MainWindowViewModel : ObservableObject
             }
             _settings.Save();
             _advisor.ShowCardEffects = _settings.ShowCardEffects;
+            BattleSimulator.FullLength = _settings.FullLengthFights;
+            _advisor.ShowAppOpponent = _settings.ShowAppOpponent;
+            _advisor.ShowAppOptions = _settings.ShowAppOptions;
             _advisor.ShowGameOverlay = _settings.ShowGameOverlay;
             _advisor.OverlayOpacity = _settings.OverlayOpacity;
             _advisor.OverlayPosition = _settings.OverlayPosition;
@@ -230,8 +243,13 @@ public partial class MainWindowViewModel : ObservableObject
             _advisor.OverlayMoves = _settings.OverlayMoves;
             _advisor.OverlayBottomLine = _settings.OverlayBottomLine;
             _advisor.OverlayOptionsPanel = _settings.OverlayOptionsPanel;
+            _advisor.GameHotkeys = _settings.GameHotkeys;
+            _advisor.HotkeyBindings = _settings.HotkeyBindings;
+            _advisor.Header.SetHidden(_settings.HiddenHeaderItems);
             _advisor.OverlayPlacementPanel = _settings.OverlayPlacementPanel;
             _advisor.OverlayOpponentPanel = _settings.OverlayOpponentPanel;
+            _advisor.OverlayBuildPanel = _settings.OverlayBuildPanel;
+            _advisor.OverlayReviewPanel = _settings.OverlayReviewPanel;
             _advisor.RewriteOverlay();
             CardTiles.ImageWidths = _settings.ImageWidths;
             CardTiles.ImageHeights = _settings.ImageHeights;

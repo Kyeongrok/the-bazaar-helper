@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.IO;
 using System.Reflection;
 using System.Text;
@@ -70,6 +71,12 @@ internal sealed class CombatExporter
         // 누가 몇 번째 프레임에 쓰러졌나, 카드별 재사용 대기시간(처음 · 최소 · 마지막).
         var deaths = new List<string>();
         var cooldowns = new Dictionary<string, (int First, int Min, int Last)>();
+        // 극대화 · 대기 감소 · 피해 변화도 남긴다: 극대화 횟수를 기록이 안 줘서(ECardStats 에 없음) 수술칼 "극대화마다 극대화 +%",
+        // 마법 융단 "극대화마다 대기 −1초" 변화량으로 거꾸로 센다(시뮬 융단 과다 사용 조사).
+        var tracked = new HashSet<string> { "CritChance", "FlatCooldownReduction", "DamageAmount", "Multicast", "Flying" };
+        var attrs = new Dictionary<string, Dictionary<string, (int First, int Last, int Changes)>>();
+        // 대기가 언제 바뀌었나(프레임, 값): 융단 "극대화마다 −1초"가 전투 중 언제 쌓였는지 시뮬과 맞춰 본다.
+        var cdTrace = new Dictionary<string, List<string>>();
         for (var i = 0; i < sim.Frames.Count; i++)
         {
             var frame = sim.Frames[i];
@@ -80,8 +87,23 @@ internal sealed class CombatExporter
             {
                 foreach (var attr in pair.Value.Attributes)
                 {
-                    if (attr.Key.ToString() != "CooldownMax")
+                    var key = attr.Key.ToString();
+                    if (tracked.Contains(key))
+                    {
+                        var cid = pair.Key.Value ?? "";
+                        if (!attrs.TryGetValue(cid, out var per))
+                            attrs[cid] = per = new Dictionary<string, (int, int, int)>();
+                        per[key] = per.TryGetValue(key, out var a)
+                            ? (a.First, attr.Value.CurrentValue, a.Changes + 1)
+                            : (attr.Value.PreviousValue, attr.Value.CurrentValue, 1);
+                    }
+                    if (key != "CooldownMax")
                         continue;
+                    var tid = pair.Key.Value ?? "";
+                    if (!cdTrace.TryGetValue(tid, out var tl))
+                        cdTrace[tid] = tl = new List<string>();
+                    if (tl.Count < 60)
+                        tl.Add($"[{i},{attr.Value.CurrentValue}]");
                     var id = pair.Key.Value ?? "";
                     var value = attr.Value.CurrentValue;
                     cooldowns[id] = cooldowns.TryGetValue(id, out var c)
@@ -115,6 +137,23 @@ internal sealed class CombatExporter
                 sb.Append(',');
             first = false;
             sb.Append(Str(c.Key)).Append($":{{\"first\":{c.Value.First},\"min\":{c.Value.Min},\"last\":{c.Value.Last}}}");
+        }
+        sb.Append('}');
+
+        sb.Append(",\"cdtrace\":{");
+        sb.Append(string.Join(",", cdTrace.Select(t => $"{Str(t.Key)}:[{string.Join(",", t.Value)}]")));
+        sb.Append('}');
+
+        sb.Append(",\"attrs\":{");
+        first = true;
+        foreach (var card in attrs)
+        {
+            if (!first)
+                sb.Append(',');
+            first = false;
+            sb.Append(Str(card.Key)).Append(":{");
+            sb.Append(string.Join(",", card.Value.Select(a => $"{Str(a.Key)}:{{\"first\":{a.Value.First},\"last\":{a.Value.Last},\"changes\":{a.Value.Changes}}}")));
+            sb.Append('}');
         }
         sb.Append("}}");
         return sb.ToString();

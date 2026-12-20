@@ -64,7 +64,63 @@ public sealed class BuildCatalogService : IBuildCatalogService
                     byHero[catalog.Hero] = catalog; // 나중 폴더(사용자 폴더)가 덮어쓴다.
             }
         }
+        // 10승한 보드(won\<hero>_won.json)를 그 영웅 목표 빌드 목록 뒤에 붙인다.
+        var wonFolder = Path.Combine(UserFolder, "won");
+        if (Directory.Exists(wonFolder))
+            foreach (var file in Directory.GetFiles(wonFolder, "*_won.json"))
+            {
+                var hero = Path.GetFileName(file)[..^"_won.json".Length];
+                var won = LoadWon(file);
+                if (won.Count == 0)
+                    continue;
+                if (!byHero.TryGetValue(hero, out var catalog))
+                    byHero[hero] = catalog = new BuildCatalog { Hero = hero, Source = "내 10승 보드" };
+                catalog.Builds.AddRange(won.Where(w => catalog.Builds.All(b => b.Id != w.Id)));
+            }
         _catalogs = byHero.Values.ToList();
+    }
+
+    private static List<BuildGuide> LoadWon(string path)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<List<BuildGuide>>(File.ReadAllText(path)) ?? new();
+        }
+        catch
+        {
+            return new();
+        }
+    }
+
+    /// <summary>
+    /// 10승으로 끝난 보드를 목표 빌드로 저장한다(won\&lt;hero&gt;_won.json). 같은 아이템 묶음이 이미 있으면 그대로 둔다.
+    /// 새로 저장했으면 true(다시 읽음).
+    /// </summary>
+    public bool AddWonBuild(string hero, int day, IReadOnlyList<string> items, IReadOnlyList<string> skills)
+    {
+        if (string.IsNullOrEmpty(hero) || items.Count == 0)
+            return false;
+        var folder = Path.Combine(UserFolder, "won");
+        Directory.CreateDirectory(folder);
+        var path = Path.Combine(folder, hero + "_won.json");
+        var won = File.Exists(path) ? LoadWon(path) : new List<BuildGuide>();
+        var key = string.Join("|", items.OrderBy(x => x, StringComparer.Ordinal));
+        if (won.Any(w => string.Join("|", w.Core.OrderBy(x => x, StringComparer.Ordinal)) == key))
+            return false;
+        var now = DateTime.Now;
+        won.Add(new BuildGuide
+        {
+            Id = $"won-{now:yyyyMMdd-HHmmss}",
+            Name = $"10 wins {now:MM-dd}",
+            NameKo = $"내 10승 ({now:MM-dd} · {day}일차) — {string.Join(" · ", items.Take(3))}",
+            CommitByDay = Math.Max(1, day - 3),
+            Core = items.Distinct().ToList(),
+            SkillsKey = skills.Distinct().ToList(),
+            Tips = { $"{now:yyyy-MM-dd HH:mm} 실제로 10승한 보드에서 자동 저장(아이템 순서 = 그때 배치)." },
+        });
+        File.WriteAllText(path, JsonSerializer.Serialize(won, new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
+        Reload();
+        return true;
     }
 
     public static BuildCatalog? TryLoad(string path)

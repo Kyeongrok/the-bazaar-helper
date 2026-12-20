@@ -183,11 +183,28 @@
                                 </ComboBox>
                             </Grid>
 
+                            <!--  전투 시뮬레이션 길이: 9일차부터 기본 20초  -->
+                            <CheckBox
+                                x:Name="FullLengthFightsCheckBox"
+                                Margin="0,12,0,0"
+                                Content="9일차부터도 전투를 30초까지 계산 (끄면 20초까지만 — 더 빠름)"
+                                Foreground="#CCCCCC" />
+
                             <!--  선택지 카드 효과 문장(게임 툴팁과 같은 내용)  -->
                             <CheckBox
                                 x:Name="ShowCardEffectsCheckBox"
                                 Margin="0,12,0,0"
                                 Content="선택지에 카드 효과 문장 보이기 (게임 툴팁과 같은 내용)"
+                                Foreground="#CCCCCC" />
+                            <CheckBox
+                                x:Name="ShowAppOptionsCheckBox"
+                                Margin="0,8,0,0"
+                                Content="선택지 추천 목록 보이기 (게임 오버레이에도 나옴)"
+                                Foreground="#CCCCCC" />
+                            <CheckBox
+                                x:Name="ShowAppOpponentCheckBox"
+                                Margin="0,8,0,0"
+                                Content="선택지가 없을 때 이번 상대(보드 · 승패 예측) 보이기"
                                 Foreground="#CCCCCC" />
 
                             <!--  앱을 켤 때 창 위치(X, Y). 비우면 기본 위치  -->
@@ -378,7 +395,21 @@
                                 Margin="0,4,16,0"
                                 Content="이번 상대 창"
                                 Foreground="#CCCCCC" />
+                            <CheckBox
+                                x:Name="OverlayBuildPanelCheckBox"
+                                Margin="0,4,16,0"
+                                Content="목표 빌드 창"
+                                Foreground="#CCCCCC" />
+                            <CheckBox
+                                x:Name="OverlayReviewPanelCheckBox"
+                                Margin="0,4,16,0"
+                                Content="패배 회고 창"
+                                Foreground="#CCCCCC" />
                         </WrapPanel>
+
+                        <!--  앱 상단 줄에 보일 항목  -->
+                        <TextBlock Margin="0,12,0,0" Foreground="#CCCCCC" Text="앱 상단 줄에 보일 항목" />
+                        <WrapPanel x:Name="HeaderItemsPanel" Margin="0,2,0,0" />
 
                         <!--  오버레이 글자 크기(배지 · 창 · 요약 줄)  -->
                         <Grid Margin="0,12,0,0">
@@ -440,6 +471,70 @@
                                 FontSize="13"
                                 Foreground="#CCCCCC" />
                         </Grid>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+            <TabItem Header="단축키">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="8">
+                        <CheckBox
+                            x:Name="GameHotkeysCheckBox"
+                            Margin="0,8,0,0"
+                            Content="게임 안에서 단축키 쓰기 (플러그인 필요 · 바꾼 뒤 몇 초 안에 적용)"
+                            Foreground="#CCCCCC" />
+                        <TextBlock
+                            Margin="0,16,0,6"
+                            FontSize="13"
+                            FontWeight="SemiBold"
+                            Foreground="#E3B341"
+                            Text="게임 안 단축키" />
+                        <TextBlock
+                            Margin="0,0,0,8"
+                            FontSize="12"
+                            Foreground="#888888"
+                            TextWrapping="Wrap"
+                            Text="칸을 누르고 쓸 키를 누르면 바뀝니다. Delete · Backspace = 지우기, Esc = 그대로 두기. 보조 키는 같은 동작을 하는 두 번째 키입니다." />
+                        <Grid x:Name="HotkeyGrid">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="130" />
+                                <ColumnDefinition Width="90" />
+                                <ColumnDefinition Width="90" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                        </Grid>
+                        <StackPanel Margin="0,8,0,0" Orientation="Horizontal">
+                            <Button
+                                Height="26"
+                                Padding="10,0"
+                                Click="OnHotkeysResetClick"
+                                Content="기본 키로 되돌리기"
+                                Style="{StaticResource SecondaryButtonStyle}" />
+                            <TextBlock
+                                x:Name="HotkeyConflictText"
+                                Margin="12,0,0,0"
+                                VerticalAlignment="Center"
+                                FontSize="12"
+                                Foreground="#FF7B72"
+                                TextWrapping="Wrap" />
+                        </StackPanel>
+                        <TextBlock
+                            Margin="0,14,0,0"
+                            FontSize="13"
+                            FontWeight="Bold"
+                            Foreground="#FFFFFF"
+                            Text="숫자 두 번 — 자리 배치 (바꿀 수 없음)" />
+                        <TextBlock
+                            Margin="0,4,0,0"
+                            FontSize="13"
+                            Foreground="#CCCCCC"
+                            TextWrapping="Wrap"
+                            Text="보드 아이템 자리 바꾸기 — 왼쪽부터 1번(0 = 10번), 3초 안에 예: 5 → 1. 사이에 빈칸이 있으면 안 함. 보관함이 열려 있으면 첫 숫자 = 보관함 아이템, 둘째 = 바꿀 보드 아이템(예: 4 → 5 면 보관함 4번째가 보드 5번째 자리로, 보드 5번째는 보관함으로). 숫자줄 · 숫자패드 모두 됩니다." />
+                        <TextBlock
+                            Margin="0,10,0,0"
+                            FontSize="12"
+                            Foreground="#888888"
+                            TextWrapping="Wrap"
+                            Text="이름 · 채팅 입력란에 글을 쓰는 중에는 단축키가 동작하지 않습니다. 숫자 키를 다른 동작에 지정하면 자리 배치보다 그 동작이 먼저입니다." />
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>

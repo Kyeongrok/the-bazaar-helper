@@ -15,6 +15,10 @@ public sealed class FightForecast
     /// <summary>내가 상대를 쓰러뜨리는 시각(초). 시뮬레이션 시간 안에 못 하면 null.</summary>
     public double? MyKill { get; init; }
 
+    /// <summary>초마다 남은 체력 비율(0~1, 0초부터 쓰러질 때까지): 게임 화면 "이번 상대" 선그래프용.</summary>
+    public IReadOnlyList<double> MyLife { get; init; } = Array.Empty<double>();
+    public IReadOnlyList<double> TheirLife { get; init; } = Array.Empty<double>();
+
     /// <summary>상대가 나를 쓰러뜨리는 시각(초).</summary>
     public double? TheirKill { get; init; }
 
@@ -83,13 +87,17 @@ public sealed class FightForecast
     private static readonly IReadOnlyDictionary<string, int> MonsterStats = new Dictionary<string, int> { ["RageMax"] = 50 };
 
     /// <summary>전투 중 상대(플레이어 또는 NPC)의 실제 보드로 예측한다. 보드가 아직 안 왔으면 null.</summary>
-    public static FightForecast? Predict(BattleSimulator simulator, GameSnapshot snapshot, OpponentInfo? opponent)
+    /// <param name="calibrate">false 면 카드의 LiveBonus 를 다시 맞추지 않는다(패배 회고: 실제 보드로 한 번 맞춘 뒤 가상 보드를 여러 번 돌릴 때).</param>
+    public static FightForecast? Predict(BattleSimulator simulator, GameSnapshot snapshot, OpponentInfo? opponent, bool calibrate = true)
     {
         var items = opponent?.Board.Where(c => c.IsItem).OrderBy(c => c.Socket ?? 99).ToList();
         if (opponent is null || items is null || items.Count == 0)
             return null;
-        simulator.Calibrate(items, opponent.Skills, opponent.Attributes);
-        simulator.Calibrate(snapshot.Board, snapshot.Skills, snapshot.Attributes);
+        if (calibrate)
+        {
+            simulator.Calibrate(items, opponent.Skills, opponent.Attributes);
+            simulator.Calibrate(snapshot.Board, snapshot.Skills, snapshot.Attributes);
+        }
         var hp = opponent.HealthMax > 0 ? opponent.HealthMax
             : opponent.Attributes.TryGetValue("Health", out var h) ? h : 0;
         // NPC(몬스터) 전투(State "Combat")면 몬스터 분노 최대치 50, 플레이어면 시뮬 기본(영웅 100).
@@ -113,16 +121,19 @@ public sealed class FightForecast
             theirFull["HealthMax"] = monster.HealthMax;
         // 서로 건 빙결 · 감속을 상대 시뮬에 실제로 건다: 먼저 따로 돌려 각자 건 것을 얻고,
         // 그것을 받은 채로 다시 돌린다(묶여서 덜 쓰이면 덜 묶으므로 한 번 더 맞춰 본다).
-        var mine = simulator.Run(myBoard, snapshot.Skills, Horizon, player: snapshot.Attributes, opponent: theirFull);
-        var theirs = simulator.Run(monster.Items, monster.Skills, Horizon, player: theirFull, opponent: myStats);
+        // 서로의 카드: 상대 오라 중 내 쪽에도 걸리는 것(애넥시안 사보타주 …)을 넣는다.
+        var theirCards = monster.Items.Concat(monster.Skills).ToList();
+        var myCards = myBoard.Concat(snapshot.Skills).ToList();
+        var mine = simulator.Run(myBoard, snapshot.Skills, Horizon, player: snapshot.Attributes, opponent: theirFull, enemyCards: theirCards);
+        var theirs = simulator.Run(monster.Items, monster.Skills, Horizon, player: theirFull, opponent: myStats, enemyCards: myCards);
         // "적이 아이템을 쓸 때"(세이렌 · 덫 덩굴 …) 반응도 서로 쓴 시각을 넘겨 맞춘다.
         // 서로 영향을 줄 것(빙결 · 감속 · 파괴, "적이 쓸 때" 반응)이 있을 때만 한 번 더 돌린다(계산 시간).
         if (mine.ControlEvents.Count > 0 || theirs.ControlEvents.Count > 0 || mine.ReactsToEnemy || theirs.ReactsToEnemy)
         {
             var nextMine = simulator.Run(myBoard, snapshot.Skills, Horizon, player: snapshot.Attributes, opponent: theirFull,
-                incoming: theirs.ControlEvents, enemyUses: theirs.UseTimes, enemyFastest: theirs.UseFastest);
+                incoming: theirs.ControlEvents, enemyUses: theirs.UseTimes, enemyFastest: theirs.UseFastest, enemyUseTags: theirs.UseTags, enemyHastes: theirs.HasteTimes, enemyCards: theirCards);
             var nextTheirs = simulator.Run(monster.Items, monster.Skills, Horizon, player: theirFull, opponent: myStats,
-                incoming: mine.ControlEvents, enemyUses: mine.UseTimes, enemyFastest: mine.UseFastest);
+                incoming: mine.ControlEvents, enemyUses: mine.UseTimes, enemyFastest: mine.UseFastest, enemyUseTags: mine.UseTags, enemyHastes: mine.HasteTimes, enemyCards: myCards);
             mine = nextMine;
             theirs = nextTheirs;
         }
@@ -200,21 +211,27 @@ public sealed class FightForecast
         if ((mine.ReactsToHealth || theirs.ReactsToHealth) && (myLife.Any(x => x < 0.999) || theirLife.Any(x => x < 0.999)))
         {
             var nextMine = simulator.Run(myBoard, snapshot.Skills, Horizon, player: snapshot.Attributes, opponent: theirFull,
-                incoming: theirs.ControlEvents, enemyUses: theirs.UseTimes, selfHealth: myLife, enemyHealth: theirLife, enemyFastest: theirs.UseFastest);
+                incoming: theirs.ControlEvents, enemyUses: theirs.UseTimes, selfHealth: myLife, enemyHealth: theirLife, enemyFastest: theirs.UseFastest, enemyUseTags: theirs.UseTags, enemyHastes: theirs.HasteTimes, enemyCards: theirCards);
             var nextTheirs = simulator.Run(monster.Items, monster.Skills, Horizon, player: theirFull, opponent: myStats,
-                incoming: mine.ControlEvents, enemyUses: mine.UseTimes, selfHealth: theirLife, enemyHealth: myLife, enemyFastest: mine.UseFastest);
+                incoming: mine.ControlEvents, enemyUses: mine.UseTimes, selfHealth: theirLife, enemyHealth: myLife, enemyFastest: mine.UseFastest, enemyUseTags: mine.UseTags, enemyHastes: mine.HasteTimes, enemyCards: myCards);
             mine = nextMine;
             theirs = nextTheirs;
         }
 
+        var myLifeFinal = new List<double>();
+        var theirLifeFinal = new List<double>();
+        var myKill = KillTime(mine, theirCut, theirs, myCut, monster.HealthMax, theirLifeFinal);
+        var theirKill = KillTime(theirs, myCut, mine, theirCut, myHp, myLifeFinal);
         return new FightForecast
         {
             Monster = monster,
+            MyLife = myLifeFinal,
+            TheirLife = theirLifeFinal,
             Mine = mine,
             Theirs = theirs,
-            Theirs30 = simulator.Run(monster.Items, monster.Skills, player: theirFull, opponent: myStats),
-            MyKill = KillTime(mine, theirCut, theirs, myCut, monster.HealthMax),
-            TheirKill = KillTime(theirs, myCut, mine, theirCut, myHp),
+            Theirs30 = simulator.Run(monster.Items, monster.Skills, BattleSimulator.Seconds, player: theirFull, opponent: myStats),
+            MyKill = myKill,
+            TheirKill = theirKill,
         };
     }
 

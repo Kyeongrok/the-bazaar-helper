@@ -9,7 +9,7 @@ namespace BazaarAdvisor.Plugin;
 /// <summary>
 /// 게임 안에서 현재 런 상태(데이·골드·보드·스태시·스킬·지금 고를 수 있는 카드)를 읽어
 /// %LocalAppData%\BazaarAdvisor\state.json 으로 내보낸다. 추천 계산은 WPF 앱(BazaarAdvisor)이 한다.
-/// 게임 규칙이나 입력은 건드리지 않는 읽기 전용 플러그인이다.
+/// 게임 규칙은 건드리지 않는다. 입력은 단축키(MenuHotkey)뿐: 숫자 = 자리 배치, Q W E R T = 선택지, F = 리롤, A = 보관함, D = 계속 · 나가기, 메인 메뉴 Q · D = 재개.
 /// </summary>
 [BepInPlugin(PluginGuid, PluginName, PluginVersion)]
 public class ExporterPlugin : BaseUnityPlugin
@@ -28,6 +28,7 @@ public class ExporterPlugin : BaseUnityPlugin
     private ArtExporter? _art;
     private ScoreOverlay? _overlay;
     private CombatExporter? _combat;
+    private MenuHotkey? _hotkey;
 
     private void Awake()
     {
@@ -38,6 +39,7 @@ public class ExporterPlugin : BaseUnityPlugin
         _art = new ArtExporter(dir, message => Logger.LogWarning(message));
         _overlay = new ScoreOverlay(dir, message => Logger.LogWarning(message));
         _combat = new CombatExporter(dir, message => Logger.LogWarning(message));
+        _hotkey = new MenuHotkey(message => Logger.LogWarning(message), _overlay);
         Logger.LogInfo($"{PluginName} {PluginVersion} loaded → {_statePath}");
     }
 
@@ -50,6 +52,7 @@ public class ExporterPlugin : BaseUnityPlugin
         _art?.Tick();
         _overlay?.Tick();
         _combat?.Tick();
+        _hotkey?.Tick();
 
         if (Time.unscaledTime < _nextTime)
             return;

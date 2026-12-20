@@ -397,6 +397,7 @@ public sealed class BattleRow
 {
     public BattleRow(BattleRecord r, Func<string, string> name)
     {
+        Record = r;
         string Names(IEnumerable<BattleCard> cards) => string.Join(", ", cards.Select(c => name(c.Name ?? "?")));
         ResultText = r.Win ? "승" : "패";
         ResultBrush = r.Win ? "#4CAF50" : "#E57373";
@@ -433,6 +434,9 @@ public sealed class BattleRow
                          $" / 상대 {theirTotal}\n" + string.Join(", ", mine);
         }
     }
+
+    /// <summary>원래 기록(누르면 다시 보기 창).</summary>
+    public BattleRecord Record { get; }
 
     public string ActualText { get; } = "";
     public bool HasActual => ActualText.Length > 0;

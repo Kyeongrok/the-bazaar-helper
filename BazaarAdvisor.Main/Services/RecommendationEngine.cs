@@ -22,24 +22,93 @@ public sealed partial class RecommendationEngine
     /// 열린 보드 칸 수(레벨)를 이번 분석에 적용한다. 게임의 칸 번호는 가운데부터 열리므로(예: 3~6)
     /// 첫 열린 칸을 0으로 맞춘 복사본으로 계산한다.
     /// </summary>
-    public AdvisorResult Analyze(GameSnapshot snapshot, BuildCatalog catalog, Func<string, string>? cardName = null)
+    /// <summary>
+    /// true 면 Analyze 가 "팔아서 바꾸기" 메모(촉매 등, 첫 분석에서 가장 오래 걸림)를 건너뛴다:
+    /// 화면은 결과를 먼저 보이고 SellTransformNotesFor 로 따로 채운다.
+    /// </summary>
+    public bool DeferSellTransform { get; set; }
+
+    /// <summary>"팔아서 바꾸기" 메모만(Analyze 와 같은 칸 · 상대 설정으로).</summary>
+    public IReadOnlyList<string> SellTransformNotesFor(GameSnapshot snapshot, Func<string, string>? cardName = null)
     {
         var previous = t_boardSlots;
         var previousPlayer = BattleSimulator.AmbientPlayer;
         var previousDay = BattleSimulator.AmbientDay;
         t_boardSlots = snapshot.BoardSlots;
-        BattleSimulator.AmbientPlayer = snapshot.Attributes;
         BattleSimulator.AmbientDay = snapshot.Day;
+        BattleSimulator.AmbientPlayer = WithExpectedIncoming(snapshot);
         try
         {
             var offset = snapshot.EffectiveSockets.Min();
-            return AnalyzeCore(offset > 0 ? Shifted(snapshot, offset) : snapshot, catalog, cardName);
+            var shifted = offset > 0 ? Shifted(snapshot, offset) : snapshot;
+            if (_simulator is not null)
+            {
+                _simulator.Calibrate(shifted.Board, shifted.Skills, shifted.Attributes);
+                foreach (var card in shifted.Stash.Where(c => c.IsItem))
+                    _simulator.Calibrate(new[] { card }, shifted.Skills, shifted.Attributes);
+            }
+            return SellTransformNotes(shifted, cardName ?? (n => n));
         }
         finally
         {
             BattleSimulator.AmbientPlayer = previousPlayer;
             BattleSimulator.AmbientDay = previousDay;
             t_boardSlots = previous;
+        }
+    }
+
+    public AdvisorResult Analyze(GameSnapshot snapshot, BuildCatalog catalog, Func<string, string>? cardName = null)
+    {
+        var previous = t_boardSlots;
+        var previousPlayer = BattleSimulator.AmbientPlayer;
+        var previousDay = BattleSimulator.AmbientDay;
+        t_boardSlots = snapshot.BoardSlots;
+        AnalysisTimer.Begin();
+        var total = System.Diagnostics.Stopwatch.StartNew();
+        var totalRuns = BattleSimulator.RunCount;
+        // 날짜를 먼저: 받을 피해도 이 날짜의 전투 길이(9일차부터 20초)로 잰다.
+        BattleSimulator.AmbientDay = snapshot.Day;
+        BattleSimulator.AmbientPlayer = AnalysisTimer.Measure("받을 피해(상대 보드)", () => WithExpectedIncoming(snapshot));
+        try
+        {
+            var offset = snapshot.EffectiveSockets.Min();
+            var result = AnalyzeCore(offset > 0 ? Shifted(snapshot, offset) : snapshot, catalog, cardName);
+            var timings = AnalysisTimer.End().ToList();
+            timings.Insert(0, new PhaseTiming("전체", total.ElapsedMilliseconds, BattleSimulator.RunCount - totalRuns));
+            if (!ReferenceEquals(result, AdvisorResult.Empty))
+                result.Timings = timings;
+            return result;
+        }
+        finally
+        {
+            AnalysisTimer.End();
+            BattleSimulator.AmbientPlayer = previousPlayer;
+            BattleSimulator.AmbientDay = previousDay;
+            t_boardSlots = previous;
+        }
+    }
+
+    /// <summary>
+    /// 버티기 상한에 쓸 "받을 피해"를 플레이어 능력치에 붙인다: 상대 보드가 보이면 그 보드의 30초 피해, 아니면 넣지 않는다(시뮬이 최대 체력으로 본다).
+    /// </summary>
+    private IReadOnlyDictionary<string, int> WithExpectedIncoming(GameSnapshot snapshot)
+    {
+        var items = snapshot.Opponent?.Board.Where(c => c.IsItem).OrderBy(c => c.Socket ?? 99).ToList();
+        if (_simulator is null || snapshot.Opponent is null || items is not { Count: > 0 })
+            return snapshot.Attributes;
+        try
+        {
+            var me = new Dictionary<string, int>(snapshot.Attributes);
+            var theirs = _simulator.Run(items, snapshot.Opponent.Skills, player: snapshot.Opponent.Attributes, opponent: me);
+            var incoming = (int)Math.Round(theirs.TotalDamage);
+            if (incoming <= 0)
+                return snapshot.Attributes;
+            me[BattleSimulator.ExpectedIncomingKey] = incoming;
+            return me;
+        }
+        catch
+        {
+            return snapshot.Attributes;
         }
     }
 
@@ -61,31 +130,52 @@ public sealed partial class RecommendationEngine
 
         // 게임 수치에서 런 중 영구 강화만 뽑아 둔다(자리 효과는 빼고). 보관함 아이템은 혼자 놓인 것으로 본다.
         if (_simulator is not null)
-        {
-            _simulator.Calibrate(snapshot.Board, snapshot.Skills, snapshot.Attributes);
-            foreach (var card in snapshot.Stash.Where(c => c.IsItem))
-                _simulator.Calibrate(new[] { card }, snapshot.Skills, snapshot.Attributes);
-        }
+            AnalysisTimer.Measure("게임 수치 맞추기", () =>
+            {
+                _simulator.Calibrate(snapshot.Board, snapshot.Skills, snapshot.Attributes);
+                foreach (var card in snapshot.Stash.Where(c => c.IsItem))
+                    _simulator.Calibrate(new[] { card }, snapshot.Skills, snapshot.Attributes);
+            });
 
         var index = new CatalogIndex(catalog);
         var owned = OwnedCards(snapshot).ToList();
         var ownedKeys = new HashSet<string>(owned.Select(o => index.Key(o.Card.DisplayName)));
 
-        var buildScores = ScoreBuilds(snapshot, catalog, index, owned, ownedKeys);
+        var buildScores = AnalysisTimer.Measure("빌드 점수", () => ScoreBuilds(snapshot, catalog, index, owned, ownedKeys));
         var target = buildScores[0].RawScore > 0 ? buildScores[0] : null;
         var probability = buildScores.ToDictionary(b => b.Guide.Id, b => b.Probability);
 
-        var options = AddCombat(snapshot, ScoreOptions(snapshot, catalog, index, ownedKeys, probability, cardName), cardName);
+        var scored = AnalysisTimer.Measure("선택지 점수", () => ScoreOptions(snapshot, catalog, index, ownedKeys, probability, cardName));
+        var options = AnalysisTimer.Measure("선택지 전투 예측", () => AddCombat(snapshot, scored, cardName));
         if (options.Count == 0)
             options = PedestalOptions(snapshot, cardName);
-        var placement = PlanPlacement(snapshot, catalog, index, probability, target, cardName, _simulator);
-        var questKeep = QuestOutlook(snapshot).Where(q => q.Gain > 0).Select(q => (object)q.Card).ToHashSet(ReferenceEqualityComparer.Instance);
-        var ownedAdvice = AdviseOwned(owned, catalog, index, probability, target, placement, StashGainFor(snapshot), questKeep);
+        PlacementPlan placement;
+        BattleSimulator.PositionFreeRandom = true;
+        try
+        {
+            placement = AnalysisTimer.Measure("배치 추천", () => PlanPlacement(snapshot, catalog, index, probability, target, cardName, _simulator));
+        }
+        finally
+        {
+            BattleSimulator.PositionFreeRandom = false;
+        }
+        var questKeep = AnalysisTimer.Measure("퀘스트 전망", () => QuestOutlook(snapshot)).Where(q => q.Gain > 0).Select(q => (object)q.Card).ToHashSet(ReferenceEqualityComparer.Instance);
+        // 원정 입장권(추락 지점 티켓 "6일째에 추락 지점 원정에 갈 수 있음" — 조우를 고르면 사라짐)은 전투력이 0 이어도 팔지 않는다:
+        // 팔면 원정(무료로 고르는 전설 보상)을 잃는다. 예전엔 "팔아도 되는 것"에 올라갔다(사용자 지적).
+        if (_simulator is not null)
+            foreach (var card in snapshot.Stash.Concat(snapshot.Board))
+                if ((_simulator.Database.FindById(card.TemplateId) ?? _simulator.Database.Find(card.DisplayName)) is { Abilities: { } ab } &&
+                    ab.ValueKind == System.Text.Json.JsonValueKind.Object && ab.GetRawText().Contains("\"TTriggerOnEncounterSelected\""))
+                    questKeep.Add(card);
+        var stashGain = AnalysisTimer.Measure("보관함 아이템 가치", () => StashGainFor(snapshot));
+        var ownedAdvice = AnalysisTimer.Measure("팔 것 고르기", () => AdviseOwned(owned, catalog, index, probability, target, placement, stashGain, questKeep));
 
         var missing = new List<string>();
+        var missingItems = new List<string>();
         if (target is not null)
         {
-            missing.AddRange(target.Guide.Core.Where(n => !ownedKeys.Contains(index.Key(n))).Select(cardName));
+            missingItems.AddRange(target.Guide.Core.Where(n => !ownedKeys.Contains(index.Key(n))));
+            missing.AddRange(missingItems.Select(cardName));
             missing.AddRange(target.Guide.SkillsKey
                 .Where(n => !ownedKeys.Contains(index.Key(n)))
                 .Select(n => $"{cardName(n)} (스킬)"));
@@ -98,10 +188,13 @@ public sealed partial class RecommendationEngine
             Options = options,
             Owned = ownedAdvice,
             MissingCore = missing,
+            MissingCoreItems = missingItems,
+
             Placement = placement,
-            Notes = MakeNotes(snapshot, target, options, cardName)
-                .Concat(QuestNotes(snapshot, cardName))
-                .Concat(SellTransformNotes(snapshot, cardName)).ToList(),
+            Reroll = AnalysisTimer.Measure("리롤 평가", () => AdviseReroll(snapshot, options)),
+            Notes = AnalysisTimer.Measure("메모(빌드 · 퀘스트)", () => MakeNotes(snapshot, target, options, cardName)
+                .Concat(QuestNotes(snapshot, cardName)).ToList())
+                .Concat(DeferSellTransform ? new List<string>() : AnalysisTimer.Measure("팔아서 바꾸기 메모", () => SellTransformNotes(snapshot, cardName).ToList())).ToList(),
         };
     }
 

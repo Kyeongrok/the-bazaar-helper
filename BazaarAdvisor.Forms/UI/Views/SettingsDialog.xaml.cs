@@ -1,3 +1,5 @@
+using System.Linq;
+using System.Collections.Generic;
 using System.Windows;
 using BazaarAdvisor.Main.Services;
 using Microsoft.Win32;
@@ -25,13 +27,29 @@ public partial class SettingsDialog : Window
         OpacitySlider.Value = settings.BackgroundOpacity;
         FontSizeSlider.Value = settings.FontSizeOffset;
         ShowCardEffectsCheckBox.IsChecked = settings.ShowCardEffects;
+        FullLengthFightsCheckBox.IsChecked = settings.FullLengthFights;
+        ShowAppOpponentCheckBox.IsChecked = settings.ShowAppOpponent;
+        ShowAppOptionsCheckBox.IsChecked = settings.ShowAppOptions;
         ShowGameOverlayCheckBox.IsChecked = settings.ShowGameOverlay;
         OverlayBadgesCheckBox.IsChecked = settings.OverlayBadges;
         OverlayMovesCheckBox.IsChecked = settings.OverlayMoves;
         OverlaySummaryCheckBox.IsChecked = settings.OverlayBottomLine;
         OverlayOptionsPanelCheckBox.IsChecked = settings.OverlayOptionsPanel;
+        GameHotkeysCheckBox.IsChecked = settings.GameHotkeys;
+        BuildHotkeyRows(settings.HotkeyBindings);
+        foreach (var (key, label) in BazaarAdvisor.Forms.ViewModels.HeaderItems.All)
+            HeaderItemsPanel.Children.Add(new System.Windows.Controls.CheckBox
+            {
+                Content = label,
+                Tag = key,
+                IsChecked = !settings.HiddenHeaderItems.Contains(key),
+                Margin = new Thickness(0, 4, 16, 0),
+                Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0xCC, 0xCC, 0xCC)),
+            });
         OverlayPlacementPanelCheckBox.IsChecked = settings.OverlayPlacementPanel;
         OverlayOpponentPanelCheckBox.IsChecked = settings.OverlayOpponentPanel;
+        OverlayBuildPanelCheckBox.IsChecked = settings.OverlayBuildPanel;
+        OverlayReviewPanelCheckBox.IsChecked = settings.OverlayReviewPanel;
         OverlayFontSlider.Value = Math.Clamp(settings.OverlayFontScale, 0.6, 2);
         OverlayFontText.Text = $"{OverlayFontSlider.Value:P0}";
         OverlayBoardSlider.Value = Math.Clamp(settings.OverlayBoardScale, 1, 3);
@@ -154,13 +172,22 @@ public partial class SettingsDialog : Window
         _settings.GameDirectory = string.IsNullOrEmpty(dir) ? PluginInstaller.DefaultGameDirectory : dir;
         _settings.BackgroundOpacity = Math.Clamp(OpacitySlider.Value, AppSettings.MinimumBackgroundOpacity, 1.0);
         _settings.ShowCardEffects = ShowCardEffectsCheckBox.IsChecked == true;
+        _settings.FullLengthFights = FullLengthFightsCheckBox.IsChecked == true;
+        _settings.ShowAppOpponent = ShowAppOpponentCheckBox.IsChecked == true;
+        _settings.ShowAppOptions = ShowAppOptionsCheckBox.IsChecked == true;
         _settings.ShowGameOverlay = ShowGameOverlayCheckBox.IsChecked == true;
         _settings.OverlayBadges = OverlayBadgesCheckBox.IsChecked == true;
         _settings.OverlayMoves = OverlayMovesCheckBox.IsChecked == true;
         _settings.OverlayBottomLine = OverlaySummaryCheckBox.IsChecked == true;
         _settings.OverlayOptionsPanel = OverlayOptionsPanelCheckBox.IsChecked == true;
+        _settings.GameHotkeys = GameHotkeysCheckBox.IsChecked == true;
+        _settings.HotkeyBindings = _hotkeyBoxes.ToDictionary(b => b.Key, b => new[] { (string)b.Value.Primary.Tag, (string)b.Value.Secondary.Tag });
+        _settings.HiddenHeaderItems = HeaderItemsPanel.Children.OfType<System.Windows.Controls.CheckBox>()
+            .Where(c => c.IsChecked != true).Select(c => (string)c.Tag).ToList();
         _settings.OverlayPlacementPanel = OverlayPlacementPanelCheckBox.IsChecked == true;
         _settings.OverlayOpponentPanel = OverlayOpponentPanelCheckBox.IsChecked == true;
+        _settings.OverlayBuildPanel = OverlayBuildPanelCheckBox.IsChecked == true;
+        _settings.OverlayReviewPanel = OverlayReviewPanelCheckBox.IsChecked == true;
         _settings.OverlayOpacity = Math.Clamp(OverlayOpacitySlider.Value, 0.1, 1);
         _settings.OverlayFontScale = Math.Clamp(OverlayFontSlider.Value, 0.6, 2);
         _settings.OverlayBoardScale = Math.Clamp(OverlayBoardSlider.Value, 1, 3);
@@ -214,4 +241,93 @@ public partial class SettingsDialog : Window
         if (OverlayOpacityText is not null)
             OverlayOpacityText.Text = $"{e.NewValue:P0}";
     }
+
+    private readonly Dictionary<string, (System.Windows.Controls.TextBox Primary, System.Windows.Controls.TextBox Secondary)> _hotkeyBoxes = new();
+
+    /// <summary>단축키 표: 동작 · 주 키 · 보조 키 · 설명. 칸을 누르고 키를 누르면 바뀐다.</summary>
+    private void BuildHotkeyRows(Dictionary<string, string[]>? bindings)
+    {
+        HotkeyGrid.Children.Clear();
+        HotkeyGrid.RowDefinitions.Clear();
+        _hotkeyBoxes.Clear();
+        var header = new[] { "동작", "주 키", "보조 키", "설명" };
+        HotkeyGrid.RowDefinitions.Add(new System.Windows.Controls.RowDefinition { Height = GridLength.Auto });
+        for (var c = 0; c < header.Length; c++)
+        {
+            var h = new System.Windows.Controls.TextBlock { Text = header[c], FontSize = 12, Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x88, 0x88, 0x88)), Margin = new Thickness(0, 0, 0, 4) };
+            System.Windows.Controls.Grid.SetColumn(h, c);
+            HotkeyGrid.Children.Add(h);
+        }
+        var row = 1;
+        foreach (var action in BazaarAdvisor.Forms.GameHotkeys.All)
+        {
+            HotkeyGrid.RowDefinitions.Add(new System.Windows.Controls.RowDefinition { Height = GridLength.Auto });
+            var (primary, secondary) = BazaarAdvisor.Forms.GameHotkeys.Get(bindings, action);
+            var label = new System.Windows.Controls.TextBlock { Text = action.Label, FontSize = 13, FontWeight = FontWeights.Bold, Foreground = System.Windows.Media.Brushes.White, Margin = new Thickness(0, 4, 0, 4), VerticalAlignment = VerticalAlignment.Center };
+            System.Windows.Controls.Grid.SetRow(label, row);
+            HotkeyGrid.Children.Add(label);
+            var p = KeyBox(primary);
+            var s = KeyBox(secondary);
+            System.Windows.Controls.Grid.SetRow(p, row);
+            System.Windows.Controls.Grid.SetColumn(p, 1);
+            System.Windows.Controls.Grid.SetRow(s, row);
+            System.Windows.Controls.Grid.SetColumn(s, 2);
+            HotkeyGrid.Children.Add(p);
+            HotkeyGrid.Children.Add(s);
+            var detail = new System.Windows.Controls.TextBlock { Text = action.Detail, FontSize = 12, Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0xCC, 0xCC, 0xCC)), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(8, 4, 0, 4), VerticalAlignment = VerticalAlignment.Center };
+            System.Windows.Controls.Grid.SetRow(detail, row);
+            System.Windows.Controls.Grid.SetColumn(detail, 3);
+            HotkeyGrid.Children.Add(detail);
+            _hotkeyBoxes[action.Id] = (p, s);
+            row++;
+        }
+        UpdateHotkeyConflicts();
+    }
+
+    private System.Windows.Controls.TextBox KeyBox(string key)
+    {
+        var box = new System.Windows.Controls.TextBox
+        {
+            Tag = key,
+            Text = BazaarAdvisor.Forms.GameHotkeys.Display(key),
+            IsReadOnly = true,
+            IsReadOnlyCaretVisible = false,
+            Margin = new Thickness(0, 2, 6, 2),
+            Padding = new Thickness(4, 2, 4, 2),
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            Cursor = System.Windows.Input.Cursors.Hand,
+            ToolTip = "누르고 쓸 키를 누르세요 (Delete · Backspace = 지우기)",
+        };
+        box.PreviewKeyDown += (_, e) =>
+        {
+            var k = e.Key == System.Windows.Input.Key.System ? e.SystemKey : e.Key;
+            if (k is System.Windows.Input.Key.Escape)
+                return;
+            e.Handled = true;
+            if (k is System.Windows.Input.Key.Delete or System.Windows.Input.Key.Back)
+            {
+                box.Tag = "";
+                box.Text = "";
+            }
+            else if (BazaarAdvisor.Forms.GameHotkeys.FromWpf(k) is { } name)
+            {
+                box.Tag = name;
+                box.Text = BazaarAdvisor.Forms.GameHotkeys.Display(name);
+            }
+            UpdateHotkeyConflicts();
+        };
+        return box;
+    }
+
+    /// <summary>같은 화면에서 겹치는 키 알림(메인 메뉴의 재개는 다른 화면이라 겹쳐도 된다).</summary>
+    private void UpdateHotkeyConflicts()
+    {
+        var used = _hotkeyBoxes.Where(b => b.Key != "resume")
+            .SelectMany(b => new[] { (b.Key, Key: (string)b.Value.Primary.Tag), (b.Key, Key: (string)b.Value.Secondary.Tag) })
+            .Where(x => x.Key.Length > 0).ToList();
+        var dup = used.GroupBy(x => x.Key).Where(g => g.Count() > 1).Select(g => BazaarAdvisor.Forms.GameHotkeys.Display(g.Key)).ToList();
+        HotkeyConflictText.Text = dup.Count > 0 ? $"겹치는 키: {string.Join(", ", dup)} — 위 동작이 먼저 실행됩니다" : "";
+    }
+
+    private void OnHotkeysResetClick(object sender, RoutedEventArgs e) => BuildHotkeyRows(null);
 }

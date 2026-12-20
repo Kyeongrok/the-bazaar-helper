@@ -24,6 +24,9 @@
         <Reference Include="TheBazaarRuntime" HintPath="$(BazaarManaged)\TheBazaarRuntime.dll" Private="false" />
         <Reference Include="BazaarGameClient" HintPath="$(BazaarManaged)\BazaarGameClient.dll" Private="false" />
         <Reference Include="BazaarGameShared" HintPath="$(BazaarManaged)\BazaarGameShared.dll" Private="false" />
+        <Reference Include="UnityEngine.UI" HintPath="$(BazaarManaged)\UnityEngine.UI.dll" Private="false" />
+        <Reference Include="UnityEngine.UIModule" HintPath="$(BazaarManaged)\UnityEngine.UIModule.dll" Private="false" />
+        <Reference Include="Unity.InputSystem" HintPath="$(BazaarManaged)\Unity.InputSystem.dll" Private="false" />
         <Reference Include="UnityEngine.IMGUIModule" HintPath="$(BazaarManaged)\UnityEngine.IMGUIModule.dll" Private="false" />
         <Reference Include="UnityEngine.TextRenderingModule" HintPath="$(BazaarManaged)\UnityEngine.TextRenderingModule.dll" Private="false" />
         <Reference Include="UnityEngine.PhysicsModule" HintPath="$(BazaarManaged)\UnityEngine.PhysicsModule.dll" Private="false" />

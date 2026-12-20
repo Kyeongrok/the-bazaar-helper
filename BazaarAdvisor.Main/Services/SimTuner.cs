@@ -112,12 +112,14 @@ public sealed class SimTuner
             {
                 simulator.Calibrate(f.MyBoard, f.MySkills, f.Me);
                 simulator.Calibrate(f.TheirBoard, f.TheirSkills, f.Them);
-                var m0 = simulator.Run(f.MyBoard, f.MySkills, f.Seconds, player: f.Me, opponent: f.Them);
-                var t0 = simulator.Run(f.TheirBoard, f.TheirSkills, f.Seconds, player: f.Them, opponent: f.Me);
+                var theirCards = f.TheirBoard.Concat(f.TheirSkills).ToList();
+                var myCards = f.MyBoard.Concat(f.MySkills).ToList();
+                var m0 = simulator.Run(f.MyBoard, f.MySkills, f.Seconds, player: f.Me, opponent: f.Them, enemyCards: theirCards);
+                var t0 = simulator.Run(f.TheirBoard, f.TheirSkills, f.Seconds, player: f.Them, opponent: f.Me, enemyCards: myCards);
                 var m = simulator.Run(f.MyBoard, f.MySkills, f.Seconds, player: f.Me, opponent: f.Them,
-                    incoming: t0.ControlEvents, enemyUses: t0.UseTimes, enemyFastest: t0.UseFastest);
+                    incoming: t0.ControlEvents, enemyUses: t0.UseTimes, enemyFastest: t0.UseFastest, enemyUseTags: t0.UseTags, enemyHastes: t0.HasteTimes, enemyCards: theirCards);
                 var t = simulator.Run(f.TheirBoard, f.TheirSkills, f.Seconds, player: f.Them, opponent: f.Me,
-                    incoming: m0.ControlEvents, enemyUses: m0.UseTimes, enemyFastest: m0.UseFastest);
+                    incoming: m0.ControlEvents, enemyUses: m0.UseTimes, enemyFastest: m0.UseFastest, enemyUseTags: m0.UseTags, enemyHastes: m0.HasteTimes, enemyCards: myCards);
                 foreach (var (result, actual) in new[] { (m, f.MyUses), (t, f.TheirUses) })
                     foreach (var (name, casts) in result.CastsByCard)
                         if (actual.TryGetValue(name, out var uses))
@@ -169,6 +171,11 @@ public sealed class SimTuner
                 var npc = j.TryGetProperty("kind", out var k) && k.ValueKind == JsonValueKind.String && k.GetString() == "npc";
                 var me = new Dictionary<string, int> { ["HealthMax"] = Int(j, "healthMax") };
                 var them = new Dictionary<string, int> { ["HealthMax"] = Int(o, "healthMax"), ["RageMax"] = npc ? 50 : 75 };
+                // 기록에 상대 속성(분노 최대치 …)이 있으면 그것을 쓴다(몬스터마다 다름).
+                if (o.TryGetProperty("attributes", out var oa) && oa.ValueKind == JsonValueKind.Object)
+                    foreach (var p in oa.EnumerateObject())
+                        if (p.Name is "RageMax" or "EnragedDurationMax" or "HealthRegen" && p.Value.ValueKind == JsonValueKind.Number && p.Value.GetInt32() > 0)
+                            them[p.Name] = p.Value.GetInt32();
                 var myUses = new Dictionary<string, int>();
                 var theirUses = new Dictionary<string, int>();
                 foreach (var c in cards.EnumerateArray())

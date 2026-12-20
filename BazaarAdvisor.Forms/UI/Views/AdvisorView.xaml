@@ -67,29 +67,29 @@
 
             <!--  상단: 영웅·날짜·전적·골드·레벨·체력·현재 단계  -->
             <WrapPanel Grid.Row="0">
-                <Border Style="{StaticResource PillBorderStyle}">
+                <Border Visibility="{Binding Header[hero], Converter={StaticResource BoolToVisibility}}" Style="{StaticResource PillBorderStyle}">
                     <TextBlock FontWeight="SemiBold" Style="{StaticResource PillTextStyle}" Text="{Binding HeroText}" />
                 </Border>
-                <Border Style="{StaticResource PillBorderStyle}">
+                <Border Visibility="{Binding Header[day], Converter={StaticResource BoolToVisibility}}" Style="{StaticResource PillBorderStyle}">
                     <TextBlock Style="{StaticResource PillTextStyle}" Text="{Binding DayText}" />
                 </Border>
-                <Border Style="{StaticResource PillBorderStyle}">
+                <Border Visibility="{Binding Header[record], Converter={StaticResource BoolToVisibility}}" Style="{StaticResource PillBorderStyle}">
                     <TextBlock Style="{StaticResource PillTextStyle}" Text="{Binding RecordText}" />
                 </Border>
-                <Border Style="{StaticResource PillBorderStyle}">
+                <Border Visibility="{Binding Header[gold], Converter={StaticResource BoolToVisibility}}" Style="{StaticResource PillBorderStyle}">
                     <TextBlock Foreground="#D4A017" Style="{StaticResource PillTextStyle}" Text="{Binding GoldText}" />
                 </Border>
-                <Border Style="{StaticResource PillBorderStyle}">
+                <Border Visibility="{Binding Header[level], Converter={StaticResource BoolToVisibility}}" Style="{StaticResource PillBorderStyle}">
                     <TextBlock Style="{StaticResource PillTextStyle}" Text="{Binding LevelText}" />
                 </Border>
-                <Border Style="{StaticResource PillBorderStyle}">
+                <Border Visibility="{Binding Header[health], Converter={StaticResource BoolToVisibility}}" Style="{StaticResource PillBorderStyle}">
                     <TextBlock Foreground="#F47067" Style="{StaticResource PillTextStyle}" Text="{Binding HealthText}" />
                 </Border>
-                <Border Background="#0E3A5C" Style="{StaticResource PillBorderStyle}">
+                <Border Visibility="{Binding Header[state], Converter={StaticResource BoolToVisibility}}" Background="#0E3A5C" Style="{StaticResource PillBorderStyle}">
                     <TextBlock Style="{StaticResource PillTextStyle}" Text="{Binding StateText}" />
                 </Border>
                 <!--  목표 빌드 · 내 카드 · 전투 기록은 버튼을 누르면 팝업으로(바깥을 누르면 닫힘)  -->
-                <Grid>
+                <Grid Visibility="{Binding Header[build], Converter={StaticResource BoolToVisibility}}">
                     <Button
                         x:Name="BuildButton"
                         Height="30"
@@ -245,7 +245,7 @@
                         </Border>
                     </Popup>
                 </Grid>
-                <Grid>
+                <Grid Visibility="{Binding Header[owned], Converter={StaticResource BoolToVisibility}}">
                     <Button
                         x:Name="OwnedButton"
                         Height="30"
@@ -330,6 +330,7 @@
                     </Popup>
                 </Grid>
                 <Button
+                    Visibility="{Binding Header[copy], Converter={StaticResource BoolToVisibility}}"
                     Height="30"
                     Margin="0,0,6,6"
                     Padding="10,0"
@@ -338,7 +339,7 @@
                     FontSize="{DynamicResource Font13}"
                     Style="{StaticResource SecondaryButtonStyle}"
                     ToolTip="지금 추천(보드 · 배치 · 선택지 · 상대 · 메모)을 글로 복사 — 대화에 붙여 넣기용" />
-                <Grid>
+                <Grid Visibility="{Binding Header[battles], Converter={StaticResource BoolToVisibility}}">
                     <Button
                         x:Name="BattlesButton"
                         Height="30"
@@ -411,7 +412,15 @@
                                             Margin="0,0,0,6"
                                             Padding="8,6"
                                             Background="{DynamicResource PanelBrush}"
-                                            CornerRadius="3">
+                                            CornerRadius="3"
+                                            Cursor="Hand"
+                                            ToolTip="눌러서 두 보드 보기 · 시뮬레이션">
+                                            <Border.InputBindings>
+                                                <MouseBinding
+                                                    Command="{Binding DataContext.OpenBattleCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                    CommandParameter="{Binding}"
+                                                    MouseAction="LeftClick" />
+                                            </Border.InputBindings>
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="Auto" />
@@ -495,9 +504,9 @@
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 
-            <!--  안내 문구(결정 시점, 골드 부족, 리롤 권유 등)  -->
+            <!--  안내 문구(결정 시점, 골드 부족, 리롤 권유 등) + 연산 시간  -->
+            <StackPanel Grid.Row="0">
             <Border
-                Grid.Row="0"
                 Margin="0,4,0,10"
                 Padding="12,8"
                 Background="#3A2F12"
@@ -516,6 +525,26 @@
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
             </Border>
+            <!--  연산 시간: 분석 단계별 걸린 시간 · 시뮬 수(기본 접힘)  -->
+            <StackPanel Margin="0,0,0,8" Visibility="{Binding HasTimings, Converter={StaticResource BoolToVisibility}}">
+                <Button
+                    Height="24"
+                    Padding="8,0"
+                    HorizontalAlignment="Left"
+                    Command="{Binding ToggleTimingCommand}"
+                    Content="{Binding TimingButtonText}"
+                    FontSize="{DynamicResource Font12}"
+                    Style="{StaticResource SecondaryButtonStyle}"
+                    ToolTip="이번 분석에서 단계마다 걸린 시간과 돌린 30초 전투 시뮬레이션 수" />
+                <TextBlock
+                    Margin="4,6,0,0"
+                    FontFamily="Consolas, Malgun Gothic"
+                    FontSize="{DynamicResource Font12}"
+                    Foreground="#C9D1D9"
+                    Text="{Binding TimingText}"
+                    Visibility="{Binding IsTimingVisible, Converter={StaticResource BoolToVisibility}}" />
+            </StackPanel>
+            </StackPanel>
 
             <!--  배치 추천(메인): 안내 문구 아래 한 줄 전체  -->
                         <StackPanel Grid.Row="1" Margin="0,0,0,12" Visibility="{Binding HasPlacement, Converter={StaticResource BoolToVisibility}}">
@@ -524,6 +553,14 @@
                                     VerticalAlignment="Center"
                                     Style="{StaticResource SectionTitleStyle}"
                                     Text="배치 추천" />
+                                <TextBlock
+                                    Margin="8,0,0,0"
+                                    VerticalAlignment="Center"
+                                    FontSize="{DynamicResource Font16}"
+                                    Foreground="#E3B341"
+                                    Text="{Binding BusyIcon}"
+                                    ToolTip="{Binding BusyTip}"
+                                    Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}" />
                                 <Button
                                     Height="26"
                                     Margin="10,0,0,0"
@@ -533,7 +570,17 @@
                                     FontSize="{DynamicResource Font12}"
                                     Style="{StaticResource SecondaryButtonStyle}"
                                     ToolTip="지금 배치와 추천 배치의 30초 전투를 좌우로 놓고, 어떤 효과 · 어떤 카드 때문에 추천이 나은지 보여 줍니다" />
+                                <Button
+                                    Height="26"
+                                    Margin="6,0,0,0"
+                                    Padding="10,0"
+                                    Command="{Binding ToggleMainPlacementCommand}"
+                                    Content="{Binding MainPlacementArrow}"
+                                    FontSize="{DynamicResource Font12}"
+                                    Style="{StaticResource SecondaryButtonStyle}"
+                                    ToolTip="배치 추천 내용(카드 그림 · 올리기/내리기 · 30초 전투)을 펼치거나 접습니다. 게임 위 오버레이에도 나옵니다" />
                             </StackPanel>
+                            <StackPanel Visibility="{Binding IsMainPlacementVisible, Converter={StaticResource BoolToVisibility}}">
                             <!--  칸 크기는 설정값 그대로. 창보다 넓을 때만 줄인다  -->
                             <Viewbox
                                 HorizontalAlignment="Left"
@@ -681,6 +728,23 @@
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
+                            </StackPanel>
+
+                            <!--  패배 회고: 지고 나면 이번 런에 본 카드로 그 상대를 이길 조합이 있었는지  -->
+                            <StackPanel Margin="0,6,0,0" Visibility="{Binding HasReview, Converter={StaticResource BoolToVisibility}}">
+                                <TextBlock
+                                    Margin="0,0,0,2"
+                                    FontSize="{DynamicResource Font12}"
+                                    FontWeight="SemiBold"
+                                    Foreground="#E3B341"
+                                    Text="{Binding ReviewHeadline, StringFormat=패배 회고 — {0}}"
+                                    TextWrapping="Wrap" />
+                                <TextBlock
+                                    FontSize="{DynamicResource Font12}"
+                                    Foreground="#CCCCCC"
+                                    Text="{Binding ReviewDetail}"
+                                    TextWrapping="Wrap" />
+                            </StackPanel>
 
                             <!--  팔아도 되는 것: 배치에도 목표 빌드에도 안 쓰이는 아이템(보관함 공간 확보용)  -->
                             <StackPanel Margin="0,6,0,0" Visibility="{Binding HasSellItems, Converter={StaticResource BoolToVisibility}}">
@@ -742,9 +806,9 @@
                 <!--  선택지 추천 순위(또는 이번 상대) · 가이드 팁  -->
                 <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto">
                     <StackPanel>
-                        <TextBlock Style="{StaticResource SectionTitleStyle}" Text="{Binding SelectionTitle}" />
+                        <TextBlock Style="{StaticResource SectionTitleStyle}" Text="{Binding SelectionTitle}" Visibility="{Binding SelectionSectionVisible, Converter={StaticResource BoolToVisibility}}" />
                         <!--  선택지가 없을 때(전투 로딩 · 전투 중): 상대 보드와 승패 예측  -->
-                        <StackPanel Margin="0,0,0,12" Visibility="{Binding HasOpponent, Converter={StaticResource BoolToVisibility}}">
+                        <StackPanel Margin="0,0,0,12" Visibility="{Binding AppOpponentVisible, Converter={StaticResource BoolToVisibility}}">
                             <TextBlock
                                 Margin="0,0,0,6"
                                 FontSize="{DynamicResource Font16}"
@@ -872,7 +936,7 @@
                                 Text="{Binding OpponentDetail}"
                                 TextWrapping="Wrap" />
                         </StackPanel>
-                        <ItemsControl ItemsSource="{Binding Options}">
+                        <ItemsControl ItemsSource="{Binding Options}" Visibility="{Binding ShowAppOptions, Converter={StaticResource BoolToVisibility}}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
                                     <Border

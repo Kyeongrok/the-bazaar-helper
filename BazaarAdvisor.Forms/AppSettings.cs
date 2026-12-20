@@ -34,8 +34,20 @@ public sealed class AppSettings
     public const double MinimumFontSizeOffset = -2;
     public const double MaximumFontSizeOffset = 10;
 
+    /// <summary>9일차부터도 전투를 30초까지 시뮬레이션할지. 기본 끔: 9일차부터는 20초 넘는 전투가 거의 없어 20초까지만(사용자 요청).</summary>
+    public bool FullLengthFights { get; set; }
+
     /// <summary>선택지에 카드 효과 문장(툴팁 내용)을 보일지. 게임에도 나오므로 기본은 끔.</summary>
     public bool ShowCardEffects { get; set; }
+
+    /// <summary>앱 메인에 "이번 상대"(선택지가 없을 때 상대 보드 · 승패 예측) 보이기. 기본 숨김(사용자 요청).</summary>
+    public bool ShowAppOpponent { get; set; }
+
+    /// <summary>앱 메인에 선택지 추천 목록 보이기. 기본 숨김(사용자 요청 — 게임 오버레이에 같은 내용).</summary>
+    public bool ShowAppOptions { get; set; }
+
+    /// <summary>메인 창의 "배치 추천" 영역(카드 그림 · 올리기/내리기 · 30초 전투)을 펼칠지. 게임 위 오버레이에도 나오므로 기본은 접힘.</summary>
+    public bool ShowMainPlacement { get; set; }
 
     /// <summary>게임 화면의 선택지 카드 위에 순위·점수 배지를 띄울지(플러그인이 그린다). 기본 켬.</summary>
     public bool ShowGameOverlay { get; set; } = true;
@@ -58,8 +70,17 @@ public sealed class AppSettings
     /// <summary>게임 오버레이에 보일 항목: 내 카드 위 배치 배지 (→ 2번째, ↓ 보관함으로).</summary>
     public bool OverlayMoves { get; set; } = true;
 
+    /// <summary>게임 안 단축키(Q 재개 · 나가기, 1 · 2 · 3 고르기, R 리롤, 숫자 두 번 자리 바꾸기)를 쓸지.</summary>
+    public bool GameHotkeys { get; set; } = true;
+
+    /// <summary>단축키 지정: 동작 id(GameHotkeys.All) → [주 키, 보조 키](Unity Key 이름, 빈 문자열 = 없음). 없으면 기본 키.</summary>
+    public Dictionary<string, string[]> HotkeyBindings { get; set; } = new();
+
     /// <summary>게임 오버레이에 보일 항목: 화면 아래 전투 요약 줄.</summary>
     public bool OverlayBottomLine { get; set; }
+
+    /// <summary>앱 상단 줄에서 숨길 항목 키(HeaderItems.All).</summary>
+    public List<string> HiddenHeaderItems { get; set; } = new();
 
     /// <summary>게임 오버레이에 보일 항목: 선택지 추천 창.</summary>
     public bool OverlayOptionsPanel { get; set; } = true;
@@ -69,6 +90,12 @@ public sealed class AppSettings
 
     /// <summary>게임 오버레이에 보일 항목: 이번 상대 창.</summary>
     public bool OverlayOpponentPanel { get; set; } = true;
+
+    /// <summary>게임 오버레이에 보일 항목: 목표 빌드 창.</summary>
+    public bool OverlayBuildPanel { get; set; } = true;
+
+    /// <summary>게임 오버레이에 보일 항목: 패배 회고 창(지고 나서 다음 전투 전까지).</summary>
+    public bool OverlayReviewPanel { get; set; } = true;
 
     /// <summary>앱을 켤 때 창 위치(화면 좌표 X, Y). 비어 있으면 Windows 가 정한 기본 위치.</summary>
     public double? WindowLeft { get; set; }

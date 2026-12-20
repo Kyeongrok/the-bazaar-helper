@@ -37,6 +37,10 @@ public sealed partial class RecommendationEngine
         {
             if (!card.IsItem || IsTicket(card))
                 continue;
+            // 전투에 아무 일도 안 하는 보관함 아이템(비밀의 책 · 거름 장치 · 촉매: 대기 없음, 하루 시작 · 팔 때만 발동)은
+            // 보드에 올릴 일이 없다: 후보에서 빼서 자리 시뮬레이션 경우의 수를 줄인다(사용자 지적).
+            if (inStash && simulator is not null && NoCombatRole(card, simulator.Database))
+                continue;
             double value = 0;
             foreach (var build in catalog.Builds)
                 value += probability[build.Id] * index.RoleWeight(build, card);
@@ -84,7 +88,7 @@ public sealed partial class RecommendationEngine
             string? note = null;
             if (simulator is not null && laid.Count >= 2)
             {
-                var (ordered, before, after) = OrderWithSimulation(laid, simulator, snapshot.Skills);
+                var (ordered, before, after) = AnalysisTimer.Measure("배치 · 자리 순서 찾기", () => OrderWithSimulation(laid, simulator, snapshot.Skills));
                 if (ordered is not null)
                 {
                     var why = NeighborChanges(laid, ordered, simulator.Database, cardName);
@@ -98,7 +102,7 @@ public sealed partial class RecommendationEngine
         }
 
         var guideSet = simulator is not null
-            ? ImproveWithSimulation(candidates, guideChosen, pairBonus, simulator, snapshot.Skills)
+            ? AnalysisTimer.Measure("배치 · 구성 고르기(가이드에서)", () => ImproveWithSimulation(candidates, guideChosen, pairBonus, simulator, snapshot.Skills))
             : guideChosen;
         var layout = Lay(guideSet);
         // 이기는 게 목표: 가이드에서 출발한 구성이 지금 보드에서 출발해 다듬은 구성보다 약하면 지금 보드 쪽을 쓴다.
@@ -107,12 +111,60 @@ public sealed partial class RecommendationEngine
             var current = candidates.Where(c => !c.InStash).ToList();
             if (current.Count > 0)
             {
-                var nowSet = ImproveWithSimulation(candidates, current, pairBonus, simulator, snapshot.Skills);
+                var nowSet = AnalysisTimer.Measure("배치 · 구성 고르기(지금 보드에서)", () => ImproveWithSimulation(candidates, current, pairBonus, simulator, snapshot.Skills));
                 if (!nowSet.ToHashSet().SetEquals(guideSet))
                 {
                     var fromNow = Lay(nowSet);
                     if (fromNow.Power > layout.Power + 0.5)
                         layout = fromNow;
+                }
+            }
+        }
+        // 바꾼 배치가 지금 보드(지금 자리 그대로)보다 세지 않으면 바꾸라고 하지 않는다: 순서 최적화가 지역 최적이라 다른 자리에서
+        // 출발하면 지금보다 약한 배치(전투력 −154)를 내놓고, 그대로 바꾸면 또 다른 걸 추천하는 왕복이 생겼다(사용자 지적 "바꾸면 또 바꾸라고").
+        if (simulator is not null)
+        {
+            var current = candidates.Where(c => !c.InStash).ToList();
+            if (current.Count > 0 && LayoutInPlace(current) is { } inPlace)
+            {
+                var nowPower = simulator.Run(inPlace.OrderBy(x => x.Socket).Select(x => x.Item.Card), snapshot.Skills).Power;
+                if (nowPower >= layout.Power - 0.5)
+                {
+                    var keys = current.Select(c => c.Key).ToHashSet();
+                    var nowActive = adjacency.Where(a => a.Key.Item1 != a.Key.Item2 && keys.Contains(a.Key.Item1) && keys.Contains(a.Key.Item2))
+                        .ToDictionary(a => a.Key, a => a.Value);
+                    layout = (current, inPlace, null, nowActive, nowPower);
+                }
+            }
+        }
+        // 아이템을 넣고 빼는 추천은 과거 비슷한 날짜 상대들과 실제로 붙여 확인한다: 지금 아이템 그대로(순서만 다듬은 것)보다
+        // 더 많이 이기지 않으면 아이템은 바꾸지 않는다(전투력 점수만 보고 버티기 −870 · 피해 +738 교체를 "+57"로 권하던 것 —
+        // 실제 상대 90명과 붙이면 지금 보드 70승, 추천 68승).
+        string? gauntletNote = null;
+        if (simulator is not null)
+        {
+            var current = candidates.Where(c => !c.InStash).ToList();
+            if (current.Count > 0 && !layout.Chosen.ToHashSet().SetEquals(current))
+            {
+                var keep = Lay(current);
+                var planWins = AnalysisTimer.Measure("배치 · 과거 상대와 붙여 보기", () => GauntletWins(simulator, snapshot, layout.Slots.OrderBy(x => x.Socket).Select(x => x.Item.Card).ToList(), "바꾼 아이템"));
+                var keepWins = planWins is null ? null : AnalysisTimer.Measure("배치 · 과거 상대와 붙여 보기", () => GauntletWins(simulator, snapshot, keep.Slots.OrderBy(x => x.Socket).Select(x => x.Item.Card).ToList(), "지금 아이템"));
+                if (planWins is { } pw && keepWins is { } kw)
+                {
+                    if (pw.Wins <= kw.Wins)
+                    {
+                        layout = keep;
+                        // 순서만 바꾸는 것도 지금 자리보다 세지 않으면 그대로 둔다.
+                        if (LayoutInPlace(current) is { } inPlace2)
+                        {
+                            var nowPower2 = simulator.Run(inPlace2.OrderBy(x => x.Socket).Select(x => x.Item.Card), snapshot.Skills).Power;
+                            if (nowPower2 >= layout.Power - 0.5)
+                                layout = (current, inPlace2, null, layout.Active, nowPower2);
+                        }
+                        gauntletNote = $"아이템 교체는 권하지 않음: 비슷한 날짜 상대 {kw.Count}명과 붙이면 지금 아이템 {kw.Wins}승, 바꾸면 {pw.Wins}승";
+                    }
+                    else
+                        gauntletNote = $"비슷한 날짜 상대 {pw.Count}명과 붙이면 지금 아이템 {kw.Wins}승 → 바꾸면 {pw.Wins}승";
                 }
             }
         }
@@ -141,6 +193,8 @@ public sealed partial class RecommendationEngine
         var notes = new List<string>();
         if (orderNote is not null)
             notes.Add(orderNote);
+        if (gauntletNote is not null)
+            notes.Add(gauntletNote);
         foreach (var (pair, _) in activeAdjacency.OrderByDescending(a => a.Value))
         {
             var a = placed.First(p => index.Key(p.Card.DisplayName) == pair.Item1);
@@ -177,11 +231,30 @@ public sealed partial class RecommendationEngine
         var currentResult = simulator?.Run(snapshot.Board.Where(c => c.IsItem).OrderBy(c => c.Socket ?? 99), snapshot.Skills);
         var plannedResult = simulator?.Run(placed.Select(p => p.Card), snapshot.Skills);
 
+        // 아이템마다 빼면 줄어드는 전투력(기여): 추 "내 아이템 피해 +20"처럼 남을 강화하는 아이템은 자기 피해가 0 이라
+        // "카드별 30초 피해"에 안 나와 쓸모없어 보였다(사용자 지적 — 실제로는 빼면 피해 −940).
+        var contribution = new Dictionary<string, double>();
+        if (simulator is not null && currentResult is not null)
+        {
+            var nowBoard = snapshot.Board.Where(c => c.IsItem).OrderBy(c => c.Socket ?? 99).ToList();
+            var without = AnalysisTimer.Measure("배치 · 카드별 기여", () => BattleSimulator.Map(nowBoard, c =>
+            {
+                AnalysisTimer.Note($"{c.DisplayName ?? "?"} 빼 보기");
+                return simulator.Run(nowBoard.Where(x => !ReferenceEquals(x, c)), snapshot.Skills).Power;
+            }));
+            for (var i = 0; i < nowBoard.Count; i++)
+            {
+                var name = nowBoard[i].DisplayName ?? "?";
+                contribution[name] = contribution.GetValueOrDefault(name) + currentResult.Power - without[i];
+            }
+        }
+
         return new PlacementPlan
         {
             Slots = BoardSlots,
             Current = currentResult,
             Planned = plannedResult,
+            Contribution = contribution,
             Board = placed,
             Reasons = reasons,
             ToStash = toStash,
@@ -413,18 +486,22 @@ public sealed partial class RecommendationEngine
 
         var before = Power(order);
         var best = before;
+        // 자리에 따라 대상이 바뀌는 효과(이웃 · 왼쪽/오른쪽 · 맨 왼쪽/오른쪽)가 보는 카드가 그대로인 순서는 결과가 같다:
+        // 그런 맞바꾸기는 시뮬레이션하지 않는다(사용자 "자리 바꿔도 별 차이 없는 건 넘기고").
+        var positional = PositionalEffects.Of(order.Select(c => c.Card).Concat(skills), simulator.Database);
+        if (positional.IsEmpty)
+            return (null, before, before);
         for (var round = 0; round < 4; round++)
         {
             List<Candidate>? bestOrder = null;
             var roundBest = best;
+            // 바꿔 볼 순서를 다 모아 CPU 코어 여러 개로 돌리고, 고르기는 예전 순서 그대로.
+            var tries = new List<List<Candidate>>();
+            var seen = new HashSet<string> { positional.Signature(order.Select(c => c.Card).ToList()) };
             void Try(List<Candidate> o)
             {
-                var p = Power(o);
-                if (p > roundBest + 0.5)
-                {
-                    roundBest = p;
-                    bestOrder = o;
-                }
+                if (seen.Add(positional.Signature(o.Select(c => c.Card).ToList())))
+                    tries.Add(o);
             }
             for (var i = 0; i < order.Count; i++)
             {
@@ -445,6 +522,15 @@ public sealed partial class RecommendationEngine
                     Try(moved);
                 }
             }
+            var powers = BattleSimulator.Map(tries, Power);
+            for (var t = 0; t < tries.Count; t++)
+            {
+                if (powers[t] > roundBest + 0.5)
+                {
+                    roundBest = powers[t];
+                    bestOrder = tries[t];
+                }
+            }
             if (bestOrder is null)
                 break;
             order = bestOrder;
@@ -455,6 +541,118 @@ public sealed partial class RecommendationEngine
         if (best - before < 1)
             return (null, before, before);
         return (Pack(order), before, best);
+    }
+
+    /// <summary>보드 순서에서 자리 효과가 실제로 보는 것만 뽑은 요약: 같으면 시뮬 결과도 같다.</summary>
+    private sealed class PositionalEffects
+    {
+        private readonly HashSet<string> _neighborOwners = new();      // 이웃 · 왼쪽/오른쪽 한 칸
+        private readonly HashSet<string> _sideOwners = new();          // 왼쪽 전부 · 오른쪽 전부
+        private readonly List<HashSet<string>?> _mostFilters = new();  // 맨 왼쪽/오른쪽(태그 조건, null 이면 아무 카드)
+        private readonly ICardDatabase _db;
+
+        private PositionalEffects(ICardDatabase db) => _db = db;
+
+        public bool IsEmpty => _neighborOwners.Count == 0 && _sideOwners.Count == 0 && _mostFilters.Count == 0;
+
+        private static string Ident(CardInfo c) => $"{c.TemplateId ?? c.DisplayName}|{c.Tier}|{c.Enchantment}";
+
+        public static PositionalEffects Of(IEnumerable<CardInfo> cards, ICardDatabase db)
+        {
+            var fx = new PositionalEffects(db);
+            foreach (var card in cards)
+            {
+                var entry = db.FindById(card.TemplateId) ?? db.Find(card.DisplayName);
+                if (entry is null)
+                    continue;
+                var parts = new List<System.Text.Json.JsonElement>();
+                if (entry.Abilities is { } ab) parts.Add(ab);
+                if (entry.Auras is { } au) parts.Add(au);
+                if (card.Enchantment is not null && entry.EnchantmentData is { ValueKind: System.Text.Json.JsonValueKind.Object } en &&
+                    en.TryGetProperty(card.Enchantment, out var e))
+                    parts.Add(e);
+                foreach (var part in parts)
+                    fx.Walk(part, Ident(card));
+            }
+            return fx;
+        }
+
+        private void Walk(System.Text.Json.JsonElement e, string owner)
+        {
+            if (e.ValueKind == System.Text.Json.JsonValueKind.Array)
+            {
+                foreach (var x in e.EnumerateArray())
+                    Walk(x, owner);
+                return;
+            }
+            if (e.ValueKind != System.Text.Json.JsonValueKind.Object)
+                return;
+            var type = e.TryGetProperty("$type", out var t) && t.ValueKind == System.Text.Json.JsonValueKind.String ? t.GetString() : null;
+            var mode = e.TryGetProperty("TargetMode", out var m) && m.ValueKind == System.Text.Json.JsonValueKind.String ? m.GetString() : null;
+            if (type == "TTargetCardPositional")
+            {
+                if (mode is "AllLeftCards" or "AllRightCards")
+                    _sideOwners.Add(owner);
+                else
+                    _neighborOwners.Add(owner);
+            }
+            else if (type == "TTargetCardXMost")
+            {
+                HashSet<string>? tags = null;
+                if (e.TryGetProperty("Conditions", out var cond) && cond.ValueKind == System.Text.Json.JsonValueKind.Object)
+                {
+                    var raw = cond.GetRawText();
+                    // 태그 조건만 있으면 그 태그 카드끼리의 순서만 본다. 다른 조건이 섞이면 전체 순서를 본다.
+                    if (!System.Text.RegularExpressions.Regex.Matches(raw, "\"\\$type\"\\s*:\\s*\"(\\w+)\"").Select(x => x.Groups[1].Value)
+                            .Any(x => x is not ("TCardConditionalAnd" or "TCardConditionalTag" or "TCardConditionalHiddenTag")) &&
+                        !raw.Contains("\"IsNot\":true") && !raw.Contains("\"Operator\":\"All\""))
+                        tags = System.Text.RegularExpressions.Regex.Matches(raw, "\"Tags\"\\s*:\\s*\\[([^\\]]*)\\]")
+                            .SelectMany(x => System.Text.RegularExpressions.Regex.Matches(x.Groups[1].Value, "\"(\\w+)\"").Select(y => y.Groups[1].Value))
+                            .ToHashSet();
+                    else
+                        tags = new HashSet<string> { "*all-order*" };
+                }
+                _mostFilters.Add(tags);
+            }
+            foreach (var p in e.EnumerateObject())
+                Walk(p.Value, owner);
+        }
+
+        private HashSet<string> TagsOf(CardInfo c)
+        {
+            var set = new HashSet<string>(c.Tags);
+            if ((_db.FindById(c.TemplateId) ?? _db.Find(c.DisplayName)) is { } entry)
+            {
+                set.UnionWith(entry.AllTags);
+                set.UnionWith(entry.Tags);
+            }
+            return set;
+        }
+
+        public string Signature(List<CardInfo> order)
+        {
+            var ids = order.Select(Ident).ToList();
+            var sb = new System.Text.StringBuilder();
+            for (var i = 0; i < ids.Count; i++)
+            {
+                if (_neighborOwners.Contains(ids[i]))
+                    sb.Append($"N{ids[i]}<{(i > 0 ? ids[i - 1] : "")}>{(i + 1 < ids.Count ? ids[i + 1] : "")};");
+                if (_sideOwners.Contains(ids[i]))
+                    sb.Append($"S{ids[i]}<{string.Join(",", ids.Take(i).OrderBy(x => x, StringComparer.Ordinal))}>{string.Join(",", ids.Skip(i + 1).OrderBy(x => x, StringComparer.Ordinal))};");
+            }
+            foreach (var filter in _mostFilters)
+            {
+                if (filter is not null && filter.Contains("*all-order*"))
+                {
+                    sb.Append("A").Append(string.Join(",", ids)).Append(';');
+                    continue;
+                }
+                var match = Enumerable.Range(0, ids.Count).Where(i => filter is null || filter.Count == 0 || TagsOf(order[i]).Overlaps(filter)).ToList();
+                if (match.Count > 0)
+                    sb.Append($"M{ids[match[0]]}|{(match.Count > 1 ? ids[match[1]] : "")}|{(match.Count > 1 ? ids[match[^2]] : "")}|{ids[match[^1]]};");
+            }
+            return sb.ToString();
+        }
     }
 
     private static List<Slot> Pack(List<Candidate> ordered)
@@ -497,6 +695,34 @@ public sealed partial class RecommendationEngine
     };
 
     /// <summary>원정 티켓처럼 전투에 쓰이지 않는 아이템(내부 이름이 "[...]"로 시작).</summary>
+    private static readonly HashSet<string> s_outOfCombatTriggers = new()
+    {
+        "TTriggerOnDayStarted", "TTriggerOnCardSold", "TTriggerOnCardSelected", "TTriggerOnEncounterSelected",
+        "TTriggerOnCardPurchased", "TTriggerOnCardUpgraded", "TTriggerOnHourStarted", "TTriggerOnCardAddedToStash",
+    };
+
+    /// <summary>대기 없고, 반응은 모두 전투 밖(하루 시작 · 팔기 · 고르기)이고, 오라는 가격만 바꾸는 아이템.</summary>
+    public static bool NoCombatRole(CardInfo card, ICardDatabase db)
+    {
+        if (card.Attributes is { } attrs && attrs.TryGetValue("CooldownMax", out var cd) && cd > 0)
+            return false;
+        var entry = db.FindById(card.TemplateId) ?? db.Find(card.DisplayName);
+        if (entry is null)
+            return false;
+        var abilities = entry.Abilities?.GetRawText() ?? "";
+        foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(abilities, "\"(TTrigger\\w+)\""))
+            if (!s_outOfCombatTriggers.Contains(m.Groups[1].Value))
+                return false;
+        // 오라는 바꾸는 속성(Action.AttributeType)만 본다: 값 계산 안의 Custom_0 같은 참조는 상관없다.
+        if (entry.Auras is { ValueKind: System.Text.Json.JsonValueKind.Object } auras)
+            foreach (var aura in auras.EnumerateObject())
+                if (aura.Value.ValueKind != System.Text.Json.JsonValueKind.Object ||
+                    !aura.Value.TryGetProperty("Action", out var action) || action.ValueKind != System.Text.Json.JsonValueKind.Object ||
+                    !action.TryGetProperty("AttributeType", out var attr) || attr.GetString() is not ("SellPrice" or "BuyPrice"))
+                    return false;
+        return true;
+    }
+
     private static bool IsTicket(CardInfo card) => card.InternalName?.StartsWith('[') == true;
 
     private static string? RoleOf(CatalogIndex index, BuildGuide guide, CardInfo card)

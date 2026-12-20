@@ -110,8 +110,9 @@ internal static class StateSerializer
                 w.BeginObject();
                 try
                 {
+                    // NPC(Common) 전투엔 직전 PvP 상대가 남아 있으므로 이름을 쓰지 않는다.
                     var pvp = Data.SimPvpOpponent;
-                    if (pvp != null)
+                    if (pvp != null && opponent.Hero.ToString() != "Common")
                     {
                         w.Prop("name", pvp.Name);
                         w.Prop("level", (long)pvp.Level);
