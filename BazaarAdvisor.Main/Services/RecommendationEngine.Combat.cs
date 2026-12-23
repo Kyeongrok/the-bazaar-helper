@@ -863,6 +863,13 @@ public sealed partial class RecommendationEngine
     private List<string> SellTransformNotes(GameSnapshot snapshot, Func<string, string> cardName) =>
         SellTransformPlans(snapshot, cardName).Select(p => p.Note).ToList();
 
+    /// <summary>
+    /// 바꾼 뒤 이길 확률(결과들의 평균). 보관함에서 노는 것(납 …)을 바꾸면 결과가 나빠도 보드에 안 쓰면 그만이라 지금보다 낮아지지 않는다:
+    /// 예전엔 조금만 낮게 나와도 자동 팔기를 미뤘다(12-23 3일차, 납과 촉매를 네 시간 들고 있었음).
+    /// </summary>
+    internal static double AfterChange(double now, IEnumerable<double> outcomes, bool fromStash) =>
+        outcomes.Average(x => fromStash ? Math.Max(now, x) : x);
+
     /// <summary>촉매를 아끼는 기준: 기대 전투력이 이보다 작으면 하나는 들고 있는다.</summary>
     private const double CatalystHoldPower = 50;
 
@@ -945,7 +952,8 @@ public sealed partial class RecommendationEngine
                 Gauntlet(_simulator, snapshot, board, snapshot.Skills, "변화 전 승률", playersOnly: true) is { } before)
             {
                 winNow = before.Average(f => f?.WinChance ?? 0.5);
-                winAfter = outcomes.Average(o => Gauntlet(_simulator, snapshot, o, snapshot.Skills, "변화 뒤 승률", playersOnly: true)!.Average(f => f?.WinChance ?? 0.5));
+                var each = outcomes.Select(o => Gauntlet(_simulator, snapshot, o, snapshot.Skills, "변화 뒤 승률", playersOnly: true)!.Average(f => f?.WinChance ?? 0.5)).ToList();
+                winAfter = AfterChange(winNow.Value, each, fromStash: !board.Contains(t.Target));
             }
             var name = cardName(seller.DisplayName);
             var target = cardName(t.Target.DisplayName);

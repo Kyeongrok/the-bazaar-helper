@@ -527,6 +527,8 @@ Check("퀘스트 가망: 맞는 아이템이 많을수록 · 이를수록 높다
     var visit = new QuestEntry(2, "Quest_3", 1, "Visit Zosima", System.Text.Json.JsonDocument.Parse("""{"$type":"TTriggerOnEncounterSelected","Conditions":{"$type":"TCardConditionalId","Id":"054e937d-553e-41a5-951b-62550f870f93"}}""").RootElement, default);
     Check("우상 3단계: 조시마 방문이 퀘스트", RecommendationEngine.VisitAdvances(visit, "054e937d-553e-41a5-951b-62550f870f93") && !RecommendationEngine.VisitAdvances(visit, "x"));
 }
+Check("보관함의 납을 바꾸면 승률이 지금보다 낮아지지 않는다", Math.Abs(RecommendationEngine.AfterChange(0.4, new[] { 0.3, 0.5 }, true) - 0.45) < 1e-9
+    && Math.Abs(RecommendationEngine.AfterChange(0.4, new[] { 0.3, 0.4 }, false) - 0.35) < 1e-9);
 Check("5일차부터 핵심 값은 실버로 본다", RecommendationEngine.ShopTier("Bronze", 4) == "Bronze" && RecommendationEngine.ShopTier("Bronze", 5) == "Silver" && RecommendationEngine.ShopTier("Diamond", 9) == "Diamond");
 Check("골드 남기기: 넉넉하면 0, 축내면 깎임", RecommendationEngine.ReservePenalty(12, 4, 6) == 0 && RecommendationEngine.ReservePenalty(6, 4, 6) > RecommendationEngine.ReservePenalty(8, 4, 6)
     && RecommendationEngine.ReservePenalty(2, 2, 6) > 0);
