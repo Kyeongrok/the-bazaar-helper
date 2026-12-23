@@ -105,6 +105,13 @@ public sealed partial class RecommendationEngine
     private Func<string, (double Value, string? Build)>? _buildFit;
     private Func<CardInfo, (double Pull, string? Build)>? _targetPull;
 
+    /// <summary>마지막 분석에서 정한 목표 빌드의 핵심인지.</summary>
+    private Func<CardInfo, bool>? _targetCore;
+
+    /// <summary>한 장뿐인 목표 빌드 핵심: 팔거나 촉매로 바꾸지 않는다(같은 것이 또 있으면 남는 쪽은 써도 된다).</summary>
+    internal static HashSet<string> OnlyCores(IEnumerable<CardInfo> mine, Func<CardInfo, bool>? isCore) =>
+        isCore is null ? new() : mine.Where(c => c.IsItem && isCore(c)).GroupBy(c => c.DisplayName).Where(g => g.Count() == 1).Select(g => g.Key).ToHashSet();
+
     private List<OptionAdvice> AddCombatCore(GameSnapshot snapshot, List<OptionAdvice> options, Func<string, string> cardName, bool levelUp)
     {
         var pulls = new Dictionary<CardInfo, double>(ReferenceEqualityComparer.Instance);
@@ -808,6 +815,7 @@ public sealed partial class RecommendationEngine
             snapshot.Stash.Select(c => new { c.TemplateId, c.Tier, c.Enchantment, c.Attributes }),
             snapshot.Skills.Select(c => new { c.TemplateId, c.Tier }),
             snapshot.Day, snapshot.Hero ?? "",
+            OnlyCores(snapshot.Board.Concat(snapshot.Stash), _targetCore).Order(),
         });
         List<(string Note, string? Seller, string? Target, double? WinNow, double? WinAfter)> computed;
         lock (s_sellTransformCache)
@@ -839,7 +847,8 @@ public sealed partial class RecommendationEngine
         if (board.Count == 0)
             return notes;
         var baseline = _simulator.Run(board, snapshot.Skills);
-        var valuer = new EventValuer(_simulator, snapshot, board, snapshot.Skills, baseline);
+        // 촉매로 Refractor(목표 핵심)를 바꿔 버린 적이 있다(12-23 7일차): 한 장뿐인 핵심은 바꿀 대상에서 뺀다.
+        var valuer = new EventValuer(_simulator, snapshot, board, snapshot.Skills, baseline) { Keep = OnlyCores(snapshot.Board.Concat(snapshot.Stash), _targetCore) };
         foreach (var seller in snapshot.Stash.Concat(snapshot.Board).Where(c => c.IsItem)
                      .DistinctBy(c => c.TemplateId ?? c.DisplayName))
         {

@@ -2445,6 +2445,9 @@ internal sealed class ScoreOverlay
     private string _pedestalTurn = "";
     private float _pedestalSentAt = -100f;
 
+    /// <summary>추천 순위 rank 인 카드의 InstanceId(없으면 null).</summary>
+    public string? BadgeId(int rank) => _badges.FirstOrDefault(b => b.Rank == rank.ToString())?.Id;
+
     public bool SelectByRank(int rank)
     {
         var badge = _badges.FirstOrDefault(b => b.Rank == rank.ToString());

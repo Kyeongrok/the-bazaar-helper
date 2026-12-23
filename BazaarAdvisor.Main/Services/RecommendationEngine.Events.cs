@@ -1164,6 +1164,9 @@ public sealed partial class RecommendationEngine
             return best;
         }
 
+        /// <summary>팔아서 바꾸기의 대상으로 쓰지 않을 아이템 이름.</summary>
+        public HashSet<string> Keep { get; init; } = new();
+
         public (CardInfo Target, double Expected, double Upside, double Chance, CardEntry? BestEntry, int PoolSize, string? Bonus)? SellTransform(CardInfo seller, CardInfo? only = null, int sample = 40, CardInfo? without = null)
         {
             LastOutcomes = new();
@@ -1186,7 +1189,7 @@ public sealed partial class RecommendationEngine
                 (CardInfo Target, double Expected, double Upside, double Chance, CardEntry? BestEntry, int PoolSize, string? Bonus)? best = null;
                 // 보드 아이템뿐 아니라 보관함 아이템도 잠깐 보드 맨 왼쪽에 올려 바꿀 수 있다(납 덩어리처럼 보관함에서 노는 것).
                 var stash = _snapshot.Stash.Where(c => c.IsItem && c.Tier != "Legendary" && c != seller && c.TemplateId != seller.TemplateId);
-                foreach (var target in only is not null ? new[] { only } : _board.Where(c => c.IsItem && c.Tier != "Legendary").Concat(stash).Where(c => c != without))
+                foreach (var target in only is not null ? new[] { only } : _board.Where(c => c.IsItem && c.Tier != "Legendary").Concat(stash).Where(c => c != without && !Keep.Contains(c.DisplayName)))
                 {
                     var fromStash = !_board.Contains(target);
                     var bonus = TransformBonus(target);

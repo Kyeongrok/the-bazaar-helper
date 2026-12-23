@@ -561,6 +561,11 @@ File.WriteAllText(rewardTmp, """
     Check("이벤트: 모르는 효과는 0 이 아니라 모름", seen["riddle"].PowerGain is null && string.Join("", seen["riddle"].Reasons).Contains("모름"));
 }
 File.Delete(rewardTmp);
+{
+    CardInfo Named(string n) => new() { Name = n, Type = "Item" };
+    var cores = RecommendationEngine.OnlyCores(new[] { Named("A"), Named("B"), Named("B"), Named("C") }, c => c.DisplayName != "C");
+    Check("촉매: 한 장뿐인 목표 핵심만 지킨다", cores.SetEquals(new[] { "A" }));
+}
 Check("구매: 전투력은 올라도 승률이 떨어지면 점수가 준다", RecommendationEngine.WinBlend(300, -0.1, 5000) < 0);
 Check("구매: 전투력은 그대로여도 승률이 오르면 +", RecommendationEngine.WinBlend(0, 0.05, 5000) is > 200 and < 300);
 {

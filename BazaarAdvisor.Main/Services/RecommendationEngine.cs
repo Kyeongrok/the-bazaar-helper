@@ -189,6 +189,7 @@ public sealed partial class RecommendationEngine
             var ramp = CollectRamp(snapshot.Day, build.CoreOwned, build.CoreTotal);
             return ramp <= 0 ? (0, null) : (ramp * index.RoleWeight(build.Guide, card) * 0.4 * (0.5 + build.Probability), build.Guide.DisplayName);
         }
+        _targetCore = card => target is not null && index.GetRole(target.Guide, card) == Role.Core;
         _targetPull = card =>
         {
             var main = Pull(target, card);

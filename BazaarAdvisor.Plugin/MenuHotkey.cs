@@ -217,6 +217,23 @@ internal sealed class MenuHotkey
             _overlay.RequestArrange();
             return true;
         }
+        // 받침대(내 아이템 하나 올리기)에서 1순위가 보관함에 있으면 보관함을 열어야 올릴 수 있다. 전에는 닫힌 채 기다리다 멈췄고,
+        // 열어 줘도 바로 아래에서 도로 닫았다. 여는 것은 받침대마다 많아야 두 번.
+        if (auto && TheBazaar.AppState.CurrentState is TheBazaar.PedestalState && _overlay?.BadgeId(1) is { } raise &&
+            TheBazaar.Data.Run?.Player?.Stash is { } stashNow && Ordered(stashNow).Any(c => c.InstanceId.Value == raise))
+        {
+            if (TheBazaar.Data.IsStorageOpen)
+                return Time.unscaledTime - _stashOpenedAt > 1f && SelectWithRoom(1, auto);
+            var turn = $"{TheBazaar.Data.Run?.Day}|{TheBazaar.Data.Run?.Hour}";
+            if (turn != _pedestalStashTurn)
+                (_pedestalStashTurn, _pedestalStashOpens) = (turn, 0);
+            if (_pedestalStashOpens < 2 && CanSend())
+            {
+                _pedestalStashOpens++;
+                OpenStashByPlugin();
+            }
+            return false;
+        }
         // 보관함을 연 채 고르면 전투 결과 화면에서 갇힌다(게임이 "계속"도 보관함 닫기도 받지 않는다): 먼저 닫는다.
         if (auto && TheBazaar.Data.IsStorageOpen)
         {
@@ -249,6 +266,9 @@ internal sealed class MenuHotkey
     /// <summary>배치 · 팔기가 끝나지 않았거나 서버 응답을 기다리는 중: 이때 고르면 명령이 버려지거나, 덜 옮긴 옛 배치로 전투에 들어간다.</summary>
     private bool MovesInFlight =>
         _arrangeTarget is not null || _sellTarget is not null || _moves.Count > 0 || _roomSelectId is not null || TheBazaar.AppState.IsWaitingForServerResponse;
+
+    private string _pedestalStashTurn = "";
+    private int _pedestalStashOpens;
 
     private string? _roomSelectId;
     private List<string> _roomSell = new();
