@@ -529,6 +529,9 @@ Check("퀘스트 가망: 맞는 아이템이 많을수록 · 이를수록 높다
 }
 Check("보관함의 납을 바꾸면 승률이 지금보다 낮아지지 않는다", Math.Abs(RecommendationEngine.AfterChange(0.4, new[] { 0.3, 0.5 }, true) - 0.45) < 1e-9
     && Math.Abs(RecommendationEngine.AfterChange(0.4, new[] { 0.3, 0.4 }, false) - 0.35) < 1e-9);
+Check("상점 등급은 날짜를 따른다: 몫의 합 1, 7일차엔 브론즈 없음", Enumerable.Range(1, 14).All(d => Math.Abs(RecommendationEngine.ShopTiersOn(d).Sum(x => x.Share) - 1) < 1e-9)
+    && RecommendationEngine.ShopTiersOn(1) is [("Bronze", _)] && RecommendationEngine.ShopTiersOn(7).All(x => x.Tier != "Bronze"));
+Check("골드가 남아돌면 쓰는 골드를 덜 아깝게", RecommendationEngine.ShopCostShare(10) == 0.5 && RecommendationEngine.ShopCostShare(30) == 0.25 && RecommendationEngine.ShopCostShare(58) == 0);
 Check("5일차부터 핵심 값은 실버로 본다", RecommendationEngine.ShopTier("Bronze", 4) == "Bronze" && RecommendationEngine.ShopTier("Bronze", 5) == "Silver" && RecommendationEngine.ShopTier("Diamond", 9) == "Diamond");
 Check("골드 남기기: 넉넉하면 0, 축내면 깎임", RecommendationEngine.ReservePenalty(12, 4, 6) == 0 && RecommendationEngine.ReservePenalty(6, 4, 6) > RecommendationEngine.ReservePenalty(8, 4, 6)
     && RecommendationEngine.ReservePenalty(2, 2, 6) > 0);

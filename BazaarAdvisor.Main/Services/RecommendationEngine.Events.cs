@@ -170,10 +170,20 @@ public sealed partial class RecommendationEngine
 
             // 이벤트 자체 규칙: 나오는 등급(예: 브론즈만), 몇 개를 보여 주는지/주는지(Limit).
             var allowedTier = tier;
+            var fixedTier = false;
             if (spawn.TryGetProperty("Behaviors", out var behaviors) && behaviors.ValueKind == JsonValueKind.Array)
                 foreach (var b in behaviors.EnumerateArray())
                     if (Str(b, "$type") == "TSpawnBehaviorTier" && !(b.TryGetProperty("IsNot", out var bn) && bn.ValueKind == JsonValueKind.True))
+                    {
                         allowedTier = Items(b, "Tiers").Select(x => x.GetString()).LastOrDefault() ?? allowedTier;
+                        fixedTier = true;
+                    }
+            // 돈 내는 상점의 아이템 등급은 상인 카드의 등급이 아니라 날짜를 따른다.
+            var shopTiers = budget is not null && !fixedTier && _snapshot.Day > 0 ? ShopTiers(_snapshot.Day) : null;
+            var skillTier = allowedTier;
+            if (shopTiers is not null)
+                allowedTier = shopTiers.MaxBy(x => x.Share).Tier;
+            var poolTier = shopTiers is null ? allowedTier : shopTiers[^1].Tier;
             var limit = spawn.TryGetProperty("Limit", out var lim) && lim.ValueKind == JsonValueKind.Object ? (int)Num(lim, "Value") : 0;
 
             // 후보마다 (값, 나올 확률). 그룹 비중을 그룹 안 후보 수로 나눈다.
@@ -186,7 +196,9 @@ public sealed partial class RecommendationEngine
                 var weight = group.TryGetProperty("RandomWeight", out var w) && w.ValueKind == JsonValueKind.Number ? w.GetDouble() : 1;
                 if (weight <= 0)
                     weight = 1;
-                var pool = PoolWeighted(group, allowedTier);
+                var pool = PoolWeighted(group, poolTier);
+                if (shopTiers is not null)
+                    pool = pool.Where(x => x.Entry.Type != "Skill" || TierAllowed(x.Entry, skillTier)).ToList();
                 if (pool.Count == 0)
                     continue;
                 var reps = pool.Sum(x => x.Rep);
@@ -206,6 +218,18 @@ public sealed partial class RecommendationEngine
                         weighted.Add((e, dup.Gain, weight * rep / reps, budget is null || _freeShop ? 0 : MerchantTrade.Price(_merchant, BuyPrice(e, dup.Tier))));
                         continue;
                     }
+                    if (shopTiers is not null && e.Type == "Item")
+                    {
+                        foreach (var g in shopTiers.GroupBy(x => TierFor(e, x.Tier)))
+                            weighted.Add((e, Value(e, g.First().Tier, depth), weight * rep / reps * g.Sum(x => x.Share),
+                                _freeShop ? 0 : MerchantTrade.Price(_merchant, BuyPrice(e, g.Key ?? e.StartingTier ?? "Bronze"))));
+                        continue;
+                    }
+                    if (shopTiers is not null)
+                    {
+                        weighted.Add((e, Value(e, skillTier, depth), weight * rep / reps, _freeShop ? 0 : MerchantTrade.Price(_merchant, BuyPrice(e, TierFor(e, skillTier) ?? e.StartingTier ?? "Bronze"))));
+                        continue;
+                    }
                     weighted.Add((e, budget is null ? FreeWorth(e, allowedTier, depth).Value : Value(e, allowedTier, depth), weight * rep / reps,
                         budget is null || _freeShop ? 0 : MerchantTrade.Price(_merchant, BuyPrice(e, TierFor(e, allowedTier) ?? e.StartingTier ?? "Bronze"))));
                 }
@@ -216,7 +240,7 @@ public sealed partial class RecommendationEngine
             // 상인(여러 개 · 리롤)에서는 골드를 쓰는 게 본래 용도라 반만, 돈 내고 한 번 고르는 곳은 다 친다.
             if (budget is not null)
             {
-                var costShare = multi || rerolls > 0 ? MerchantCostShare : 1.0;
+                var costShare = multi || rerolls > 0 ? CostShare(budget.Value) : 1.0;
                 weighted = weighted.Select(x => (x.Entry, x.Value - x.Price * GoldPower * costShare, x.P, x.Price)).ToList();
             }
 
@@ -326,6 +350,26 @@ public sealed partial class RecommendationEngine
 
         /// <summary>상인에서 쓰는 골드는 값의 반만 친다(골드를 쓰는 게 본래 용도).</summary>
         private const double MerchantCostShare = 0.5;
+
+        /// <summary>골드가 남아돌면(15골드 넘게) 쓰는 골드를 덜 아깝게 친다: 45골드면 0. 12-23 에 53골드를 쥐고 7일차까지 물건 상인을 안 골랐다.</summary>
+        internal static double CostShare(int gold) => MerchantCostShare * Math.Clamp(1 - (gold - 15) / 30.0, 0, 1);
+
+        /// <summary>
+        /// 날마다 상점 아이템이 나오는 등급(낮은 것부터)과 몫: 실제 기록 2,900여 개(12-19~23). 시작 등급이 더 높은 것은 그 등급으로 나온다.
+        /// 예전엔 상인 카드의 등급(아일라 · 키나 … 브론즈)으로 쳐서, 7일차에도 브론즈 물건만 판다고 보고 기대값이 0에 가까웠다.
+        /// </summary>
+        internal static (string Tier, double Share)[] ShopTiers(int day) => day switch
+        {
+            <= 2 => new[] { ("Bronze", 1.0) },
+            3 => new[] { ("Bronze", 0.78), ("Silver", 0.22) },
+            4 => new[] { ("Bronze", 0.63), ("Silver", 0.37) },
+            5 => new[] { ("Bronze", 0.4), ("Silver", 0.6) },
+            6 => new[] { ("Silver", 1.0) },
+            7 => new[] { ("Silver", 0.82), ("Gold", 0.18) },
+            8 => new[] { ("Silver", 0.62), ("Gold", 0.38) },
+            9 => new[] { ("Silver", 0.4), ("Gold", 0.6) },
+            _ => new[] { ("Silver", 0.27), ("Gold", 0.73) },
+        };
 
         /// <summary>RerollExpected 가 센 확률: 리롤 뒤 쓸 만한 것을 하나라도 살 확률, 가장 좋은 것이 떠도 골드가 모자랄 확률.</summary>
         public (double Buy, double Missed) RerollOdds { get; private set; }

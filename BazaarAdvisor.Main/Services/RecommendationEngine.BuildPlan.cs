@@ -77,6 +77,10 @@ public sealed partial class RecommendationEngine
         return day < 2 || coreOwned < 2 || coreTotal <= 0 ? byDay : Math.Max(byDay, Math.Min(0.6, (double)coreOwned / coreTotal));
     }
 
+    /// <summary>날마다 상점 아이템 등급 몫 · 골드가 남을 때 쓰는 값(EventValuer 안의 것, 테스트용으로 연다).</summary>
+    internal static (string Tier, double Share)[] ShopTiersOn(int day) => EventValuer.ShopTiers(day);
+    internal static double ShopCostShare(int gold) => EventValuer.CostShare(gold);
+
     /// <summary>핵심이 본격적으로 나오는 날(상점에 골드 등급이 섞이기 시작).</summary>
     internal const int CoreDay = 6;
 
