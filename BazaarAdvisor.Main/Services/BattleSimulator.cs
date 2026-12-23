@@ -1444,6 +1444,8 @@ public sealed class BattleSimulator
             EnchantAtStart();
             ApplyAuras();
             ApplyLiveAttributes();
+            if (s_settleLive)
+                RefreshDynamicAuras();
             foreach (var unit in _board)
                 SetAmmo(unit, unit.Attr("AmmoMax"));
             _running = true;
@@ -2086,6 +2088,49 @@ public sealed class BattleSimulator
                 }
                 unit.Info.LiveBonus = bonus;
             }
+            if (s_settleLive)
+                SettleLive();
+        }
+
+        private static readonly bool s_settleLive = Environment.GetEnvironmentVariable("SETTLEOFF") is null;
+
+        /// <summary>
+        /// 강화를 더한 뒤 다른 카드의 값에 기대는 오라를 다시 계산해, 게임 수치보다 커진 만큼을 강화에서 뺀다.
+        /// 가시 재킷 "의류의 보호막만큼 피해": 산호 갑옷이 런 중 얻은 보호막을 모른 채 잰 부족분을 강화로 남기고, 전투에서 그 보호막을 또 더해
+        /// 회당 2,020 을 6,300 으로 계산했다(12-23, 이긴다던 13 · 14일차 패배).
+        /// </summary>
+        private void SettleLive()
+        {
+            if (_dynamicAuras.Count == 0)
+                return;
+            ApplyLiveAttributes();
+            // 오라가 이어지면(보호막 → 피해 → 독) 한 번에 다 안 맞는다.
+            for (var round = 0; round < 4; round++)
+            {
+                RefreshDynamicAuras();
+                var moved = false;
+                foreach (var unit in _all)
+                {
+                    if (unit.Info.LiveBonus is not { Count: > 0 } bonus || unit.Info.Attributes is not { } live)
+                        continue;
+                    foreach (var key in LiveHigher)
+                    {
+                        if (!bonus.TryGetValue(key, out var had) || had <= 0 || !live.TryGetValue(key, out var v))
+                            continue;
+                        var cut = Math.Min(had, unit.Attr(key) - v);
+                        if (cut <= 0.5)
+                            continue;
+                        unit.Attrs[key] = unit.Attr(key) - cut;
+                        if (had - cut > 0.5)
+                            bonus[key] = had - cut;
+                        else
+                            bonus.Remove(key);
+                        moved = true;
+                    }
+                }
+                if (!moved)
+                    return;
+            }
         }
 
         private void ApplyAuras()
@@ -2160,6 +2205,14 @@ public sealed class BattleSimulator
                     }
                     var aggregate = action.TryProp("Value", out var agv) && agv.ValueKind == JsonValueKind.Object &&
                                     agv.GetRawText().Contains("TReferenceValueCardAttributeAggregate");
+                    // "이것이 비행 중이면 다중 +1"(공중 포탑): 조건이 비행이면 비행이 바뀔 때마다 다시 본다. 전에는 시작할 때 한 번만 봐서
+                    // 전투 중 날아올라도 붙지 않았다(공중 포탑 11판 실제 56회를 17회로, 12-23).
+                    if (Str(action, "$type") == "TAuraActionCardModifyAttribute" && Str(action, "Operation") is not ("Multiply" or "Subtract") &&
+                        Str(action, "AttributeType") is { } flyingAttr && s_flyingToo && aura.TryProp("Prerequisites", out var fp) && fp.GetRawText().Contains("\"Flying\""))
+                    {
+                        _flyingAuras.Add((owner, action, flyingAttr, Value(action, owner, owner), new HashSet<Unit>(), aura));
+                        continue;
+                    }
                     if (!aggregate && !Prerequisites(aura, owner))
                         continue;
                     var type = Str(action, "$type");
@@ -2192,7 +2245,7 @@ public sealed class BattleSimulator
                     // "비행 중인 아이템" 오라(올리: 극대화 +20%)는 전투 중 비행이 바뀔 때마다 다시 계산한다.
                     if (!multiply && action.TryProp("Target", out var auraTarget) && auraTarget.GetRawText().Contains("\"Flying\""))
                     {
-                        _flyingAuras.Add((owner, action, attr, value, new HashSet<Unit>()));
+                        _flyingAuras.Add((owner, action, attr, value, new HashSet<Unit>(), null));
                         continue;
                     }
                     // 전투 중 바뀌는 속성(가치 · 피해 …)에 기대는 오라(배드블로커 "가치 10 넘는 아이템마다 다중 +1")는
@@ -2230,7 +2283,8 @@ public sealed class BattleSimulator
             RefreshFlyingAuras();
         }
 
-        private readonly List<(Unit Owner, JsonElement Action, string Attr, double Value, HashSet<Unit> Applied)> _flyingAuras = new();
+        private readonly List<(Unit Owner, JsonElement Action, string Attr, double Value, HashSet<Unit> Applied, JsonElement? Needs)> _flyingAuras = new();
+        private static readonly bool s_flyingToo = Environment.GetEnvironmentVariable("FLYOFF") is null;
 
         private readonly List<(Unit Owner, JsonElement Action, string Attr, bool Subtract, List<(Unit Target, double Value)> Applied, HashSet<string> Deps)> _dynamicAuras = new();
         private HashSet<string>? _changing;
@@ -2318,6 +2372,21 @@ public sealed class BattleSimulator
 
         private readonly List<(Unit Owner, JsonElement Action, double Applied)> _statusRegens = new();
 
+        // 지금 남은 내 보호막(스파이크 방패 · 역장 "보호막만큼 피해"). 상대가 깎는 몫은 알 수 없어 초마다 일정 비율로 준다고 본다.
+        // 전에는 능력치 표의 시작 보호막(0)만 봐서 스파이크 방패 7판 실제 14,996 을 348 로 계산했다(12-23).
+        private double _selfShield, _shieldAt;
+        internal static readonly double s_shieldLeft = double.TryParse(Environment.GetEnvironmentVariable("SHLEFT"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var sl) ? sl : 0.9;
+
+        private double ShieldNow() => _selfShield * Math.Pow(s_shieldLeft, Math.Max(0, _time - _shieldAt));
+
+        private void GainShield(double amount)
+        {
+            _selfShield = ShieldNow() + amount;
+            _shieldAt = _time;
+            if (_dynamicAuras.Count > 0 && _dynamicDeps.Contains("Shield"))
+                RefreshDynamicAuras();
+        }
+
         private bool DependsOnChanging(JsonElement action)
         {
             var parts = new List<string>();
@@ -2328,6 +2397,11 @@ public sealed class BattleSimulator
                 return true;
             if (raw.Contains("TReferenceValuePlayerAttribute") && raw.Contains("\"HealthRegen\"") && Changing().Contains("HealthRegen"))
                 return true;
+            if (raw.Contains("TReferenceValuePlayerAttribute") && raw.Contains("\"Shield\""))
+            {
+                _timeDependentAuras = true;
+                return true;
+            }
             if (ReadsStatus(raw))
                 return true;
             // 걸린 감속 · 빙결 합(괴물 구슬)은 시간마다 바뀐다: 쓸 때마다 다시 계산.
@@ -2466,9 +2540,9 @@ public sealed class BattleSimulator
         /// <summary>비행 상태에 따라 붙는 오라를 지금 비행 중인 카드에 맞춘다(새로 날면 더하고, 내려오면 뺀다).</summary>
         private void RefreshFlyingAuras()
         {
-            foreach (var (owner, action, attr, value, applied) in _flyingAuras)
+            foreach (var (owner, action, attr, value, applied, needs) in _flyingAuras)
             {
-                var now = Targets(action, owner, owner).ToHashSet();
+                var now = needs is { } aura && !Prerequisites(aura, owner) ? new HashSet<Unit>() : Targets(action, owner, owner).ToHashSet();
                 foreach (var unit in now.Where(u => !applied.Contains(u)))
                     unit.Attrs[attr] = unit.Attr(attr) + value;
                 foreach (var unit in applied.Where(u => !now.Contains(u)).ToList())
@@ -3043,9 +3117,13 @@ public sealed class BattleSimulator
                     return;
                 }
                 case "TActionPlayerShieldApply":
-                    Add("보호막", Value(action, owner, source) * CritFactor(owner, use));
+                {
+                    var v = Value(action, owner, source) * CritFactor(owner, use);
+                    Add("보호막", v);
+                    GainShield(v);
                     Performed(owner, "Shield", depth);
                     return;
+                }
                 case "TActionPlayerHeal":
                     Add("회복", Value(action, owner, source) * CritFactor(owner, use));
                     Performed(owner, "Heal", depth);
@@ -3413,6 +3491,7 @@ public sealed class BattleSimulator
                     // 내 재생은 전투 중 쌓인 값(시작 재생 + 건 재생): 09:12 eclipse114514 Foundation Robe → 커틀러스 실제 6,671 vs 시뮬 1,198.
                     result = !opponent && attr == "Tempo" ? _tempo
                         : !opponent && attr == "HealthRegen" && _running ? _playerRegen + _selfRegen
+                        : !opponent && attr == "Shield" && _running ? ShieldNow()
                         // 걸린 독 · 화상은 전투 중 쌓인다: 능력치 표에 없어 늘 0 으로 보던 때, 리치의 엑토플라즘("상대 독의 3배만큼 회복")
                         // 실제 회복 780 을 0 으로 계산해 진 싸움을 이긴다고 했다.
                         : _running && attr == "Poison" ? (opponent ? _oppPoison : _selfPoison)

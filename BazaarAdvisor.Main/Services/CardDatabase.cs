@@ -84,6 +84,9 @@ public sealed record CardEntry(string Name, string Type, string? ArtKey, string?
     public int RewardGold { get; init; }
     public int RewardXp { get; init; }
 
+    /// <summary>고르기만 해도 받는 경험치 중 보통(1)보다 많은 몫(ExperienceAwardUponSelection: Study 2 → 1).</summary>
+    public int ExtraSelectXp { get; init; }
+
     /// <summary>"ability.0" / "aura.2" → 그 능력이 쓰는 수치와 발동 조건.</summary>
     public IReadOnlyDictionary<string, CardEffect> Effects { get; init; } = new Dictionary<string, CardEffect>();
 }
@@ -260,6 +263,7 @@ public sealed partial class CardDatabase : ICardDatabase
                     : null,
                 RewardGold = card.TryGetProperty("RewardCombatGold", out var rg) && rg.ValueKind == JsonValueKind.Number ? rg.GetInt32() : 0,
                 RewardXp = card.TryGetProperty("RewardCombatXp", out var rx) && rx.ValueKind == JsonValueKind.Number ? rx.GetInt32() : 0,
+                ExtraSelectXp = card.TryGetProperty("ExperienceAwardUponSelection", out var sx) && sx.ValueKind == JsonValueKind.Number ? Math.Max(0, sx.GetInt32() - 1) : 0,
             };
             if (entry.Id is not null)
                 _byId[entry.Id] = entry;

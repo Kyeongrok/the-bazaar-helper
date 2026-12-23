@@ -13,6 +13,11 @@ public static class RoomPlan
     /// <summary>한 번에 팔 수 있는 많아야 몇 개(가장 큰 아이템이 세 칸).</summary>
     public const int MaxSales = 3;
 
+    /// <summary>gone 을 치우면 size 칸이 이어져 비는지.</summary>
+    public static bool Fits(IReadOnlyList<string?> sockets, Func<int, bool> open, int size, ICollection<string> gone) =>
+        Enumerable.Range(0, Math.Max(0, sockets.Count - size + 1)).Any(left =>
+            Enumerable.Range(left, size).All(k => open(k) && (sockets[k] is not { } id || gone.Contains(id))));
+
     /// <param name="sockets">칸마다 놓인 아이템 id(빈칸은 null). 여러 칸짜리는 같은 id 가 이어진다.</param>
     /// <param name="open">그 칸이 열려 있는지.</param>
     /// <param name="cost">팔아도 되는 아이템과 그 값. 여기 없는 것은 팔지 않는다.</param>

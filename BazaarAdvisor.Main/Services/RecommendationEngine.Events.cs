@@ -425,13 +425,13 @@ public sealed partial class RecommendationEngine
             try
             {
                 if (entry.Type == "Item")
-                    value = Math.Max(Math.Max(ItemGain(card), SellBuff(entry, card.Tier)?.Gain ?? double.MinValue), Math.Max(SellEffect(entry, card.Tier) ?? double.MinValue, TransformWorth(card)))
+                    value = Math.Max(Math.Max(ItemGain(card), SellBuff(entry, card.Tier)?.Gain ?? double.MinValue), Math.Max(SellEffect(entry, card.Tier) ?? double.MinValue, Math.Max(TransformWorth(card), DailySkillWorth(card))))
                             + (QuestShare?.Invoke(card) ?? 0) + GiverWorth(card);
                 else if (entry.Type == "Skill")
                     value = (Inert(entry) ? 0 : SkillFloor) + Math.Max(0, _sim.Run(_board, _skills.Append(card)).Power - _baseline.Power);
                 else if (entry.Type == "CombatEncounter" &&
                          FightForecast.Predict(_sim, _db, _snapshot, card) is { } fight)
-                    value = fight.Win is null ? 0 : 1200 * fight.WinChance - 600;
+                    value = fight.Win is null ? 0 : 200 + 400 * fight.WinChance; // 져도 골드 · 경험치는 받고 잃는 것이 없다(MonsterFightScore).
                 else
                 {
                     // 한 선택지가 여러 가지를 같이 줄 수 있다(골드 + 전리품, 경험치 + 아이템 …): 하나만 세지 않고 다 더한다.
@@ -465,6 +465,8 @@ public sealed partial class RecommendationEngine
         {
             var step = StepEffects(entry, tier, cardName, depth);
             var stat = StatChange(entry);
+            if (entry.ExtraSelectXp > 0)
+                stat = ((stat?.Gain ?? 0) + entry.ExtraSelectXp * ExperiencePower, string.Join(" · ", new[] { stat?.Text ?? "", $"경험치 +{entry.ExtraSelectXp}" }.Where(t => t.Length > 0)));
             // 강화 대상을 단계 계산이 못 읽었으면 전투 계산으로 본다(고대 로켓 바치기: 강화 + 경험치).
             if (step is null && stat is not null)
             {
@@ -543,7 +545,11 @@ public sealed partial class RecommendationEngine
             var spent = _board.Sum(c => c.BuyPrice ?? (c.Attributes.TryGetValue("BuyPrice", out var b) ? b : 0));
             return Math.Clamp(0.25 * _baseline.Power / Math.Max(8, spent), 15, 300);
         }
-        private const double ExperiencePower = 40;
+        private double ExperiencePower => XpPower(_snapshot.Attributes.TryGetValue("Level", out var level) ? level : 1);
+
+        /// <summary>경험치 1의 전투력. 레벨업 보상 1순위가 레벨 9까지는 평균 3점(÷8 ≈ 40)인데 10부터는 평균 19점이다(12-23 기록 19번:
+        /// 포르자 · 수호자의 협곡 …). 표본이 적어 ÷8 한 값(약 230)보다 낮춰 잡는다.</summary>
+        internal static double XpPower(int level) => level >= 9 ? 150 : 40;
         private const double HealthMaxPower = 0.5;
         private const double PrestigePower = 300;
 
@@ -1408,6 +1414,45 @@ public sealed partial class RecommendationEngine
             return _giverWorth[key] = worth;
         }
 
+        private bool _anyHero;
+        private readonly Dictionary<string, double> _dailySkill = new();
+
+        /// <summary>
+        /// 하루 시작마다 스킬을 주는 아이템(비밀의 책)을 보관함에 둘 때의 값(사용자 "비밀의 책은 공간이 있으면 사는게 좋은데 스킬주는거라"):
+        /// 그 등급의 아무 영웅 스킬 하나가 지금 보드에 주는 평균 전투력 × 남은 날의 절반(늦게 받은 스킬일수록 쓰는 날이 짧다).
+        /// </summary>
+        public double DailySkillWorth(CardInfo card)
+        {
+            var key = $"{card.TemplateId ?? card.DisplayName}|{card.Tier}";
+            if (_dailySkill.TryGetValue(key, out var known))
+                return known;
+            _dailySkill[key] = 0;
+            if (!card.IsItem || (_db.FindById(card.TemplateId) ?? _db.Find(card.DisplayName)) is not { Abilities: { ValueKind: JsonValueKind.Object } abilities })
+                return 0;
+            double worth = 0;
+            foreach (var a in abilities.EnumerateObject().Select(p => p.Value))
+            {
+                if (a.ValueKind != JsonValueKind.Object || !a.TryGetProperty("Trigger", out var trigger) || Str(trigger, "$type") != "TTriggerOnDayStarted" ||
+                    Str(a, "ActiveIn") != "HandAndStash" || !a.TryGetProperty("Action", out var act) || Str(act, "$type") != "TActionGameSpawnCards" ||
+                    !act.TryGetProperty("SpawnContext", out var spawn) || !spawn.TryGetProperty("Groups", out var groups) ||
+                    !System.Text.RegularExpressions.Regex.IsMatch(groups.GetRawText(), "\"Types\"\\s*:\\s*\\[\\s*\"Skill\"\\s*\\]"))
+                    continue;
+                _anyHero = spawn.GetRawText().Contains("TSpawnBehaviorIgnoreHero", StringComparison.Ordinal);
+                try
+                {
+                    worth += Math.Max(0, EvaluateSpawn(spawn, card.Tier, 1)?.Expected ?? 0);
+                }
+                finally
+                {
+                    _anyHero = false;
+                }
+            }
+            return _dailySkill[key] = worth * 0.5 * Math.Clamp(LastDay - _snapshot.Day, 0, 8);
+        }
+
+        /// <summary>기록의 판은 대개 12일차 앞뒤로 끝난다.</summary>
+        private const int LastDay = 12;
+
         /// <summary>촉매가 앞으로 생길 가망: 매일 주는 아이템이 있으면 90%. 없으면 7일차 전 50%, 그 뒤 30%(기록 6판: 주는 아이템 없이 얻은 판 2/3, 모두 8일차).</summary>
         internal static double CatalystChance(int day, bool giver) => giver ? 0.9 : day < 7 ? 0.5 : 0.3;
 
@@ -1667,7 +1712,7 @@ public sealed partial class RecommendationEngine
                         var matches = _db.All
                             .Where(e => e.Type is "Item" or "Skill")
                             .Where(e => !e.Name.StartsWith("[DEBUG]", StringComparison.OrdinalIgnoreCase)) // 게임 데이터의 시험용 카드(상점에 안 나옴)
-                            .Where(e => e.Heroes.Count == 0 || e.Heroes.Contains("Common") || e.Heroes.Contains(hero))
+                            .Where(e => _anyHero || e.Heroes.Count == 0 || e.Heroes.Contains("Common") || e.Heroes.Contains(hero))
                             .Where(e => Constraint(constraints, e, hero))
                             .Where(e => TierAllowed(e, maxTier))
                             .ToList();
@@ -1683,7 +1728,7 @@ public sealed partial class RecommendationEngine
                         var segment = rest.Select(e => (e, rep)).Concat(mine.Select(e => (e, 1.0))).ToList();
                         // 게임은 내 영웅 아이템을 공용보다 훨씬 자주 보여 준다: choices.jsonl 실제 선택지 아이템 163개 중 내 영웅 133 · 공용 15
                         // (나머지는 다른 영웅 전용 이벤트). 같은 비중으로 두면 공용이 풀 대부분이라 발파크 후보 294개가 다 2% 로 나왔다.
-                        if (hero.Length > 0)
+                        if (hero.Length > 0 && !_anyHero)
                         {
                             var h = segment.Where(x => x.e.Heroes.Contains(hero)).Sum(x => x.Item2);
                             var c = segment.Where(x => !x.e.Heroes.Contains(hero)).Sum(x => x.Item2);

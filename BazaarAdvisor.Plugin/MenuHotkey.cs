@@ -200,6 +200,10 @@ internal sealed class MenuHotkey
         // 서버 응답 대기 · 화면 연출 중에는 아무 명령도 보내지 않는다.
         if (auto && !CanSend())
             return false;
+        // 받침대에 올린 뒤엔 화면이 넘어갈 때까지 아무것도 보내지 않는다: 서버는 이미 다음 화면인데 연출이 6초 걸려,
+        // 그 사이 "살 것 없음 → 나가기"를 보냈다가 "Not Allowed to Exit State" 로 거절됐다(12-23).
+        if (_overlay is { PedestalSettling: true })
+            return false;
         if (MovesInFlight)
             return false;
         // 자동 진행: 팔기 추천(촉매로 시약 바꾸기)이 있으면 그것부터(같은 추천은 한 번만). 전에는 촉매를 쌓아 두기만 했다.
@@ -303,12 +307,58 @@ internal sealed class MenuHotkey
         if (_overlay is null || MovesInFlight)
             return false;
         if (_overlay.OfferedItem(rank) is not { } offered)
+        {
+            // 골드가 모자란 1순위 스킬: 팔고 배운다(자리는 필요 없다). 5일차에 4.6점 스킬을 1골드 모자라 놓쳤다(12-23).
+            if (rank == 1 && _overlay.FundOrder is { Count: > 1 } forSkill && _overlay.BadgeId(1) == forSkill[0] && _overlay.OffersSkill(forSkill[0]) &&
+                TheBazaar.Data.Run?.Player is { Stash: not null } me && TheBazaar.AppState.CurrentState is { } here)
+            {
+                var kept = Ordered(me.Stash).ToDictionary(c => c.InstanceId.Value, c => c);
+                var sales = forSkill.Skip(1).ToList();
+                if (sales.All(kept.ContainsKey))
+                {
+                    _warn($"팔아서 배우기: {string.Join(", ", sales)} 팔고 {forSkill[0]} 배우기");
+                    here.SellCardCommand(kept[sales[0]]);
+                    _roomSell = sales.Skip(1).ToList();
+                    _roomSelectId = forSkill[0];
+                    _roomSelectErrors = ServerErrorWatch.Count;
+                    _roomSelectAt = Time.unscaledTime + 0.5f;
+                    _roomSelectUntil = Time.unscaledTime + 4f;
+                    return true;
+                }
+                if (auto)
+                    return ExitEncounter();
+            }
             return _overlay.SelectByRank(rank);
+        }
         var player = TheBazaar.Data.Run?.Player;
         var state = TheBazaar.AppState.CurrentState;
         var board = player?.Hand?.Container as BazaarGameShared.Domain.Cards.SocketedContainer;
         var stash = player?.Stash?.Container as BazaarGameShared.Domain.Cards.SocketedContainer;
-        if (player is null || state == null || board is null ||
+        // 골드가 모자란 1순위: 앱이 고른 보관함 물건을 팔고 산다. 판 뒤에도 놓을 자리가 있을 때만.
+        if (player is not null && state != null && board is not null && stash is not null && rank == 1 &&
+            _overlay.FundOrder is { Count: > 1 } fund && fund[0] == offered.Id)
+        {
+            var toSell = fund.Skip(1).ToList();
+            var inStash = Ordered(player.Stash).ToDictionary(c => c.InstanceId.Value, c => c);
+            if (toSell.All(inStash.ContainsKey) &&
+                (offered.Fuses || FreeSpot(board, offered.Size) >= 0 || RoomPlan.Fits(SocketIds(stash), Unlocked(stash), offered.Size, toSell)))
+            {
+                _warn($"팔아서 사기: {string.Join(", ", toSell)} 팔고 {offered.Id} 사기");
+                state.SellCardCommand(inStash[toSell[0]]);
+                _roomSell = toSell.Skip(1).ToList();
+                _roomSelectId = offered.Id;
+                _roomSelectErrors = ServerErrorWatch.Count;
+                _roomSelectAt = Time.unscaledTime + 0.5f;
+                _roomSelectUntil = Time.unscaledTime + 4f;
+                return true;
+            }
+            if (auto)
+            {
+                _warn($"추천 진행: {offered.Id} 팔아서 살 자리가 없어 나가기");
+                return ExitEncounter();
+            }
+        }
+        if (player is null || state == null || board is null || offered.Fuses ||
             FreeSpot(board, offered.Size) >= 0 || (stash is not null && FreeSpot(stash, offered.Size) >= 0))
             return _overlay.SelectByRank(rank);
         var mine = Ordered(player.Hand).Select(c => (Card: c, Box: board))
@@ -387,6 +437,8 @@ internal sealed class MenuHotkey
     private bool _autoInRun;
     private string _autoArranged = "", _autoSold = "";
     private float _sellPendingUntil = -1f;
+    private float _busyUntil = -1f;
+    private string _emptyExit = "";
     private int _continueTries, _sameTries;
     private int _serverErrors;
 
@@ -477,6 +529,16 @@ internal sealed class MenuHotkey
             _autoNextAt = Time.unscaledTime + 1.5f;
             return;
         }
+        // 앱이 계산 중이면 15초 멈춤을 세지 않는다(많아야 60초): 승급 · 전투 고르기 계산이 15초를 넘겨 두 번 멈췄다(12-23).
+        if (!_overlay.Busy)
+            _busyUntil = -1f;
+        else
+        {
+            if (_busyUntil < 0)
+                _busyUntil = Time.unscaledTime + 60f;
+            if (Time.unscaledTime < _busyUntil)
+                _autoActedAt = Time.unscaledTime;
+        }
         if (_overlay.Arranging || _overlay.Selling || _overlay.Busy || (sameOverlay && sinceAct < 6f))
         {
             _autoNextAt = Time.unscaledTime + 0.25f;
@@ -484,6 +546,21 @@ internal sealed class MenuHotkey
         }
         if (!sameOverlay)
             _continueTries = 0;
+        // 상점 물건을 다 사서 비면 추천이 나오지 않는다: 8초 동안 그대로면 나간다(그 상점에서 한 번만). 전에는 멈춰 버렸다(12-23 1일차).
+        if (sinceAct > 8f && !TheBazaar.Data.IsInCombat && TheBazaar.AppState.CurrentState is not TheBazaar.PedestalState &&
+            TheBazaar.Data.CurrentState?.SelectionSet is { Count: 0 } && CanSend() && !MovesInFlight)
+        {
+            var here = $"{TheBazaar.Data.Run?.Day}|{TheBazaar.Data.Run?.Hour}|{TheBazaar.Data.CurrentState?.CurrentEncounterId}";
+            if (here != _emptyExit && ExitEncounter())
+            {
+                _emptyExit = here;
+                _warn("추천 진행: 상점이 비어 나가기");
+                _overlay.AutoSteps--;
+                _autoActedAt = Time.unscaledTime;
+                _autoNextAt = Time.unscaledTime + 1.5f;
+                return;
+            }
+        }
         // 촉매 추천이 계산되는 동안은 잠깐(많아야 8초) 기다린다.
         if (_overlay.SellPending)
         {

@@ -725,6 +725,9 @@ public partial class AdvisorViewModel : ObservableObject
             lines = lines.Concat(_buildIcons);
         if (_sellOrder.Count > 0)
             lines = lines.Append(string.Join("\t", new[] { "#sellorder" }.Concat(_sellOrder)));
+        // 골드가 모자란 1순위: 먼저 팔 보관함 물건들.
+        if (_fundOrder.Count > 0)
+            lines = lines.Append(string.Join("\t", new[] { "#fund" }.Concat(_fundOrder)));
         if (_roomOrder.Count > 0)
             lines = lines.Append(string.Join("\t", new[] { "#roomorder", FormattableString.Invariant($"budget={_roomBudget:0.###}") }.Concat(_roomOrder)));
         // 배치 창 복사 아이콘이 클립보드에 넣을 보고서(앱 "복사"와 같은 글, 줄바꿈은 \u001F).
@@ -1047,6 +1050,8 @@ public partial class AdvisorViewModel : ObservableObject
     private string _missingIcons = "";
     private List<string> _buildIcons = new();
     private List<string> _sellOrder = new();
+    /// <summary>골드가 모자란 1순위의 id, 그다음 먼저 팔 것들. 없으면 빈 목록.</summary>
+    private List<string> _fundOrder = new();
     private List<string> _roomOrder = new();
     private double _roomBudget;
 
@@ -1421,7 +1426,10 @@ public partial class AdvisorViewModel : ObservableObject
         // 무료 선택(무기고 "골드 등급 무기를 하나 얻습니다")도 같다: 전투력이 조금 낮아도 받아서 팔면 골드(사용자 "무기고에서 집을 게 있는데 나가기를 추천").
         var freeLoot = result.Options.Any(o => o.Card.IsItem &&
                                                (snapshot.State == "Loot" || snapshot.InPostCombat || snapshot.SelectionIsFree || (o.Card.BuyPrice ?? 0) <= 0));
-        _exitBest = snapshot.CanExit && !snapshot.InCombat && !freeLoot && result.Options.Count > 0 && _rerollBest.Length == 0 &&
+        // 승급대(공짜 승급 · 인챈트)도 강해지는 것이 있으면 나가지 않는다: 과거 상대 승수가 하나 줄었다고 −2점이 돼
+        // 공짜 승급을 두고 나왔다(12-23, B1&B2).
+        var freeRaise = snapshot.State == "Pedestal" && result.Options.Any(o => o.PowerGain > 0.5);
+        _exitBest = snapshot.CanExit && !snapshot.InCombat && !freeLoot && !freeRaise && result.Options.Count > 0 && _rerollBest.Length == 0 &&
                     result.Options.All(o => !o.Affordable || o.Score <= 0);
         if (_exitBest)
             SelectionTitle += " · 나가기 추천(살 만한 것 없음)";
@@ -1447,6 +1455,8 @@ public partial class AdvisorViewModel : ObservableObject
         _roomOrder = result.Owned.Where(o => o.InStash && !o.SellCandidate && o.KeepMargin < incoming && o.Card.IsItem && !string.IsNullOrEmpty(o.Card.Id))
             .OrderBy(o => o.KeepMargin).Select(o => FormattableString.Invariant($"{o.Card.Id}={o.KeepMargin:0.###}")).ToList();
         _roomBudget = incoming;
+        _fundOrder = result.Options.FirstOrDefault(o => o.Rank == 1) is { SellToBuy.Count: > 0 } fund && !string.IsNullOrEmpty(fund.Card.Id)
+            ? fund.SellToBuy.Prepend(fund.Card.Id!).ToList() : new List<string>();
         Replace(Notes, result.Notes);
         Replace(Tips, (result.Target?.Guide.Tips ?? (IEnumerable<string>)Array.Empty<string>())
             .Select(tip => new TipRow(tip, GuideCardNames(catalog).ToList(), _presenter)));

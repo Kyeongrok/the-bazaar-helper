@@ -77,18 +77,19 @@ public sealed partial class RecommendationEngine
             }
             var idle = o.Card.Id is { } id && used.TryGetValue(id, out var last) ? Math.Max(0, snapshot.Day - last) : 0;
             var pull = _targetPull?.Invoke(o.Card).Item1 ?? 0;
-            var transform = valuer.TransformWorth(o.Card);
+            var transform = Math.Max(valuer.TransformWorth(o.Card), valuer.DailySkillWorth(o.Card));
             var gain = gainOf(o.Card) ?? 0;
             var keep = KeepPoints(pull, transform, gain, baseline.Power, idle);
             var sell = valuer.SellWorth(o.Card) / PowerPerPoint;
             var room = crowded ? CrowdedPointsPerSlot * Width(o.Card.Size) : 0;
             o.KeepMargin = keep - sell;
+            o.KeepWorth = keep;
             // 목표 빌드의 핵심 · 보조는 초반(가산점이 아직 0)에도 남긴다.
             var core = o.RoleInTarget is not null && o.RoleInTarget != RoleLabel(Role.Filler);
             // 핵심은 자리를 내려고도 팔지 않는다: 초반엔 가산점이 작아 새 아이템 점수에 밀려, 5일차에 핵심(쇼 글로브)을 팔고 무지개 지팡이를 받았다(12-23).
             // 같은 핵심이 또 있으면 한 장만 지킨다.
             if (o.RoleInTarget == RoleLabel(Role.Core) && guarded.Add(o.Card.DisplayName))
-                o.KeepMargin = double.PositiveInfinity;
+                o.KeepMargin = o.KeepWorth = double.PositiveInfinity;
             o.SellCandidate = !core && gain <= 0 && keep < sell + room;
             var why = new List<string>();
             if (pull > 0.05)

@@ -357,6 +357,26 @@ File.WriteAllText(simTmp, """
     "1":{"Priority":"Low","Trigger":{"$type":"TTriggerOnCardFired"},"Action":{"$type":"TActionCardModifyAttribute","AttributeType":"FlatCooldownReduction","Operation":"Subtract","Value":{"$type":"TFixedValue","Value":2000},"Target":{"$type":"TTargetCardSelf"}}}},
   "Auras":{"1":{"Action":{"$type":"TAuraActionCardModifyAttribute","AttributeType":"DamageAmount","Operation":"Add",
     "Value":{"$type":"TReferenceValueCardAttribute","AttributeType":"CooldownMax","Target":{"$type":"TTargetCardSelf"},"Modifier":{"ModifyMode":"Divide","Value":{"$type":"TFixedValue","Value":100}}},"Target":{"$type":"TTargetCardSelf"}}}}},
+ {"Id":"jacket","Type":"Item","InternalName":"Jacket","StartingTier":"Bronze","Size":"Small","Localization":{"Title":{"Text":"Jacket"}},
+  "Tiers":{"Bronze":{"Attributes":{"CooldownMax":4000,"DamageAmount":0,"ShieldApplyAmount":50,"Multicast":1}}},
+  "Abilities":{"0":{"Trigger":{"$type":"TTriggerOnCardFired"},"Action":{"$type":"TActionPlayerDamage","Target":{"$type":"TTargetPlayerRelative","TargetMode":"Opponent"}}}},
+  "Auras":{"2":{"Action":{"$type":"TAuraActionCardModifyAttribute","AttributeType":"DamageAmount","Operation":"Add",
+    "Value":{"$type":"TReferenceValueCardAttributeAggregate","AttributeType":"ShieldApplyAmount","Target":{"$type":"TTargetCardSection","TargetSection":"SelfHand"}},"Target":{"$type":"TTargetCardSelf"}}}}},
+ {"Id":"plate","Type":"Item","InternalName":"Plate","StartingTier":"Bronze","Size":"Small","Localization":{"Title":{"Text":"Plate"}},
+  "Tiers":{"Bronze":{"Attributes":{"CooldownMax":4000,"ShieldApplyAmount":50,"Multicast":1}}},
+  "Abilities":{"0":{"Trigger":{"$type":"TTriggerOnCardFired"},"Action":{"$type":"TActionPlayerShieldApply","Target":{"$type":"TTargetPlayerRelative","TargetMode":"Self"}}}}},
+ {"Id":"spiky","Type":"Item","InternalName":"Spiky","StartingTier":"Bronze","Size":"Small","Localization":{"Title":{"Text":"Spiky"}},
+  "Tiers":{"Bronze":{"Attributes":{"CooldownMax":4000,"DamageAmount":0,"ShieldApplyAmount":20,"Multicast":1}}},
+  "Abilities":{"0":{"Trigger":{"$type":"TTriggerOnCardFired"},"Action":{"$type":"TActionPlayerShieldApply","Target":{"$type":"TTargetPlayerRelative","TargetMode":"Self"}}},
+    "1":{"Trigger":{"$type":"TTriggerOnCardFired"},"Action":{"$type":"TActionPlayerDamage","Target":{"$type":"TTargetPlayerRelative","TargetMode":"Opponent"}}}},
+  "Auras":{"2":{"Action":{"$type":"TAuraActionCardModifyAttribute","AttributeType":"DamageAmount","Operation":"Add",
+    "Value":{"$type":"TReferenceValuePlayerAttribute","AttributeType":"Shield","Target":{"$type":"TTargetPlayerRelative","TargetMode":"Self"}},"Target":{"$type":"TTargetCardSelf"}}}}},
+ {"Id":"turret","Type":"Item","InternalName":"Turret","StartingTier":"Bronze","Size":"Small","Localization":{"Title":{"Text":"Turret"}},
+  "Tiers":{"Bronze":{"Attributes":{"CooldownMax":4000,"DamageAmount":10,"Multicast":1}}},
+  "Abilities":{"0":{"Trigger":{"$type":"TTriggerOnCardFired"},"Action":{"$type":"TActionPlayerDamage","Target":{"$type":"TTargetPlayerRelative","TargetMode":"Opponent"}}},
+    "1":{"Trigger":{"$type":"TTriggerOnCardFired"},"Action":{"$type":"TActionCardFlyingStart","Target":{"$type":"TTargetCardSelf"}}}},
+  "Auras":{"2":{"Action":{"$type":"TAuraActionCardModifyAttribute","AttributeType":"Multicast","Operation":"Add","Value":{"$type":"TFixedValue","Value":1},"Target":{"$type":"TTargetCardSelf"}},
+    "Prerequisites":[{"$type":"TPrerequisiteCardCount","Subject":{"$type":"TTargetCardSelf","Conditions":{"$type":"TCardConditionalAttribute","Attribute":"Flying","ComparisonOperator":"Equal","ComparisonValue":{"$type":"TFixedValue","Value":1}}},"Comparison":"Equal","Amount":1}]}}},
  {"Id":"slow","Type":"Item","InternalName":"Slow Gun","StartingTier":"Bronze","Size":"Small","Localization":{"Title":{"Text":"Slow Gun"}},
   "Tiers":{"Bronze":{"Attributes":{"CooldownMax":4000,"DamageAmount":10,"Multicast":1}}},
   "Abilities":{"0":{"Trigger":{"$type":"TTriggerOnCardFired"},"Action":{"$type":"TActionPlayerDamage","Target":{"$type":"TTargetPlayerRelative","TargetMode":"Opponent"}}}}}
@@ -387,6 +407,22 @@ Check("다른 카드가 가속받으면 '이것을 가속하면' 안 걸림", Ma
 // "다른 아이템의 서로 다른 종류마다 피해 100"(지게차 꼴): Blade(무기) 2장 → 종류 1 → 회당 100, 10초 2회.
 var forkRun = gameSim.Run(new[] { Piece("fork", "Fork", 0), Piece("blade", "Blade", 1), Piece("blade", "Blade", 2) }, Array.Empty<CardInfo>(), 10);
 Check("서로 다른 종류 수 × 100", Math.Abs(forkRun.DamageByCard.GetValueOrDefault("Fork") - 200) < 0.5, string.Join(",", forkRun.DamageByCard));
+// "내 보호막만큼 피해"(스파이크 방패 꼴): 4초 20, 8초 남은 13.1 + 20 → 53.1.
+var spikyRun = gameSim.Run(new[] { Piece("spiky", "Spiky", 0) }, Array.Empty<CardInfo>(), 10);
+Check("보호막만큼 피해는 전투 중 쌓인 보호막으로", Math.Abs(spikyRun.DamageByCard.GetValueOrDefault("Spiky") - 53.1) < 1, string.Join(",", spikyRun.DamageByCard));
+// 보호막 합만큼 피해(가시 재킷 꼴): 갑옷이 런 중 250 으로 컸으면 회당 300(50 + 250), 강화를 두 번 세지 않는다 → 10초 2회 600.
+{
+    CardInfo jacket = Piece("jacket", "Jacket", 0), plate = Piece("plate", "Plate", 1);
+    jacket.Attributes = new() { ["DamageAmount"] = 300, ["ShieldApplyAmount"] = 50 };
+    plate.Attributes = new() { ["ShieldApplyAmount"] = 250 };
+    var pair = new[] { jacket, plate };
+    gameSim.Calibrate(pair, Array.Empty<CardInfo>());
+    var jacketRun = gameSim.Run(pair, Array.Empty<CardInfo>(), 10);
+    Check("다른 카드의 커진 값은 한 번만 더한다", Math.Abs(jacketRun.DamageByCard.GetValueOrDefault("Jacket") - 600) < 1, string.Join(",", jacketRun.DamageByCard));
+}
+// "비행 중이면 다중 +1"(공중 포탑 꼴): 첫 사용(4초)에 날아올라 8초에는 두 번 → 10 + 20.
+var turretRun = gameSim.Run(new[] { Piece("turret", "Turret", 0) }, Array.Empty<CardInfo>(), 10);
+Check("비행 중이면 다중 +1 은 전투 중 날아올라도 붙는다", Math.Abs(turretRun.DamageByCard.GetValueOrDefault("Turret") - 30) < 0.5, string.Join(",", turretRun.DamageByCard));
 // "N일째 이후" 오라(산호 갑옷 꼴): 2일째면 1일 오라만 → 회당 10, 10초 2회.
 var dayBefore = BattleSimulator.AmbientDay;
 BattleSimulator.AmbientDay = 2;
@@ -532,6 +568,10 @@ Check("보관함의 납을 바꾸면 승률이 지금보다 낮아지지 않는�
 Check("상점 등급은 날짜를 따른다: 몫의 합 1, 7일차엔 브론즈 없음", Enumerable.Range(1, 14).All(d => Math.Abs(RecommendationEngine.ShopTiersOn(d).Sum(x => x.Share) - 1) < 1e-9)
     && RecommendationEngine.ShopTiersOn(1) is [("Bronze", _)] && RecommendationEngine.ShopTiersOn(7).All(x => x.Tier != "Bronze"));
 Check("골드가 남아돌면 쓰는 골드를 덜 아깝게", RecommendationEngine.ShopCostShare(10) == 0.5 && RecommendationEngine.ShopCostShare(30) == 0.25 && RecommendationEngine.ShopCostShare(58) == 0);
+Check("리롤로 버리는 값은 추천 점수로 친다", RecommendationEngine.KeepFloor(new[] { (0.3, 0.0), (8.0, 0.0) }) == 800
+    && RecommendationEngine.KeepFloor(new[] { (3.0, 100.0), (-5.0, 0.0) }) == 200 && RecommendationEngine.KeepFloor(new[] { (-5.0, 0.0) }) == 0);
+Check("경험치 값은 레벨 9부터 크다(10레벨부터 보상이 좋다)", RecommendationEngine.XpPowerAt(8) == 40 && RecommendationEngine.XpPowerAt(9) == 150);
+Check("몬스터에게 져도 골드 · 경험치는 받는다", RecommendationEngine.MonsterFightScore(0, 5, 2) == 2 && RecommendationEngine.MonsterFightScore(1, 5, 2) == 7);
 Check("5일차부터 핵심 값은 실버로 본다", RecommendationEngine.ShopTier("Bronze", 4) == "Bronze" && RecommendationEngine.ShopTier("Bronze", 5) == "Silver" && RecommendationEngine.ShopTier("Diamond", 9) == "Diamond");
 Check("골드 남기기: 넉넉하면 0, 축내면 깎임", RecommendationEngine.ReservePenalty(12, 4, 6) == 0 && RecommendationEngine.ReservePenalty(6, 4, 6) > RecommendationEngine.ReservePenalty(8, 4, 6)
     && RecommendationEngine.ReservePenalty(2, 2, 6) > 0);
@@ -596,6 +636,11 @@ Check("구매: 전투력은 올라도 승률이 떨어지면 점수가 준다", 
 Check("구매: 1일차는 승률 쪽을 더 본다", RecommendationEngine.WinBlend(300, -0.1, 1000, 1) < 0 && RecommendationEngine.WinBlend(300, -0.1, 1000, 5) > 0);
 Check("구매: 전투력은 그대로여도 승률이 오르면 +", RecommendationEngine.WinBlend(0, 0.05, 5000) is > 200 and < 300);
 {
+    Check("팔아서 사기: 보관 가치 합이 가장 낮은 묶음", RecommendationEngine.FundingPlan(5, new[] { ("a", 4, 0.5), ("b", 2, 0.1), ("c", 8, 3.0), ("d", 4, 0.3) }) is { } fund
+        && fund.Sell.OrderBy(x => x).SequenceEqual(new[] { "b", "d" }) && Math.Abs(fund.Cost - 0.4) < 1e-9);
+    Check("팔아서 사기: 지킬 것은 안 팔고, 못 채우면 없음", RecommendationEngine.FundingPlan(5, new[] { ("a", 9, double.PositiveInfinity), ("b", 2, 0.1) }) is null);
+    Check("팔아서 사기: 치우면 이어진 칸이 나는지", BazaarAdvisor.Plugin.RoomPlan.Fits(new string?[] { "a", "b", "c" }, _ => true, 2, new[] { "a", "b" })
+        && !BazaarAdvisor.Plugin.RoomPlan.Fits(new string?[] { "a", "b", "c" }, _ => true, 2, new[] { "a", "c" }));
     // 자리 마련: 한 칸짜리로 꽉 찬 보관함에 두 칸짜리를 받는다.
     var full = new string?[] { "a", "b", "c", "d", "big", "big" };
     var cost = new Dictionary<string, double> { ["a"] = 0.2, ["b"] = 1.5, ["c"] = 0.3, ["d"] = 0.4, ["big"] = 2 };

@@ -556,6 +556,7 @@ internal sealed class ScoreOverlay
         var sellPlan = new List<string>();
         var sellPending = false;
         var roomCosts = new Dictionary<string, double>();
+        var fundOrder = new List<string>();
         var rerollBest = "";
         var rerollNo = "";
         string comboStatus = "", comboText = "";
@@ -683,6 +684,11 @@ internal sealed class ScoreOverlay
                     if (eq > 0 && double.TryParse(x.Substring(eq + 1), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v))
                         roomCosts[x.Substring(0, eq)] = v;
                 }
+                continue;
+            }
+            if (parts[0] == "#fund")
+            {
+                fundOrder = parts.Skip(1).Where(x => x.Length > 0).ToList();
                 continue;
             }
             if (parts[0] == "#sellorder")
@@ -902,6 +908,7 @@ internal sealed class ScoreOverlay
         RoomBudget = roomCosts.TryGetValue("budget", out var budget) ? budget : 0;
         roomCosts.Remove("budget");
         RoomCosts = roomCosts;
+        FundOrder = fundOrder;
         RerollBest = rerollBest;
         _rerollNo = rerollNo;
         _comboStatus = comboStatus;
@@ -2417,8 +2424,11 @@ internal sealed class ScoreOverlay
     /// <summary>자리를 내려고 파는 것들의 보관 가치 합이 넘으면 안 되는 값(새로 받을 것의 점수).</summary>
     public double RoomBudget { get; private set; }
 
+    /// <summary>골드가 모자란 1순위의 id, 그다음 사기 전에 팔 보관함 물건들(없으면 빈 목록).</summary>
+    public List<string> FundOrder { get; private set; } = new();
+
     /// <summary>번호 rank 의 선택지가 지금 받을 수 있는 아이템이면 (InstanceId, 칸 수). 아니면 null.</summary>
-    public (string Id, int Size)? OfferedItem(int rank)
+    public (string Id, int Size, bool Fuses)? OfferedItem(int rank)
     {
         var badge = _badges.FirstOrDefault(b => b.Rank == rank.ToString());
         if (badge is null || _mine.Contains(badge.Id) || !_cards.TryGetValue(badge.Id, out var controller) ||
@@ -2427,8 +2437,14 @@ internal sealed class ScoreOverlay
         var set = TheBazaar.Data.CurrentState?.SelectionSet;
         if (set == null || !set.Contains(badge.Id))
             return null;
-        return (badge.Id, (int)card.Size);
+        // 같은 카드 · 같은 등급을 가졌으면 합쳐져 자리가 필요 없다(게임 BuyItemCommand 도 이때는 자리를 보지 않는다).
+        return (badge.Id, (int)card.Size, controller.CanFuse());
     }
+
+    /// <summary>지금 고를 수 있는 스킬인지(팔아서 사기: 스킬은 자리가 필요 없다).</summary>
+    public bool OffersSkill(string id) =>
+        _cards.TryGetValue(id, out var controller) && controller != null && controller.CardData is BazaarGameClient.Domain.Models.Cards.SkillCard &&
+        TheBazaar.Data.CurrentState?.SelectionSet is { } set && set.Contains(id);
 
     /// <summary>선택지 카드 하나를 id 로 고른다(지금 고를 수 있을 때만).</summary>
     public bool SelectCard(string id)
@@ -2444,6 +2460,9 @@ internal sealed class ScoreOverlay
 
     private string _pedestalTurn = "";
     private float _pedestalSentAt = -100f;
+
+    /// <summary>받침대에 올린 직후(많아야 12초): 게임 화면은 아직 받침대지만 서버는 이미 다음 화면일 수 있다.</summary>
+    public bool PedestalSettling => TheBazaar.AppState.CurrentState is TheBazaar.PedestalState && _pedestalTurn.Length > 0 && Time.unscaledTime - _pedestalSentAt < 12f;
 
     /// <summary>추천 순위 rank 인 카드의 InstanceId(없으면 null).</summary>
     public string? BadgeId(int rank) => _badges.FirstOrDefault(b => b.Rank == rank.ToString())?.Id;

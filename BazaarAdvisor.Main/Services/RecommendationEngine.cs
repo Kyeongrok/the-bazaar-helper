@@ -228,6 +228,7 @@ public sealed partial class RecommendationEngine
         var stashGain = AnalysisTimer.Measure("보관함 아이템 가치", () => StashGainFor(snapshot));
         var ownedAdvice = AnalysisTimer.Measure("팔 것 고르기", () => AdviseOwned(owned, catalog, index, probability, target, placement, stashGain, questKeep));
         AnalysisTimer.Measure("보관함 남길 것", () => { JudgeStash(snapshot, ownedAdvice, placement, stashGain, questKeep); return true; });
+        FundBestBuy(snapshot, options, ownedAdvice, cardName);
 
         var missing = new List<string>();
         var missingItems = new List<string>();
@@ -829,6 +830,7 @@ public sealed partial class RecommendationEngine
             var gain = Blend(o, after - before.Value, plan.Board.Select(p => p.Card).ToList(), skillsNow);
             var outs = plan.ToStash.Where(c => !ReferenceEquals(c, o.Card)).Select(c => cardName(c.DisplayName)).ToList();
             var ins = plan.FromStash.Where(c => !ReferenceEquals(c, o.Card)).Select(c => cardName(c.DisplayName)).ToList();
+            o.Partners = plan.FromStash.Where(c => !ReferenceEquals(c, o.Card) && c.Id is not null).Select(c => c.Id!).ToList();
             if (Math.Abs(gain - oldGain) < 1 && outs.Count == 0 && ins.Count == 0)
                 continue;
             var how = (outs.Count > 0 ? $"{string.Join(", ", outs)} 빼고 " : "") + (ins.Count > 0 ? $"{string.Join(", ", ins)}와 함께 " : "") + "넣음";

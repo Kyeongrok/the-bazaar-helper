@@ -172,11 +172,8 @@ public sealed partial class RecommendationEngine
                 var rewardPower = valuer.CombatRewardPower(rewardGold, rewardXp, snapshot.Attribute("Experience"));
                 // 여유가 적은 싸움을 확실한 승리로 치지 않게: 이겼을 때 점수와 졌을 때 점수를 이길 확률로 섞는다.
                 var winScore = 3 + Math.Max(0, ((fight.TheirKill ?? FightForecast.Horizon) - (fight.MyKill ?? FightForecast.Horizon)) / 10) +
-                               lootExpected / PowerPerPoint + rewardPower / PowerPerPoint;
-                var fightScore = fight.Win is null ? 0 : fight.WinChance * winScore + (1 - fight.WinChance) * -6;
-                // 질 것으로 본 싸움은 보상이 커도 권하지 않는다.
-                if (fight.Win == false)
-                    fightScore = Math.Min(fightScore, -3);
+                               lootExpected / PowerPerPoint;
+                var fightScore = fight.Win is null ? 0 : MonsterFightScore(fight.WinChance, winScore, rewardPower / PowerPerPoint);
                 var lines = new List<string>
                 {
                     fight.Headline(),
@@ -411,6 +408,16 @@ public sealed partial class RecommendationEngine
                 transforms.Add(card);
                 text = $"변화시켜 쓰면 기대 전투력 +{changed:0} (보드에 놓는 것보다 나음)";
             }
+            // 안 쓸 물건(목표 재료도, 바꿔 쓸 시약도 아님)이 차지한 칸은 비울 수 있는 자리로 친다.
+            bool Junk(CardInfo c) => (_targetPull?.Invoke(c).Item1 ?? 0) < 0.5 && valuer!.TransformWorth(c) < 50 && valuer.DailySkillWorth(c) < 50;
+            // 매일 스킬을 주는 것(비밀의 책): 보관함에 자리가 있으면 거기 두는 값으로. 전에는 보드에 끼운 값(-31점)만 봤다.
+            if (card.IsItem && valuer.DailySkillWorth(card) is var daily && daily > Math.Max(0, gain) &&
+                StashSlots - snapshot.Stash.Where(c => c.IsItem && !Junk(c)).Sum(c => Width(c.Size)) >= Width(card.Size))
+            {
+                gain = daily;
+                transforms.Add(card);
+                text = $"보관함에 두면 매일 스킬 하나 → 기대 전투력 +{daily:0}";
+            }
             // 공짜(전리품 · 이벤트 선물)면 보드에 못 써도 팔아서 골드로 남는다: 예전엔 금괴도 −1.4점 "사지 마세요"였다.
             if (card.IsItem && (snapshot.SelectionIsFree || snapshot.State == "Loot") && valuer.SellWorth(card) is var sold && sold > 0)
             {
@@ -572,6 +579,14 @@ public sealed partial class RecommendationEngine
     private readonly HashSet<string> _shopSeen = new();
     private string? _shopVisit;
 
+    /// <summary>몬스터 싸움 점수: 져도 골드 · 경험치는 그대로 받고 명망도 안 깎인다(기록에서 진 3번 모두, 12-23) → 전리품과 이긴 몫만 확률로.
+    /// 예전엔 지면 -6, 질 것 같으면 많아야 -3 이라 싸움을 주는 곳을 피했다.</summary>
+    internal static double MonsterFightScore(double winChance, double winScore, double reward) => reward + winChance * winScore;
+
+    /// <summary>리롤하면 버리게 되는 가장 좋은 것의 값(추천 점수를 전투력으로, 값은 뺀다).</summary>
+    internal static double KeepFloor(IEnumerable<(double Score, double Price)> shown) =>
+        shown.Select(o => o.Score * PowerPerPoint - o.Price).Append(0).Max();
+
     private RerollAdvice? AdviseReroll(GameSnapshot snapshot, IReadOnlyList<OptionAdvice> options)
     {
         if (_simulator is null || snapshot.InCombat || snapshot.RerollCost is not int cost || snapshot.RerollsRemaining is <= 0 ||
@@ -604,6 +619,9 @@ public sealed partial class RecommendationEngine
         var current = valuer.ShownValue(options.Where(o => o.PowerGain is not null).Select(o => (o.Card, o.PowerGain!.Value)), gold,
             snapshot.CanSelectMultiple, snapshot.SelectionIsFree);
         expected -= valuer.RerollPrice(cost);
+        // 추천 점수(승률 · 퀘스트까지 친 값)가 전투력 변화보다 높으면 그 점수로 친다. 전투력만 보면 8점짜리 스킬을 5점으로 치고
+        // 리롤해 1.2점짜리를 받았다(12-23). 기록 85번에서 3점 넘는 것을 버린 리롤 16번은 평균이 손해였다(6점 이상: 11.0 → 5.3).
+        current = Math.Max(current, KeepFloor(options.Where(o => o.Affordable).Select(o => (o.Score, snapshot.SelectionIsFree ? 0 : valuer.RerollPrice(o.Card.BuyPrice ?? 0)))));
         // 목표 빌드 재료는 지금 보드를 약하게 해도 모을 값이 있다. 예전엔 전투력 변화(−757)만 봐서 0 으로 치고,
         // 추천 1순위인 핵심(묘비석 · 물약 증류소 · 끓는 플라스크)을 두고 리롤해 날렸다(12-23, 7일 동안 핵심 2/11 그대로).
         var buyFirst = false;

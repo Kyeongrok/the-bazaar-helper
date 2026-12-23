@@ -97,7 +97,13 @@ public sealed class OptionAdvice
     /// <summary>점수가 가장 많이 나온 빌드 이름(없으면 null).</summary>
     public string? BestBuild { get; init; }
 
-    public bool Affordable { get; init; } = true;
+    public bool Affordable { get; set; } = true;
+
+    /// <summary>골드가 모자라 먼저 팔 보관함 물건(카드 InstanceId). 비면 그냥 산다.</summary>
+    public IReadOnlyList<string> SellToBuy { get; set; } = Array.Empty<string>();
+
+    /// <summary>사면 보관함에서 함께 보드로 올릴 것(InstanceId): 사려고 이것을 팔지 않는다.</summary>
+    public IReadOnlyList<string> Partners { get; set; } = Array.Empty<string>();
 
     /// <summary>이름으로만 추정한 점수인지(상인/이벤트 선택지).</summary>
     public bool IsGuess { get; init; }
@@ -170,6 +176,9 @@ public sealed class OwnedAdvice
 
     /// <summary>보관 가치 − 팔아 받는 값(점수). 낮을수록 먼저 비운다. 보관함 아이템만.</summary>
     public double KeepMargin { get; set; }
+
+    /// <summary>보관 가치(점수, 파는 값은 빼지 않음). 지킬 것은 무한대. 보관함 아이템만.</summary>
+    public double KeepWorth { get; set; } = double.PositiveInfinity;
 
     /// <summary>보관함에 있는지.</summary>
     public bool InStash { get; init; }
