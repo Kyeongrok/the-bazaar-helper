@@ -725,6 +725,8 @@ public partial class AdvisorViewModel : ObservableObject
             lines = lines.Concat(_buildIcons);
         if (_sellOrder.Count > 0)
             lines = lines.Append(string.Join("\t", new[] { "#sellorder" }.Concat(_sellOrder)));
+        if (_roomOrder.Count > 0)
+            lines = lines.Append(string.Join("\t", new[] { "#roomorder" }.Concat(_roomOrder)));
         // 배치 창 복사 아이콘이 클립보드에 넣을 보고서(앱 "복사"와 같은 글, 줄바꿈은 \u001F).
         if (ShowGameOverlay && (OverlayPlacementPanel || OverlayOptionsPanel))
         {
@@ -806,6 +808,9 @@ public partial class AdvisorViewModel : ObservableObject
                 string.Join("\t", new[] { "#panel", p.Key, Clean(p.Title) }.Concat(p.Lines.Where(l => l.Length > 0).Select(Clean)))));
         if (ShowGameOverlay && _sellAction.Length > 0 && _sellNotes.Count > 0 && Snapshot?.InCombat != true)
             lines = lines.Append(_sellAction);
+        // 촉매 추천을 아직 계산 중: 자동 진행이 이것을 못 보고 다음 선택으로 넘어가지 않게 잠깐 기다리게 한다.
+        if (_sellPending)
+            lines = lines.Append("#sellpending");
         // 보관함이 열리면 플러그인이 상점·선택지 배지를 숨기고 내 카드(보드·보관함) 배지만 남긴다.
         if (ShowGameOverlay && _stashIds.Length > 0)
             lines = lines.Append("#stash\t" + _stashIds).Append("#mine\t" + _mineIds);
@@ -1042,6 +1047,7 @@ public partial class AdvisorViewModel : ObservableObject
     private string _missingIcons = "";
     private List<string> _buildIcons = new();
     private List<string> _sellOrder = new();
+    private List<string> _roomOrder = new();
 
     /// <summary>오버레이 리롤 버튼 옆에 그릴 "리롤하면 나올 수 있는 것" 줄(#reroll \t 머리글 \t 카드들).</summary>
     private string _rerollIcons = "";
@@ -1403,7 +1409,11 @@ public partial class AdvisorViewModel : ObservableObject
         HasSellItems = SellItems.Count > 0;
         // 자리가 없어 받을 수 없을 때 플러그인이 먼저 팔 순서(사용자 "인벤토리 자리가 없어서 추가가 불가능할 때는 가장 팔아도 되는 걸 팔아서 자리를 마련").
         _sellOrder = result.Owned.Where(o => o.SellCandidate && !string.IsNullOrEmpty(o.Card.Id))
-            .OrderByDescending(o => o.InStash).ThenBy(o => o.Value).Select(o => o.Card.Id!).ToList();
+            .OrderByDescending(o => o.InStash).ThenBy(o => o.KeepMargin).ThenBy(o => o.Value).Select(o => o.Card.Id!).ToList();
+        // 자동 진행용: 꼭 팔 것은 아니지만 자리가 없으면 비울 보관함 아이템 — 새로 받을 1순위의 점수보다 보관 가치가 낮은 것만, 낮은 순.
+        var incoming = result.Options.Where(o => o.Affordable).Select(o => o.Score).DefaultIfEmpty(0).Max();
+        _roomOrder = result.Owned.Where(o => o.InStash && !o.SellCandidate && o.KeepMargin < incoming && o.Card.IsItem && !string.IsNullOrEmpty(o.Card.Id))
+            .OrderBy(o => o.KeepMargin).Select(o => o.Card.Id!).ToList();
         Replace(Notes, result.Notes);
         Replace(Tips, (result.Target?.Guide.Tips ?? (IEnumerable<string>)Array.Empty<string>())
             .Select(tip => new TipRow(tip, GuideCardNames(catalog).ToList(), _presenter)));
@@ -1442,6 +1452,8 @@ public partial class AdvisorViewModel : ObservableObject
         ApplyOpponent(snapshot, fight);
         _sellNotes = new List<string>();
         _sellAction = "";
+        _sellPending = _engine.DeferSellTransform && !snapshot.InCombat &&
+                       snapshot.Stash.Concat(snapshot.Board).Any(c => c.InternalName is "Catalyst" or "Echo Crystal" || c.Name is "Catalyst" or "Echo Crystal");
         WriteOverlay(optionRows);
 
         HasOptions = Options.Count > 0;
@@ -1464,7 +1476,7 @@ public partial class AdvisorViewModel : ObservableObject
             try
             {
                 plans = await Task.Run(() => _engine.SellTransformPlansFor(snapshot, _presenter.Name));
-                extra = plans.Select(p => p.Note).ToList();
+                extra = plans.Select(SellNote).ToList();
             }
             catch
             {
@@ -1485,12 +1497,27 @@ public partial class AdvisorViewModel : ObservableObject
                 // 게임 화면에도 창으로(사용자 "촉매 팔기 추천도 게임에 오버레이로").
                 _sellNotes = extra.Where(n => n.Contains("팔기 추천")).ToList();
                 // 제목 옆 "팔기" 버튼: 가장 좋은 추천 하나(팔 카드 · 맨 왼쪽에 둘 카드).
-                _sellAction = plans.FirstOrDefault(p => p.SellerId is not null && p.TargetId is not null && p.Note.Contains("팔기 추천")) is { } sellBest
+                _sellAction = plans.FirstOrDefault(p => !(p.WinAfter < p.WinNow) && p.SellerId is not null && p.TargetId is not null && p.Note.Contains("팔기 추천")) is { } sellBest
                     ? $"#sellplan\t{sellBest.SellerId}\t{sellBest.TargetId}" : "";
-                if (_sellNotes.Count > 0)
+                if (_sellNotes.Count > 0 && !_sellPending)
                     RewriteOverlay();
             }
+            if (_sellPending)
+            {
+                _sellPending = false;
+                RewriteOverlay();
+            }
         }
+    }
+
+    /// <summary>팔아서 바꾸기 메모 + 바꾸기 전후 승률 · 10승 가능성(사용자 "그런걸로도 10승가능점수가 올라갈 수 있을텐데").</summary>
+    private string SellNote(RecommendationEngine.SellPlan plan)
+    {
+        if (plan.WinNow is not double now || plan.WinAfter is not double after || Snapshot is not { } s)
+            return plan.Note;
+        var stood = TenWinOdds.LastStandUsed(s, _battles.Recent(40));
+        var ten = TenWinOdds.For(s, now, stood) is { } a && TenWinOdds.For(s, after, stood) is { } b ? $" · 10승 {a.Chance:P0} → {b.Chance:P0}" : "";
+        return $"{plan.Note} · 승률 {now:P0} → {after:P0}{ten}";
     }
 
     private long _sellTransformMs, _sellTransformRuns, _sellTransformHits;
@@ -1498,6 +1525,7 @@ public partial class AdvisorViewModel : ObservableObject
     /// <summary>나중에 붙는 "팔아서 바꾸기" 추천(촉매 …): 게임 화면 창 "팔기 추천".</summary>
     private List<string> _sellNotes = new();
     private string _sellAction = "";
+    private bool _sellPending;
     private long _forecastHits;
 
     /// <summary>

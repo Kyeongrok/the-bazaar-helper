@@ -232,7 +232,8 @@ public sealed class OwnedRow
         WhereText = card.IsSkill ? "스킬" : card.Section == "Stash" ? presenter.Term("Stash") : "보드";
         TierBrush = OptionRow.TierColor(card.Tier);
         RoleText = advice.SellCandidate ? "팔아도 됨" : advice.RoleInTarget ?? (advice.Value > 0 ? "다른 빌드용" : "");
-        ToolTip = advice.SellCandidate ? $"{Name}: 팔아도 됨\n{advice.SellReason}" : "클릭하면 bazaardb.gg에서 보기";
+        ToolTip = advice.SellCandidate ? $"{Name}: 팔아도 됨\n{advice.SellReason}"
+            : advice.SellReason.Length > 0 ? $"{Name}: 남기기\n{advice.SellReason}\n클릭하면 bazaardb.gg에서 보기" : "클릭하면 bazaardb.gg에서 보기";
         RoleBrush = advice.SellCandidate ? "#F47067" : advice.RoleInTarget is null ? "#777777" : "#2EA043";
         DbUrl = CardPresenter.DbUrl(card.DisplayName, card.Type);
     }

@@ -554,6 +554,8 @@ internal sealed class ScoreOverlay
         var busy = "";
         var arrange = new List<string>();
         var sellPlan = new List<string>();
+        var sellPending = false;
+        var roomOrder = new List<string>();
         var rerollBest = "";
         var rerollNo = "";
         string comboStatus = "", comboText = "";
@@ -672,6 +674,11 @@ internal sealed class ScoreOverlay
                 }
                 continue;
             }
+            if (parts[0] == "#roomorder")
+            {
+                roomOrder = parts.Skip(1).Where(x => x.Length > 0).ToList();
+                continue;
+            }
             if (parts[0] == "#sellorder")
             {
                 sellOrder = parts.Skip(1).Where(x => x.Length > 0).ToList();
@@ -706,6 +713,11 @@ internal sealed class ScoreOverlay
             if (parts[0] == "#rerollbest")
             {
                 rerollBest = parts.Length > 1 ? parts[1] : "+";
+                continue;
+            }
+            if (parts[0] == "#sellpending")
+            {
+                sellPending = true;
                 continue;
             }
             if (parts[0] == "#sellplan")
@@ -879,7 +891,9 @@ internal sealed class ScoreOverlay
         _busy = busy;
         _arrange = arrange;
         _sellPlan = sellPlan;
+        SellPending = sellPending;
         SellOrder = sellOrder;
+        RoomOrder = roomOrder;
         RerollBest = rerollBest;
         _rerollNo = rerollNo;
         _comboStatus = comboStatus;
@@ -1013,6 +1027,14 @@ internal sealed class ScoreOverlay
 
     /// <summary>팔기 추천을 진행 중(보관함 열기 → 대상 맨 왼쪽 → 팔기).</summary>
     public bool Selling { get; set; }
+
+    /// <summary>앱이 팔기 추천(촉매)을 아직 계산 중.</summary>
+    public bool SellPending { get; private set; }
+
+    /// <summary>자동 진행용: 지금 팔기 추천(없으면 빈 글).</summary>
+    public string SellPlanKey => _sellPlan.Count == 2 ? string.Join("|", _sellPlan) : "";
+
+    public void RequestSell() => _sellRequest = _sellPlan.ToList();
 
     public List<string>? TakeSellRequest()
     {
@@ -2380,6 +2402,9 @@ internal sealed class ScoreOverlay
 
     /// <summary>자리가 없을 때 먼저 팔 내 아이템(InstanceId, 앱이 정한 순서: 보관함 · 값 낮은 것부터).</summary>
     public List<string> SellOrder { get; private set; } = new();
+
+    /// <summary>자동 진행 때만: 자리가 없고 팔 것이 정해지지 않았으면 비울 보관함 아이템(값이 낮은 순).</summary>
+    public List<string> RoomOrder { get; private set; } = new();
 
     /// <summary>번호 rank 의 선택지가 지금 받을 수 있는 아이템이면 (InstanceId, 칸 수). 아니면 null.</summary>
     public (string Id, int Size)? OfferedItem(int rank)

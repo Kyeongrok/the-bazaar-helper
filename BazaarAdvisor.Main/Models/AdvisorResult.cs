@@ -119,6 +119,12 @@ public sealed class OptionAdvice
     /// <summary>목표 빌드 재료 가산점(6일차부터 커짐). 배치에 바로 안 들어가도 보관함에 모아 둘 이유.</summary>
     public double TargetPull { get; init; }
 
+    /// <summary>보드에 놓지 않고 변화시켜 쓰는 값으로 매긴 것(촉매 · 시약): 배치에 안 들어가도 살 이유가 있다.</summary>
+    public bool ForTransform { get; init; }
+
+    /// <summary>공짜로 받는 것이면 팔아서 얻는 값(전투력 환산). 아니면 0.</summary>
+    public double FreeWorth { get; init; }
+
     /// <summary>마우스를 올리면 보일 자세한 내용(예: 전투 예측의 상대 HP·피해·보드). 없으면 빈 문자열.</summary>
     public string Details { get; init; } = "";
 
@@ -157,10 +163,13 @@ public sealed class OwnedAdvice
     public double Value { get; init; }
 
     /// <summary>팔아도 되는 카드: 추천 배치에도 안 들어가고 목표 빌드·유력 빌드에도 안 쓰인다.</summary>
-    public bool SellCandidate { get; init; }
+    public bool SellCandidate { get; set; }
 
     /// <summary>팔아도 되는 이유(예: "목표 빌드에 안 쓰임 · 보드에 넣어도 전투력 −120").</summary>
-    public string SellReason { get; init; } = "";
+    public string SellReason { get; set; } = "";
+
+    /// <summary>보관 가치 − 팔아 받는 값(점수). 낮을수록 먼저 비운다. 보관함 아이템만.</summary>
+    public double KeepMargin { get; set; }
 
     /// <summary>보관함에 있는지.</summary>
     public bool InStash { get; init; }

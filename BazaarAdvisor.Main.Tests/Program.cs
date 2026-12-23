@@ -514,6 +514,53 @@ List<(int Day, OpponentInfo Opponent, bool Player)> Past(int same, int next) =>
 Check("승률 상대: 같은 날이 20명이면 그날만", RecommendationEngine.PickOpponents(Past(20, 15), 4, true) is { Count: 20 } only && only.All(o => o.Name == "same"));
 Check("승률 상대: 모자라면 앞뒤 하루도", RecommendationEngine.PickOpponents(Past(19, 15), 4, true).Count == 34);
 Check("배치 확인은 늘 앞뒤 하루", RecommendationEngine.PickOpponents(Past(20, 15), 4, false).Count == 35);
+// ── 보관함에 남길 것 ──
+Check("보관 가치: 오래 안 쓸수록 낮다", RecommendationEngine.KeepPoints(0, 0, -100, 10000, 0) > RecommendationEngine.KeepPoints(0, 0, -100, 10000, 2)
+    && RecommendationEngine.KeepPoints(0, 0, -100, 10000, 2) > RecommendationEngine.KeepPoints(0, 0, -100, 10000, 5));
+Check("보관 가치: 보드 힘의 10% 넘게 약해지면 다시 쓸 몫 0", RecommendationEngine.KeepPoints(0, 0, -1500, 10000, 0) == 0);
+Check("보관 가치: 빌드 재료 · 변화 몫은 날이 지나도 남는다", RecommendationEngine.KeepPoints(2, 150, -5000, 10000, 9) == 3.5);
+// ── 이벤트 보상 · 촉매(앱이 모르던 선택지) ──
+var rewardTmp = Path.GetTempFileName();
+File.WriteAllText(rewardTmp, """
+[{"Id":"gun","Type":"Item","InternalName":"Gun","StartingTier":"Bronze","Size":"Small","Localization":{"Title":{"Text":"Gun"}},
+  "Tiers":{"Bronze":{"Attributes":{"CooldownMax":4000,"DamageAmount":20,"Multicast":1}}},
+  "Abilities":{"0":{"Trigger":{"$type":"TTriggerOnCardFired"},"Action":{"$type":"TActionPlayerDamage","Target":{"$type":"TTargetPlayerRelative","TargetMode":"Opponent"}}}}},
+ {"Id":"coin","Type":"Item","InternalName":"Coin","StartingTier":"Bronze","Size":"Small","Localization":{"Title":{"Text":"Coin"}},"Tiers":{"Bronze":{"Attributes":{"BuyPrice":4}}}},
+ {"Id":"bar","Type":"Item","InternalName":"Bar","StartingTier":"Bronze","Size":"Small","Localization":{"Title":{"Text":"Bar"}},"Tiers":{"Bronze":{"Attributes":{"SellPrice":0,"Custom_0":100}}},
+  "Abilities":{"0":{"Trigger":{"$type":"TTriggerOnCardSold"},"Action":{"$type":"TActionPlayerModifyAttribute","AttributeType":"HealthMax","Operation":"Add",
+    "Value":{"$type":"TReferenceValueCardAttribute","AttributeType":"Custom_0","Target":{"$type":"TTargetCardSelf"}}}}}},
+ {"Id":"stash","Type":"EventEncounter","InternalName":"Stash","Localization":{"Title":{"Text":"Stash"}},
+  "Abilities":{"0":{"Trigger":{"$type":"TTriggerOnCardSelected"},"Action":{"$type":"TActionGameSpawnCards","SpawnContext":{"Groups":[{"Filters":[{"$type":"TSpawnFilterIdList","Ids":["coin"]}]}],"Limit":{"$type":"TFixedValue","Value":3}}}}}},
+ {"Id":"candy","Type":"EventEncounter","InternalName":"Candy","Localization":{"Title":{"Text":"Candy"}},
+  "Abilities":{"0":{"Trigger":{"$type":"TTriggerOnCardSelected"},"Action":{"$type":"TActionGameSpawnCards","SpawnContext":{"Groups":[{"Filters":[{"$type":"TSpawnFilterIdList","Ids":["bar"]}]}],"Limit":{"$type":"TFixedValue","Value":2}}}}}},
+ {"Id":"forge","Type":"EncounterStep","InternalName":"Forge","Localization":{"Title":{"Text":"Forge"}},
+  "Abilities":{"0":{"Trigger":{"$type":"TTriggerOnCardSelected"},"Action":{"$type":"TActionPlayerModifyAttribute","AttributeType":"Gold","Operation":"Add",
+    "Value":{"$type":"TReferenceValueCardCount","Target":{"$type":"TTargetCardSection","TargetSection":"AbsolutePlayerHandAndStash"},"Modifier":{"ModifyMode":"Multiply","Value":{"$type":"TFixedValue","Value":2}}}}}}},
+ {"Id":"leave","Type":"EncounterStep","InternalName":"Leave","Localization":{"Title":{"Text":"Leave"}}},
+ {"Id":"riddle","Type":"EncounterStep","InternalName":"Riddle","Localization":{"Title":{"Text":"Riddle"}},
+  "Abilities":{"0":{"Trigger":{"$type":"TTriggerOnCardSelected"},"Action":{"$type":"TActionSomethingNew"}}}}]
+""");
+{
+    var rewards = new RecommendationEngine(new BattleSimulator(new CardDatabase(rewardTmp))) { DeferSellTransform = true };
+    CardInfo Pick(string id, string type) => new() { Id = "o-" + id, TemplateId = id, Name = id, Type = type };
+    var at = new GameSnapshot
+    {
+        InRun = true, Hero = "Mak", Day = 3, State = "Encounter", Attributes = new() { ["Gold"] = 5, ["HealthMax"] = 500, ["Health"] = 500, ["Level"] = 5 },
+        Board = new() { new() { Id = "g", TemplateId = "gun", Name = "Gun", InternalName = "Gun", Type = "Item", Tier = "Bronze", Size = "Small", Socket = 0 } },
+        Selection = new() { Pick("stash", "EventEncounter"), Pick("candy", "EventEncounter"), Pick("forge", "EncounterStep"), Pick("leave", "EncounterStep"), Pick("riddle", "EncounterStep") },
+    };
+    var seen = rewards.Analyze(at, new BuildCatalogService().Get("Mak")!).Options.ToDictionary(o => o.Card.TemplateId!);
+    Check("이벤트: 전투에 못 쓰는 선물은 팔아 받는 골드로(3개)", seen["stash"].PowerGain is > 0, $"{seen["stash"].PowerGain}");
+    Check("이벤트: 팔면 최대 체력 +100 인 것 2개 = 그 체력 값", seen["candy"].PowerGain is >= 100, $"{seen["candy"].PowerGain}");
+    Check("이벤트: 가진 아이템 1개 × 2골드", seen["forge"].PowerGain is > 0 && string.Join("", seen["forge"].Reasons).Contains("골드 +2"), string.Join("/", seen["forge"].Reasons));
+    at.State = "Loot"; at.SelectionIsFree = true;
+    at.Selection = new() { new() { Id = "o-coin", TemplateId = "coin", Name = "Coin", InternalName = "Coin", Type = "Item", Tier = "Bronze", Size = "Small" } };
+    var loot = rewards.Analyze(at, new BuildCatalogService().Get("Mak")!).Options.Single();
+    Check("전리품: 공짜면 못 쓰는 것도 판 골드만큼 +", loot.PowerGain is > 0 && loot.Score > 0, $"{loot.PowerGain} {string.Join("/", loot.Reasons)}");
+    Check("이벤트: 하는 일이 없으면 0", seen["leave"].PowerGain == 0);
+    Check("이벤트: 모르는 효과는 0 이 아니라 모름", seen["riddle"].PowerGain is null && string.Join("", seen["riddle"].Reasons).Contains("모름"));
+}
+File.Delete(rewardTmp);
 Console.WriteLine($"{passed} passed, {failures} failed");
 return failures == 0 ? 0 : 1;
 

@@ -14,6 +14,9 @@ public sealed partial class RecommendationEngine
 {
     internal const double PowerPerPoint = 100;
 
+    /// <summary>앱이 효과를 계산하지 못한 선택지의 설명.</summary>
+    public const string UnknownEffect = "모름 — 앱이 효과를 계산하지 못한 선택지(0점은 낮다는 뜻이 아님)";
+
     /// <summary>배치 다듬기에서 가이드 가치 · 시너지 쌍에 주는 몫(전투력 대비 동점 가르기).</summary>
     private const double GuideTieBreak = 0.01;
 
@@ -105,6 +108,9 @@ public sealed partial class RecommendationEngine
     private List<OptionAdvice> AddCombatCore(GameSnapshot snapshot, List<OptionAdvice> options, Func<string, string> cardName, bool levelUp)
     {
         var pulls = new Dictionary<CardInfo, double>(ReferenceEqualityComparer.Instance);
+        // 보드에 놓지 않고 변화시켜 쓰는 값으로 매긴 것(촉매 · 시약).
+        var transforms = new HashSet<CardInfo>();
+        var freeWorth = new Dictionary<CardInfo, double>(ReferenceEqualityComparer.Instance);
         var board = snapshot.Board.Where(c => c.IsItem).OrderBy(c => c.Socket ?? 99).ToList();
         var skills = snapshot.Skills.ToList();
         var filledText = "";
@@ -189,19 +195,15 @@ public sealed partial class RecommendationEngine
             }
             // 이벤트 선택지가 고르는 즉시 하는 일(아이템 지급 · 업그레이드 · 인챈트 · 변환 · 수치 변경). 카드를 나눠 주는 부분이 함께 있으면 더한다.
             if (!card.IsItem && !card.IsSkill &&
-                (_simulator.Database.FindById(card.TemplateId) ?? _simulator.Database.Find(card.DisplayName)) is { Type: "EncounterStep" } stepEntry)
+                (_simulator.Database.FindById(card.TemplateId) ?? _simulator.Database.Find(card.DisplayName)) is { } stepEntry &&
+                stepEntry.Type is "EncounterStep" or "EventEncounter")
             {
                 valuer ??= new EventValuer(_simulator, snapshot, board, skills, baseline);
-                if (valuer.StepEffects(stepEntry, card.Tier, cardName) is { } step)
+                // 카드를 보여 주는 부분이 있으면 아래 이벤트 계산에서 함께 더한다(그림 줄 · 기록 보정도 거기서).
+                if (valuer.Immediate(stepEntry, card.Tier, cardName) is { } step && !valuer.Deals(stepEntry, card.Tier) && !(Math.Abs(step.Gain) < 0.5 && _simulator.IsUpgrade(card)))
                 {
                     var stepGain = step.Gain;
                     var stepText = step.Text;
-                    if ((valuer.Evaluate(stepEntry, card.Tier) ?? valuer.EvaluateDeal(stepEntry, card.Tier, 0)) is { } dealt)
-                    {
-                        valuer.ResetRules();
-                        stepGain += dealt.Expected;
-                        stepText += $" · 카드 받기 기대 {(dealt.Expected >= 0 ? "+" : "−")}{Math.Abs(dealt.Expected):0}(후보 {dealt.PoolSize}개)";
-                    }
                     var full = $"전투력 {(stepGain >= 0 ? "+" : "−")}{Math.Abs(stepGain):0} ({stepText})";
                     rescored.Add((option, option.Score + PowerScore(stepGain), stepGain, full, new List<CardInfo>()));
                     continue;
@@ -243,6 +245,13 @@ public sealed partial class RecommendationEngine
                     rawGains[option.Card] = ev.Expected;
                     var expected = ev.Expected > 0 ? ev.Expected * factor : ev.Expected;
                     var evText = $"기대 전투력 {(expected >= 0 ? "+" : "−")}{Math.Abs(expected):0} ({how})" + (feedback is null ? "" : $" · {feedback}");
+                    // 고르는 즉시 같이 받는 것(골드 · 경험치 · 아이템 …). 기록 보정은 카드 부분에만.
+                    if (valuer.Immediate(eventEntry, card.Tier, cardName) is { } extra)
+                    {
+                        expected += extra.Gain;
+                        if (extra.Text.Length > 0)
+                            evText += $" · 바로 받는 것 {(extra.Gain >= 0 ? "+" : "−")}{Math.Abs(extra.Gain):0}({extra.Text})";
+                    }
                     // 비싸게 사 주는 상인: 보관함에 노는(목표 빌드 재료가 아닌) 아이템을 팔면 더 받는 골드.
                     var sellable = snapshot.Stash.Where(c => c.IsItem && (_targetPull?.Invoke(c).Item1 ?? 0) <= 0)
                         .Select(c => (Card: c, Bonus: MerchantTrade.SellBonus(eventEntry, c))).Where(x => x.Bonus > 0).ToList();
@@ -295,12 +304,15 @@ public sealed partial class RecommendationEngine
             }
             if (!card.IsItem && !card.IsSkill)
             {
-                rescored.Add((option, option.Score, null, "", new List<CardInfo>()));
+                // 하는 일이 없는 것(계속 · 떠나기)은 0, 할 줄 모르는 것은 "모름"으로 남긴다(0 과 섞이지 않게).
+                var plain = _simulator.Database.FindById(card.TemplateId) is { } e0 && e0.SelectionContext is null && e0.Behavior is null &&
+                            (e0.Abilities is not { ValueKind: JsonValueKind.Object } a0 || !a0.EnumerateObject().Any());
+                rescored.Add((option, option.Score, plain ? 0 : null, plain ? "바로 얻는 것 없음" : UnknownEffect, new List<CardInfo>()));
                 continue;
             }
 
             // 가진 아이템과 같은 아이템 · 같은 등급이면 사서 합쳐 한 단계 올라간다(칸을 차지하지 않는다).
-            if (card.IsItem && MergeUpgrade(board, skills, snapshot.Stash, card, baseline, cardName) is { } merge)
+            if (card.IsItem && (valuer ??= new EventValuer(_simulator, snapshot, board, skills, baseline)).TransformWorth(card) < 0.5 && MergeUpgrade(board, skills, snapshot.Stash, card, baseline, cardName) is { } merge)
             {
                 rescored.Add((option, option.Score + PowerScore(merge.Gain), merge.Gain, merge.Text, new List<CardInfo>()));
                 continue;
@@ -362,6 +374,24 @@ public sealed partial class RecommendationEngine
                 gain += future.Value;
                 text += future.Text;
             }
+            // 촉매 · 시약: 사서 바로 쓰는 값보다 바꿔서 얻는 값이 크면 그쪽으로 본다(사용자 "막은 촉매로 시약을 변화시킬 수 있는데").
+            if (card.IsItem && (valuer ??= new EventValuer(_simulator!, snapshot, board, skills, baseline)).TransformWorth(card) is var changed && changed > Math.Max(0, gain))
+            {
+                gain = changed;
+                transforms.Add(card);
+                text = $"변화시켜 쓰면 기대 전투력 +{changed:0} (보드에 놓는 것보다 나음)";
+            }
+            // 공짜(전리품 · 이벤트 선물)면 보드에 못 써도 팔아서 골드로 남는다: 예전엔 금괴도 −1.4점 "사지 마세요"였다.
+            if (card.IsItem && (snapshot.SelectionIsFree || snapshot.State == "Loot") && valuer.SellWorth(card) is var sold && sold > 0)
+            {
+                freeWorth[card] = sold;
+                if (sold > gain)
+                {
+                    gain = sold;
+                    transforms.Remove(card);
+                    text = $"공짜 — 보드엔 안 쓰고 팔면 골드로 전투력 +{sold:0} 몫";
+                }
+            }
             // 가이드 빌드 가산점: 지금 보드에서 안 쓰이는 스킬이면 그 빌드로 갈 때만 쓸모 있으니 30%만.
             var score = (idleSkill ? option.Score * 0.3 : option.Score) + PowerScore(gain);
             var (pull, pullBuild) = _targetPull?.Invoke(card) ?? (0, null);
@@ -413,6 +443,8 @@ public sealed partial class RecommendationEngine
                 PowerGain = r.Gain,
                 PredictedRaw = rawGains.TryGetValue(r.Advice.Card, out var raw) ? raw : null,
                 TargetPull = pulls.TryGetValue(r.Advice.Card, out var tp) ? tp : 0,
+                ForTransform = transforms.Contains(r.Advice.Card),
+                FreeWorth = freeWorth.GetValueOrDefault(r.Advice.Card),
                 Details = details.TryGetValue(r.Advice.Card, out var d) ? d
                     : eventDetails.TryGetValue(r.Advice.Card, out var ed) ? ed : "",
                 Replaces = r.Replaces,
@@ -746,7 +778,9 @@ public sealed partial class RecommendationEngine
         SellTransformPlans(snapshot, cardName).Select(p => p.Note).ToList();
 
     /// <summary>팔아서 바꾸기 메모와, 추천이면 팔 카드 · 맨 왼쪽에 둘 카드(이 스냅숏의 InstanceId).</summary>
-    public sealed record SellPlan(string Note, string? SellerId, string? TargetId);
+    /// <param name="WinNow">지금 보드로 과거 상대들을 이길 확률(모르면 null).</param>
+    /// <param name="WinAfter">바꾼 뒤(결과 다섯 경우 평균) 이길 확률.</param>
+    public sealed record SellPlan(string Note, string? SellerId, string? TargetId, double? WinNow = null, double? WinAfter = null);
 
     private List<SellPlan> SellTransformPlans(GameSnapshot snapshot, Func<string, string> cardName)
     {
@@ -761,7 +795,7 @@ public sealed partial class RecommendationEngine
             snapshot.Skills.Select(c => new { c.TemplateId, c.Tier }),
             snapshot.Day, snapshot.Hero ?? "",
         });
-        List<(string Note, string? Seller, string? Target)> computed;
+        List<(string Note, string? Seller, string? Target, double? WinNow, double? WinAfter)> computed;
         lock (s_sellTransformCache)
             s_sellTransformCache.TryGetValue(key, out computed!);
         if (computed is null)
@@ -777,14 +811,14 @@ public sealed partial class RecommendationEngine
         // 저장은 카드 종류(TemplateId)로: 이 스냅숏의 카드(InstanceId)로 되돌린다.
         var cards = snapshot.Stash.Concat(snapshot.Board).Where(c => c.IsItem).ToList();
         string? Id(string? template) => template is null ? null : cards.FirstOrDefault(c => c.TemplateId == template)?.Id;
-        return computed.Select(x => new SellPlan(x.Note, Id(x.Seller), Id(x.Target))).ToList();
+        return computed.Select(x => new SellPlan(x.Note, Id(x.Seller), Id(x.Target), x.WinNow, x.WinAfter)).ToList();
     }
 
-    private static readonly Dictionary<string, List<(string Note, string? Seller, string? Target)>> s_sellTransformCache = new();
+    private static readonly Dictionary<string, List<(string Note, string? Seller, string? Target, double? WinNow, double? WinAfter)>> s_sellTransformCache = new();
 
-    private List<(string Note, string? Seller, string? Target)> SellTransformNotesCore(GameSnapshot snapshot, Func<string, string> cardName)
+    private List<(string Note, string? Seller, string? Target, double? WinNow, double? WinAfter)> SellTransformNotesCore(GameSnapshot snapshot, Func<string, string> cardName)
     {
-        var notes = new List<(string Note, string? Seller, string? Target)>();
+        var notes = new List<(string Note, string? Seller, string? Target, double? WinNow, double? WinAfter)>();
         if (_simulator is null)
             return notes;
         var board = snapshot.Board.Where(c => c.IsItem).OrderBy(c => c.Socket ?? 99).ToList();
@@ -797,17 +831,24 @@ public sealed partial class RecommendationEngine
         {
             if (valuer.SellTransform(seller) is not { } t)
                 continue;
+            double? winNow = null, winAfter = null;
+            if (t.Expected > 0 && valuer.LastOutcomes is { Count: > 0 } outcomes &&
+                Gauntlet(_simulator, snapshot, board, snapshot.Skills, "변화 전 승률", playersOnly: true) is { } before)
+            {
+                winNow = before.Average(f => f?.WinChance ?? 0.5);
+                winAfter = outcomes.Average(o => Gauntlet(_simulator, snapshot, o, snapshot.Skills, "변화 뒤 승률", playersOnly: true)!.Average(f => f?.WinChance ?? 0.5));
+            }
             var name = cardName(seller.DisplayName);
             var target = cardName(t.Target.DisplayName);
             var leftmost = board.FirstOrDefault() == t.Target ? "(이미 맨 왼쪽)"
                 : board.Contains(t.Target) ? "맨 왼쪽으로 옮긴 뒤"
                 : "보관함에서 보드 맨 왼쪽에 올린 뒤(자리가 없으면 잠깐 하나를 보관함으로)";
             var upside = t.BestEntry is null ? "" : $", 최고 {cardName(t.BestEntry.Name)} {(t.Upside >= 0 ? "+" : "−")}{Math.Abs(t.Upside):0}";
-            var bonus = t.Bonus is null ? "" : $" + {cardName(t.Bonus.Split(" 획득")[0])}{t.Bonus[t.Bonus.IndexOf(" 획득", StringComparison.Ordinal)..]}";
+            var bonus = t.Bonus is null ? "" : t.Bonus.Contains(" 획득") ? $" + {cardName(t.Bonus.Split(" 획득")[0])}{t.Bonus[t.Bonus.IndexOf(" 획득", StringComparison.Ordinal)..]}" : $" + {t.Bonus}";
             notes.Add(t.Expected > 0
                 ? ($"{name} 팔기 추천: {target}을(를) {leftmost} {name}을(를) 팔면 같은 크기 무작위 아이템으로 바뀜{bonus} — 기대 전투력 +{t.Expected:0} (좋아질 확률 {t.Chance:P0}{upside}, 후보 {t.PoolSize}개)",
-                   seller.TemplateId, t.Target.TemplateId)
-                : ($"{name}: 지금은 팔아서 바꿔도 손해 — 가장 나은 대상 {target}도 기대 전투력 −{Math.Abs(t.Expected):0} (좋아질 확률 {t.Chance:P0}{upside})", null, null));
+                   seller.TemplateId, t.Target.TemplateId, winNow, winAfter)
+                : ($"{name}: 지금은 팔아서 바꿔도 손해 — 가장 나은 대상 {target}도 기대 전투력 −{Math.Abs(t.Expected):0} (좋아질 확률 {t.Chance:P0}{upside})", null, null, null, null));
         }
         return notes;
     }

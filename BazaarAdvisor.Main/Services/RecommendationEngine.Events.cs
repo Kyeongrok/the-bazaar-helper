@@ -137,6 +137,14 @@ public sealed partial class RecommendationEngine
             LastOffers = new();
         }
 
+        /// <summary>카드를 보여 주거나 나눠 주는 선택지인가.</summary>
+        public bool Deals(CardEntry entry, string? tier)
+        {
+            var deals = (Evaluate(entry, tier) ?? EvaluateDeal(entry, tier, 0)) is not null;
+            ResetRules();
+            return deals;
+        }
+
         /// <summary>고르면 카드를 나눠 주는 단계(예: "무료 스킬 고르기", "무작위 스킬"). 능력의 SpawnContext로 평가한다.</summary>
         public (double Expected, List<(CardEntry Entry, double Value)> Best, int PoolSize, int Pick)? EvaluateDeal(CardEntry entry, string? tier, int depth)
         {
@@ -195,7 +203,7 @@ public sealed partial class RecommendationEngine
                         weighted.Add((e, dup.Gain, weight * rep / reps, budget is null || _freeShop ? 0 : MerchantTrade.Price(_merchant, BuyPrice(e, dup.Tier))));
                         continue;
                     }
-                    weighted.Add((e, Value(e, allowedTier, depth), weight * rep / reps,
+                    weighted.Add((e, budget is null ? FreeWorth(e, allowedTier, depth).Value : Value(e, allowedTier, depth), weight * rep / reps,
                         budget is null || _freeShop ? 0 : MerchantTrade.Price(_merchant, BuyPrice(e, TierFor(e, allowedTier) ?? e.StartingTier ?? "Bronze"))));
                 }
             }
@@ -370,24 +378,31 @@ public sealed partial class RecommendationEngine
             try
             {
                 if (entry.Type == "Item")
-                    value = Math.Max(ItemGain(card), SellBuff(entry, card.Tier)?.Gain ?? double.MinValue);
+                    value = Math.Max(Math.Max(ItemGain(card), SellBuff(entry, card.Tier)?.Gain ?? double.MinValue), Math.Max(SellEffect(entry, card.Tier) ?? double.MinValue, TransformWorth(card)));
                 else if (entry.Type == "Skill")
                     value = (Inert(entry) ? 0 : SkillFloor) + Math.Max(0, _sim.Run(_board, _skills.Append(card)).Power - _baseline.Power);
                 else if (entry.Type == "CombatEncounter" &&
                          FightForecast.Predict(_sim, _db, _snapshot, card) is { } fight)
                     value = fight.Win is null ? 0 : 1200 * fight.WinChance - 600;
-                else if (_sim.IsUpgrade(card))
-                    value = _sim.Run(_board, _skills, upgrade: card).Power - _baseline.Power;
-                else if (StatChange(entry) is { } stat)
-                    value = stat.Gain;
-                else if (Pedestal(entry, n => n) is { } pedestal)
-                    value = pedestal.Gain;
-                else if (depth < 2 && StepEffects(entry, tier, n => n, depth) is { } step)
-                    value = step.Gain;
-                else if (depth < 2 && Evaluate(entry, tier, depth + 1) is { } inner)
-                    value = inner.Expected;
-                else if (depth < 2 && EvaluateDeal(entry, tier, depth + 1) is { } dealt)
-                    value = dealt.Expected;
+                else
+                {
+                    // 한 선택지가 여러 가지를 같이 줄 수 있다(골드 + 전리품, 경험치 + 아이템 …): 하나만 세지 않고 다 더한다.
+                    var now = depth < 2 ? Immediate(entry, tier, n => n, depth) : StatChange(entry);
+                    var known = now is not null;
+                    value = now?.Gain ?? 0;
+                    if (Math.Abs(value) < 0.5 && _sim.IsUpgrade(card))
+                    {
+                        value = _sim.Run(_board, _skills, upgrade: card).Power - _baseline.Power;
+                        known = true;
+                    }
+                    if (depth < 2 && (Evaluate(entry, tier, depth + 1) ?? EvaluateDeal(entry, tier, depth + 1)) is { } inner)
+                    {
+                        value += inner.Expected;
+                        known = true;
+                    }
+                    if (!known && Pedestal(entry, n => n) is { } pedestal)
+                        value = pedestal.Gain;
+                }
             }
             catch
             {
@@ -395,6 +410,78 @@ public sealed partial class RecommendationEngine
             }
             _cache[key] = value;
             return value;
+        }
+
+        /// <summary>고르는 즉시 일어나는 일 전부(아이템 받기 · 강화 · 인챈트 … + 골드 · 경험치 · 체력 …). 없으면 null.</summary>
+        public (double Gain, string Text)? Immediate(CardEntry entry, string? tier, Func<string, string> cardName, int depth = 0)
+        {
+            var step = StepEffects(entry, tier, cardName, depth);
+            var stat = StatChange(entry);
+            // 강화 대상을 단계 계산이 못 읽었으면 전투 계산으로 본다(고대 로켓 바치기: 강화 + 경험치).
+            if (step is null && stat is not null)
+            {
+                var card = new CardInfo { TemplateId = entry.Id, Name = entry.Name, InternalName = entry.Name, Type = entry.Type, Tier = TierFor(entry, tier), Size = entry.Size };
+                if (_sim.IsUpgrade(card) && _sim.Run(_board, _skills, upgrade: card).Power - _baseline.Power is var up && Math.Abs(up) >= 0.5)
+                    step = (up, $"아이템 강화 {(up >= 0 ? "+" : "−")}{Math.Abs(up):0}");
+            }
+            if (step is null || stat is null)
+                return step ?? stat;
+            return (step.Value.Gain + stat.Value.Gain, string.Join(" · ", new[] { step.Value.Text, stat.Value.Text }.Where(t => t.Length > 0)));
+        }
+
+        /// <summary>평가 중인 카드 자신의 수치("팔면 이 카드의 Custom_0 만큼 …" 참조에 쓴다).</summary>
+        private IReadOnlyDictionary<string, double>? _self;
+
+        /// <summary>
+        /// "팔면 …" 효과의 전투력(초콜릿 바: 최대 체력, 껌볼 · 잿불: 내 아이템 강화 …) + 판매 골드. 효과가 없거나 조건이 붙었으면 null.
+        /// </summary>
+        private double? SellEffect(CardEntry entry, string? tier)
+        {
+            var t = TierFor(entry, tier) ?? "Bronze";
+            var outer = _self;
+            _self = entry.Attributes(t, null).ToDictionary(a => a.Key, a => (double)a.Value);
+            try
+            {
+                var step = StepEffects(entry, t, n => n, 2, Sold);
+                var stat = StatChange(entry, Sold);
+                return step is null && stat is null ? null
+                    : (step?.Gain ?? 0) + (stat?.Gain ?? 0) + SellGold(entry, t) * GoldPower;
+            }
+            finally
+            {
+                _self = outer;
+            }
+        }
+
+        private const string Selected = "TTriggerOnCardSelected", Sold = "TTriggerOnCardSold";
+
+        /// <summary>판매가: 데이터에 적힌 값(0 이면 0), 안 적혔으면 구매가의 절반.</summary>
+        private static int SellGold(CardEntry entry, string tier)
+        {
+            var listed = CardEntry.TierOrder.TakeWhile(t => t != tier).Append(tier)
+                .Any(t => entry.Tiers.TryGetValue(t, out var a) && a.ContainsKey("SellPrice"));
+            return listed ? SellPrice(entry, tier) : Math.Max(1, BuyPrice(entry, tier) / 2);
+        }
+
+        /// <summary>공짜 전리품을 받아서 팔기만 해도 얻는 값(판 골드 · 팔 때 효과).</summary>
+        public double SellWorth(CardInfo card)
+        {
+            if ((_db.FindById(card.TemplateId) ?? _db.Find(card.DisplayName)) is not { Type: "Item" } entry)
+                return 0;
+            var tier = TierFor(entry, card.Tier) ?? "Bronze";
+            var gold = card.Attributes.TryGetValue("SellPrice", out var listed) ? listed : SellGold(entry, tier);
+            return Math.Max(gold * GoldPower, SellEffect(entry, tier) ?? 0);
+        }
+
+        /// <summary>공짜로 받는 카드의 값: 보드에 못 써도 팔면 골드(그때는 여러 장이 그대로 더해진다).</summary>
+        private (double Value, bool Adds) FreeWorth(CardEntry entry, string? tier, int depth)
+        {
+            var value = Value(entry, tier, depth);
+            if (entry.Type != "Item")
+                return (value, false);
+            var t = TierFor(entry, tier) ?? "Bronze";
+            var sell = Math.Max(SellGold(entry, t) * GoldPower, SellEffect(entry, t) ?? 0);
+            return sell >= value ? (sell, true) : (value, false);
         }
 
         // 전투 밖 능력치의 전투력 환산(어림): 골드 1 ≈ 30, 수입 +1 ≈ 남은 날 × 30, 경험치 1 ≈ 40, 최대 체력 1 ≈ 0.5(버티기와 같게).
@@ -410,6 +497,13 @@ public sealed partial class RecommendationEngine
         }
         private const double ExperiencePower = 40;
         private const double HealthMaxPower = 0.5;
+        private const double PrestigePower = 300;
+
+        /// <summary>오늘 · 다음 전투에만 듣는 효과는 이만큼만 친다(어림).</summary>
+        private const double OneDayShare = 0.35;
+
+        private static bool Conditional(JsonElement ability) =>
+            ability.TryGetProperty("Prerequisites", out var pre) && pre.ValueKind == JsonValueKind.Array && pre.GetArrayLength() > 0;
 
         /// <summary>NPC 전투를 이기면 받는 골드 · 경험치의 전투력(사용자 "경험치 4 주는 걸 고려 안 하는 것 같아 npc 말야").
         /// 이 경험치로 바로 레벨업하면(최대 체력 · 레벨업 보상을 지금 받음) 조금 더 얹는다.</summary>
@@ -423,19 +517,23 @@ public sealed partial class RecommendationEngine
         /// 고르면 내 능력치가 바뀌는 선택지(재생 팅크: 레벨×3 재생, 개인 트레이너: 최대 체력, 대출: 골드 …).
         /// 바뀐 능력치로 전투를 다시 돌려(재생 회복, "내 재생만큼" 같은 참조까지) 전투력 차이를 보고, 골드·경험치는 어림값을 더한다.
         /// </summary>
-        public (double Gain, string Text)? StatChange(CardEntry entry)
+        public (double Gain, string Text)? StatChange(CardEntry entry, string when = Selected)
         {
             if (entry.Abilities is not { ValueKind: JsonValueKind.Object } abilities)
                 return null;
-            var stats = new Dictionary<string, int>(_snapshot.Attributes);
+            // 기준 전투력과 같은 플레이어 정보에서 바뀐 만큼만 달라야 한다(예상 받는 피해 등이 빠지면 모든 이벤트가 같은 만큼 깎인다).
+            var same = BattleSimulator.AmbientPlayer ?? _snapshot.Attributes;
+            var stats = new Dictionary<string, int>(same);
             var deltas = new List<(string Attr, int Delta)>();
             foreach (var ability in abilities.EnumerateObject().Select(p => p.Value))
             {
                 if (ability.ValueKind != JsonValueKind.Object ||
                     !ability.TryGetProperty("Trigger", out var trigger) || trigger.ValueKind != JsonValueKind.Object ||
-                    Str(trigger, "$type") != "TTriggerOnCardSelected" ||
-                    !ability.TryGetProperty("Action", out var action) || action.ValueKind != JsonValueKind.Object)
+                    Str(trigger, "$type") != when || (when == Sold && Conditional(ability)) ||
+                    !ability.TryGetProperty("Action", out var root) || root.ValueKind != JsonValueKind.Object)
                     continue;
+                foreach (var action in Flatten(root))
+                {
                 // "재생 2 얻기"(명상 기법, TActionPlayerRegenApply · 기간 없음 = 영구 재생): 양은 카드의 RegenApplyAmount.
                 if (Str(action, "$type") == "TActionPlayerRegenApply" &&
                     !(action.TryGetProperty("Duration", out var rd) && rd.ValueKind == JsonValueKind.Object))
@@ -451,18 +549,20 @@ public sealed partial class RecommendationEngine
                 if (Str(action, "$type") != "TActionPlayerModifyAttribute")
                     continue;
                 var attr = Str(action, "AttributeType");
-                if (attr is null || !action.TryGetProperty("Value", out var value) || PlayerValue(value) is not double amount)
+                // Custom_N 은 이벤트가 진행 상황을 세는 값이라 전투력과 무관.
+                if (attr is null || attr.StartsWith("Custom", StringComparison.Ordinal) || !action.TryGetProperty("Value", out var value) || PlayerValue(value) is not double amount)
                     continue;
                 var delta = (int)Math.Round(Str(action, "Operation") == "Subtract" ? -amount : amount);
                 if (delta == 0)
                     continue;
                 stats[attr] = stats.GetValueOrDefault(attr) + delta;
                 deltas.Add((attr, delta));
+                }
             }
             if (deltas.Count == 0)
                 return null;
 
-            var gain = _sim.Run(_board, _skills, player: stats).Power - _baseline.Power;
+            var gain = _sim.Run(_board, _skills, player: stats).Power - _sim.Run(_board, _skills, player: same).Power;
             var remainingDays = Math.Max(1, 10 - _snapshot.Day);
             var parts = new List<string>();
             foreach (var (attr, delta) in deltas)
@@ -474,7 +574,9 @@ public sealed partial class RecommendationEngine
                     "Gold" => ("골드", delta * GoldPower),
                     "Income" => ("수입", delta * GoldPower * remainingDays),
                     "Experience" => ("경험치", delta * ExperiencePower),
-                    "Prestige" => ("명성", 0.0),
+                    // 명성은 앞으로 버틸 패배 수: 지면 일차만큼 깎이므로 오늘 한 번 질 만큼이면 300 (어림).
+                    "Prestige" => ("명성", delta * PrestigePower / Math.Max(1, _snapshot.Day)),
+                    "Shield" => ("다음 전투 보호막", delta * PowerWeights.Sustain * OneDayShare),
                     _ => ("", 0.0),
                 };
                 gain += extra;
@@ -575,7 +677,7 @@ public sealed partial class RecommendationEngine
         /// 아이템 수치 영구 변경(TActionCardModifyAttribute: 극대화 +25%, 판매가 +10 …). 바뀐 보드로 전투를 다시 돌린다.
         /// 대상: 맨 왼쪽(TTargetCardXMost)이면 그 아이템, 무작위면 후보 평균, 구역 전체(개수 없음)면 해당 아이템 모두.
         /// </summary>
-        public (double Gain, string Text)? StepEffects(CardEntry entry, string? tier, Func<string, string> cardName, int depth = 0)
+        public (double Gain, string Text)? StepEffects(CardEntry entry, string? tier, Func<string, string> cardName, int depth = 0, string when = Selected)
         {
             if (entry.Abilities is not { ValueKind: JsonValueKind.Object } abilities)
                 return null;
@@ -586,7 +688,7 @@ public sealed partial class RecommendationEngine
             {
                 if (ability.ValueKind != JsonValueKind.Object ||
                     !ability.TryGetProperty("Trigger", out var trigger) || trigger.ValueKind != JsonValueKind.Object ||
-                    Str(trigger, "$type") != "TTriggerOnCardSelected" ||
+                    Str(trigger, "$type") != when || (when == Sold && Conditional(ability)) ||
                     !ability.TryGetProperty("Action", out var root) || root.ValueKind != JsonValueKind.Object)
                     continue;
                 foreach (var action in Flatten(root))
@@ -594,7 +696,10 @@ public sealed partial class RecommendationEngine
                     if (StepAction(action, tier, cardName, depth) is not { } one)
                         continue;
                     any = true;
-                    gain += one.Gain;
+                    var today = action.TryGetProperty("Duration", out var lasts) && lasts.ValueKind == JsonValueKind.Object;
+                    gain += today ? one.Gain * OneDayShare : one.Gain;
+                    if (today)
+                        one.Text += "(잠깐)";
                     if (one.Text.Length > 0)
                         parts.Add(one.Text);
                 }
@@ -845,7 +950,11 @@ public sealed partial class RecommendationEngine
             if (!spawn.TryGetProperty("Groups", out var groups) || groups.ValueKind != JsonValueKind.Array)
                 return null;
             var count = spawn.TryGetProperty("Limit", out var lim) && lim.ValueKind == JsonValueKind.Object ? Math.Max(1, (int)Num(lim, "Value")) : 1;
-            var weighted = new List<(CardEntry Entry, double Value, double P)>();
+            if (spawn.TryGetProperty("Behaviors", out var behaviors) && behaviors.ValueKind == JsonValueKind.Array)
+                foreach (var b in behaviors.EnumerateArray())
+                    if (Str(b, "$type") == "TSpawnBehaviorTier" && !(b.TryGetProperty("IsNot", out var bn) && bn.ValueKind == JsonValueKind.True))
+                        tier = Items(b, "Tiers").Select(x => x.GetString()).LastOrDefault() ?? tier;
+            var weighted = new List<(CardEntry Entry, double Value, double P, bool Adds)>();
             foreach (var group in groups.EnumerateArray())
             {
                 if (!GroupAllowed(group))
@@ -853,14 +962,18 @@ public sealed partial class RecommendationEngine
                 var weight = group.TryGetProperty("RandomWeight", out var w) && w.ValueKind == JsonValueKind.Number && w.GetDouble() > 0 ? w.GetDouble() : 1;
                 var pool = Pool(group, tier).ToList();
                 foreach (var e in pool)
-                    weighted.Add((e, Value(e, tier, depth + 1), weight / pool.Count));
+                {
+                    var (v, adds) = FreeWorth(e, tier, depth + 1);
+                    weighted.Add((e, v, weight / pool.Count, adds));
+                }
             }
             if (weighted.Count == 0)
                 return null;
             var total = weighted.Sum(x => x.P);
-            var mean = weighted.Sum(x => x.Value * x.P) / total;
             double[] share = { 1, 0.6, 0.35 };
-            var value = Enumerable.Range(0, count).Sum(i => mean * (i < share.Length ? share[i] : 0.2));
+            var used = Enumerable.Range(0, count).Sum(i => i < share.Length ? share[i] : 0.2);
+            // 팔아서 쓰는 것(초콜릿 바 · 잔돈)은 칸을 나눠 쓰지 않으니 받은 만큼 다 친다.
+            var value = weighted.Sum(x => x.Value * x.P * (x.Adds ? count : used)) / total;
             var best = weighted.GroupBy(x => x.Entry.Id).Select(g => g.First().Entry).ToList();
             return (value, count, best.Count, best);
         }
@@ -1051,8 +1164,9 @@ public sealed partial class RecommendationEngine
             return best;
         }
 
-        public (CardInfo Target, double Expected, double Upside, double Chance, CardEntry? BestEntry, int PoolSize, string? Bonus)? SellTransform(CardInfo seller)
+        public (CardInfo Target, double Expected, double Upside, double Chance, CardEntry? BestEntry, int PoolSize, string? Bonus)? SellTransform(CardInfo seller, CardInfo? only = null, int sample = 40, CardInfo? without = null)
         {
+            LastOutcomes = new();
             var entry = _db.FindById(seller.TemplateId) ?? _db.Find(seller.DisplayName);
             if (entry?.Abilities is not { ValueKind: JsonValueKind.Object } abilities)
                 return null;
@@ -1072,45 +1186,137 @@ public sealed partial class RecommendationEngine
                 (CardInfo Target, double Expected, double Upside, double Chance, CardEntry? BestEntry, int PoolSize, string? Bonus)? best = null;
                 // 보드 아이템뿐 아니라 보관함 아이템도 잠깐 보드 맨 왼쪽에 올려 바꿀 수 있다(납 덩어리처럼 보관함에서 노는 것).
                 var stash = _snapshot.Stash.Where(c => c.IsItem && c.Tier != "Legendary" && c != seller && c.TemplateId != seller.TemplateId);
-                foreach (var target in _board.Where(c => c.IsItem && c.Tier != "Legendary").Concat(stash))
+                foreach (var target in only is not null ? new[] { only } : _board.Where(c => c.IsItem && c.Tier != "Legendary").Concat(stash).Where(c => c != without))
                 {
                     var fromStash = !_board.Contains(target);
                     var bonus = TransformBonus(target);
                     var bonusPower = (bonus?.Gold ?? 0) * GoldPower;
-                    var oldWorth = fromStash ? StashWorth(target) : 0;
+                    var (enchants, growth, extra) = ReagentBonus(target);
+                    bonusPower += growth;
+                    // 상점 물건(only)은 새로 생기는 것이라 바꾸기 전 값을 빼지 않는다(그 값은 부르는 쪽이 따로 견준다).
+                    var oldWorth = fromStash && only is null ? StashWorth(target) : 0;
                     var same = pool.Where(e => e.Size == target.Size && e.Id != target.TemplateId).ToList();
                     if (same.Count == 0)
                         continue;
-                    if (same.Count > 40)
+                    if (same.Count > sample)
                     {
-                        var step = same.Count / 40.0;
-                        same = Enumerable.Range(0, 40).Select(i => same[(int)(i * step)]).ToList();
+                        var step = same.Count / (double)sample;
+                        same = Enumerable.Range(0, sample).Select(i => same[(int)(i * step)]).ToList();
                     }
-                    var gains = same.Select(e =>
+                    var gains = same.Select((e, i) =>
                     {
+                        var enchant = enchants.Count > 0 ? enchants[i % enchants.Count] : null;
                         var replaced = new CardInfo
                         {
                             TemplateId = e.Id, Name = e.Name, InternalName = e.Name, Type = "Item",
                             Tier = TierFor(e, target.Tier), Size = e.Size,
+                            Enchantment = enchant is not null && HasEnchantment(e, enchant) ? enchant : null,
                         };
                         // 시뮬레이션이 폭주하는 카드(자기 증폭)가 평균을 망치지 않게 지금 힘의 2배로 자른다.
                         var raw = fromStash
                             ? StashWorth(replaced) - oldWorth
                             : _sim.Run(_board.Select(c => c == target ? replaced : c), _skills).Power - _baseline.Power;
                         var cap = Math.Max(500, _baseline.Power * 2);
-                        return (Entry: e, Gain: Math.Clamp(raw, -cap, cap) + bonusPower);
+                        return (Entry: e, Card: replaced, Gain: Math.Clamp(raw, -cap, cap) + bonusPower);
                     }).ToList();
                     var expected = gains.Average(g => g.Gain);
                     if (best is null || expected > best.Value.Expected)
                     {
                         var top = gains.MaxBy(g => g.Gain);
+                        var notes = new[]
+                        {
+                            bonus is { } b ? $"{b.Name} 획득(팔면 {b.Gold}골드 ≈ 전투력 {b.Gold * GoldPower:0})" : null, extra,
+                        }.Where(x => x is not null).ToList();
                         best = (target, expected, top.Gain, gains.Count(g => g.Gain > 0) / (double)gains.Count, top.Entry, same.Count,
-                            bonus is { } b ? $"{b.Name} 획득(팔면 {b.Gold}골드 ≈ 전투력 {bonusPower:0})" : null);
+                            notes.Count > 0 ? string.Join(" · ", notes) : null);
+                        // 승률로 다시 볼 대표 결과 다섯(나쁜 쪽부터 좋은 쪽까지 고르게).
+                        var sorted = gains.OrderBy(g => g.Gain).ToList();
+                        LastOutcomes = new[] { 0.1, 0.3, 0.5, 0.7, 0.9 }
+                            .Select(q => OutcomeBoard(target, sorted[(int)(q * sorted.Count)].Card, fromStash)).ToList();
                     }
                 }
                 return best;
             }
             return null;
+        }
+
+        /// <summary>마지막 <see cref="SellTransform"/> 이 고른 대상의 대표 결과 보드 다섯.</summary>
+        public List<List<CardInfo>> LastOutcomes { get; private set; } = new();
+
+        private List<CardInfo> OutcomeBoard(CardInfo target, CardInfo result, bool fromStash)
+        {
+            if (!fromStash)
+                return _board.Select(c => c == target ? result : c).ToList();
+            // 보관함에서 나온 것은 지금보다 셀 때만 보드에 쓴다.
+            var best = (Board: _board.ToList(), _baseline.Power);
+            foreach (var c in _board.Where(c => c.IsItem && c.Size == result.Size))
+            {
+                var next = _board.Select(b => b == c ? result : b).ToList();
+                var power = _sim.Run(next, _skills).Power;
+                if (power > best.Power)
+                    best = (next, power);
+            }
+            return best.Board;
+        }
+
+        private static readonly System.Text.RegularExpressions.Regex s_transformEnchant =
+            new(@"When this is transformed, Enchant it(?: with (\w+))?", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        private static readonly string[] s_anyEnchant = { "Heavy", "Turbo", "Shielded", "Restorative", "Toxic", "Mossy", "Fiery" };
+
+        /// <summary>
+        /// 시약은 변화될 때 결과물에 마법부여가 붙는다(구름 조각 → 터보, 독미나리 → 맹독 …). 게임 데이터의 능력에는 없고 설명 글에만 있다.
+        /// 또 "이번 런에 변화시킨 시약마다" 크는 아이템(레토르트 · 하소로 · 현자의 돌: 플레이어 값 Custom_9)과
+        /// "시약을 변화시키면 영구히 재생"(야안의 서)이 있으면 그만큼도 센다.
+        /// </summary>
+        private (List<string> Enchants, double Growth, string? Text) ReagentBonus(CardInfo target)
+        {
+            if ((_db.FindById(target.TemplateId) ?? _db.Find(target.DisplayName)) is not { } entry)
+                return (new(), 0, null);
+            var enchants = new List<string>();
+            var match = entry.Tooltips.Select(t => s_transformEnchant.Match(t)).FirstOrDefault(m => m.Success);
+            if (match is not null)
+                enchants.AddRange(match.Groups[1].Success ? new[] { match.Groups[1].Value } : s_anyEnchant);
+            double growth = 0;
+            if (entry.AllTags.Contains("Reagent", StringComparer.OrdinalIgnoreCase))
+            {
+                var same = BattleSimulator.AmbientPlayer ?? _snapshot.Attributes;
+                var next = new Dictionary<string, int>(same);
+                next["Custom_9"] = next.GetValueOrDefault("Custom_9") + 1;
+                foreach (var tome in _board.Concat(_snapshot.Stash).Where(c => c.IsItem))
+                    if ((_db.FindById(tome.TemplateId) ?? _db.Find(tome.DisplayName)) is { Name: "The Tome of Yyahan" } book)
+                        next["HealthRegen"] = next.GetValueOrDefault("HealthRegen") + (int)book.Attributes(tome.Tier, null).GetValueOrDefault("Custom_0");
+                growth = _growth ??= Math.Max(0, _sim.Run(_board, _skills, player: next).Power - _sim.Run(_board, _skills, player: same).Power);
+            }
+            var text = string.Join(" · ", new[]
+            {
+                enchants.Count == 1 ? $"결과물에 {enchants[0]} 마법부여" : enchants.Count > 1 ? "결과물에 무작위 마법부여" : null,
+                growth >= 1 ? $"시약 변화로 크는 아이템 +{growth:0}" : null,
+            }.Where(x => x is not null));
+            return (enchants, growth, text.Length > 0 ? text : null);
+        }
+
+        private double? _growth;
+        private readonly Dictionary<string, double> _transformWorth = new();
+
+        /// <summary>
+        /// 변화로 얻을 수 있는 몫: 촉매처럼 팔면 바꿔 주는 것은 가장 좋은 대상의 기대값, 시약은 가진 촉매를 여기에 쓸 때 지금보다 나아지는 만큼.
+        /// 촉매를 이미 가졌으면 하나 더의 값은 0.6배씩 줄여 본다(좋은 대상부터 쓰니까, 어림). 해당 없으면 0.
+        /// </summary>
+        public double TransformWorth(CardInfo card)
+        {
+            var key = $"{card.TemplateId}|{card.Tier}";
+            if (_transformWorth.TryGetValue(key, out var known))
+                return known;
+            const int Sample = 10;
+            double worth = 0;
+            var held = _snapshot.Stash.Concat(_board).Where(c => c.IsItem && c != card).ToList();
+            if (SellTransform(card, sample: Sample) is { } mine)
+                worth = Math.Max(0, mine.Expected) * Math.Pow(0.6, held.Count(c => c.TemplateId == card.TemplateId));
+            else if ((_db.FindById(card.TemplateId) ?? _db.Find(card.DisplayName)) is { } entry && entry.AllTags.Contains("Reagent", StringComparer.OrdinalIgnoreCase))
+                foreach (var seller in held.DistinctBy(c => c.TemplateId))
+                    if (SellTransform(seller, card, Sample) is { } here)
+                        worth = Math.Max(worth, here.Expected - Math.Max(0, SellTransform(seller, sample: Sample, without: card)?.Expected ?? 0));
+            return _transformWorth[key] = worth;
         }
 
         /// <summary>능력치 변화량: 고정값, 또는 내 능력치 참조(예: 레벨 × 3).</summary>
@@ -1127,6 +1333,22 @@ public sealed partial class RecommendationEngine
                 case "TReferenceValuePlayerAttribute":
                 case "TReferenceValuePlayerAttributeUnscaled":
                     result = _snapshot.Attributes.GetValueOrDefault(Str(value, "AttributeType") ?? "");
+                    break;
+                case "TReferenceValueCardAttribute" when _self is not null && value.TryGetProperty("Target", out var st) && Str(st, "$type") == "TTargetCardSelf":
+                    result = _self.GetValueOrDefault(Str(value, "AttributeType") ?? "");
+                    break;
+                case "TRangeValue":
+                    result = (Num(value, "MinValue") + Num(value, "MaxValue")) / 2;
+                    break;
+                // "가진 무기마다", "가진 종류마다", "가진 아이템의 … 합".
+                case "TReferenceValueCardCount":
+                    result = StepTargets(value, out _).Count;
+                    break;
+                case "TReferenceValueCardTagCount":
+                    result = StepTargets(value, out _).SelectMany(c => (_db.FindById(c.TemplateId)?.Tags ?? c.Tags)).Distinct().Count();
+                    break;
+                case "TReferenceValueCardAttributeAggregate":
+                    result = StepTargets(value, out _).Sum(c => c.Attributes.GetValueOrDefault(Str(value, "AttributeType") ?? ""));
                     break;
                 default:
                     return null;
@@ -1190,6 +1412,8 @@ public sealed partial class RecommendationEngine
                 var cond = target.TryGetProperty("Conditions", out var cc) && cc.ValueKind == JsonValueKind.Object ? cc : (JsonElement?)null;
                 bool Fits(CardInfo c)
                 {
+                    if ((_db.FindById(c.TemplateId) ?? _db.Find(c.DisplayName)) is { } own && !CriteriaAllows(cond, c, own))
+                        return false;
                     if (cond is not { } k)
                         return true;
                     // 흔한 조건만: 속성 > 0(탄약 · 대기 있는 아이템), 극대화 가능. 모르는 조건은 통과.

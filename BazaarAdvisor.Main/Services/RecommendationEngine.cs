@@ -224,6 +224,7 @@ public sealed partial class RecommendationEngine
                     questKeep.Add(card);
         var stashGain = AnalysisTimer.Measure("보관함 아이템 가치", () => StashGainFor(snapshot));
         var ownedAdvice = AnalysisTimer.Measure("팔 것 고르기", () => AdviseOwned(owned, catalog, index, probability, target, placement, stashGain, questKeep));
+        AnalysisTimer.Measure("보관함 남길 것", () => { JudgeStash(snapshot, ownedAdvice, placement, stashGain, questKeep); return true; });
 
         var missing = new List<string>();
         var missingItems = new List<string>();
@@ -747,7 +748,7 @@ public sealed partial class RecommendationEngine
         if (before is null)
             return;
         var changed = false;
-        foreach (var o in options.Where(o => o.Card.IsItem && o.Fight is null && o.PowerGain is > 0).OrderByDescending(o => o.Score).Take(3).ToList())
+        foreach (var o in options.Where(o => o.Card.IsItem && !o.ForTransform && o.Fight is null && o.PowerGain is > 0).OrderByDescending(o => o.Score).Take(3).ToList())
         {
             PlacementPlan plan;
             snapshot.Stash.Add(o.Card);
@@ -769,6 +770,14 @@ public sealed partial class RecommendationEngine
                 o.PowerGain = 0;
                 o.Score = Math.Round(o.TargetPull, 1);
                 o.Reasons = new[] { $"배치엔 아직 안 들어가지만 목표 빌드 재료 — 보관함에 모아 두기 (+{o.TargetPull:0.0})" }.Concat(o.Reasons).ToList();
+                changed = true;
+                continue;
+            }
+            if (!plan.Board.Any(p => ReferenceEquals(p.Card, o.Card)) && o.FreeWorth > 0)
+            {
+                o.PowerGain = o.FreeWorth;
+                o.Score = Math.Round(o.FreeWorth / PowerPerPoint, 1);
+                o.Reasons = new[] { $"공짜 — 보드엔 안 쓰고 팔면 골드로 전투력 +{o.FreeWorth:0} 몫" }.Concat(o.Reasons).ToList();
                 changed = true;
                 continue;
             }
