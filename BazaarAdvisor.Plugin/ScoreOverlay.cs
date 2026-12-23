@@ -2431,6 +2431,9 @@ internal sealed class ScoreOverlay
         return true;
     }
 
+    private string _pedestalTurn = "";
+    private float _pedestalSentAt = -100f;
+
     public bool SelectByRank(int rank)
     {
         var badge = _badges.FirstOrDefault(b => b.Rank == rank.ToString());
@@ -2442,6 +2445,15 @@ internal sealed class ScoreOverlay
         {
             if (controller is not ItemController item || !pedestal.CanBeUpgraded(item.CardData))
                 return false;
+            // 받침대 명령은 게임 화면을 거치지 않고 바로 서버로 간다: 응답 대기 · 연출 중이면 보내지 않고, 같은 받침대에는 한 번만.
+            // (두 번째가 레벨업 화면에서 들어가 "Invalid action 'CommitToPedestal' attempted in state 'LevelUp'" 이 났다.)
+            var run = TheBazaar.Data.Run;
+            var turn = $"{run?.Day}|{run?.Hour}";
+            if (TheBazaar.AppState.IsWaitingForServerResponse || global::BoardManager.Instance is not { AllowInteraction: true } ||
+                (turn == _pedestalTurn && Time.unscaledTime - _pedestalSentAt < 30f))
+                return false;
+            _pedestalTurn = turn;
+            _pedestalSentAt = Time.unscaledTime;
             TriggerDroppedOnPedestal(item);
             global::BoardManager.Instance?.MarkUpgradeOrFuseOrEnchantProcessing();
             pedestal.CommitToPedestalCommand(item.CardData.InstanceId);

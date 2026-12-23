@@ -197,6 +197,9 @@ internal sealed class MenuHotkey
         // 결과 화면의 연출이 끝나길 기다린다(그동안 누르면 횟수만 버린다).
         if (auto && s_continueNotReady)
             return false;
+        // 서버 응답 대기 · 화면 연출 중에는 아무 명령도 보내지 않는다.
+        if (auto && !CanSend())
+            return false;
         if (MovesInFlight)
             return false;
         // 자동 진행: 팔기 추천(촉매로 시약 바꾸기)이 있으면 그것부터(같은 추천은 한 번만). 전에는 촉매를 쌓아 두기만 했다.
@@ -330,6 +333,10 @@ internal sealed class MenuHotkey
     private string _autoArranged = "", _autoSold = "";
     private float _sellPendingUntil = -1f;
     private int _continueTries, _sameTries;
+    private int _serverErrors;
+
+    /// <summary>서버 거절을 알아차릴 수 있는지. 못 하면 자동 진행은 하지 않는다.</summary>
+    public bool WatchesServer { get; set; }
     private DateTime _autoOverlayAt;
 
     /// <summary>
@@ -369,7 +376,20 @@ internal sealed class MenuHotkey
         // 런이 끝나 메인 메뉴면 새 런을 시작하지 않고 멈춘다.
         if (_overlay.AutoSteps > 0 && _autoInRun && PlayButton != null && !TheBazaar.Data.HasActiveRun)
             _overlay.AutoSteps = 0;
-        if (_overlay.AutoSteps <= 0 || Time.unscaledTime < _autoNextAt)
+        if (_overlay.AutoSteps <= 0)
+        {
+            _serverErrors = ServerErrorWatch.Count;
+            return;
+        }
+        // 서버가 한 번이라도 거절했으면 바로 멈춘다(되풀이하면 이상 접속으로 보일 수 있다).
+        if (!WatchesServer || ServerErrorWatch.Count != _serverErrors)
+        {
+            _warn(WatchesServer ? "추천 진행: 서버가 명령을 거절해 멈춤" : "추천 진행: 서버 거절을 감지할 수 없어 멈춤");
+            _serverErrors = ServerErrorWatch.Count;
+            _overlay.AutoSteps = 0;
+            return;
+        }
+        if (Time.unscaledTime < _autoNextAt)
             return;
         // 전투(재생) 중에는 기다리기만 한다(끝나면 "계속"이 다음 번).
         if (TheBazaar.Data.IsInCombat)
@@ -385,17 +405,19 @@ internal sealed class MenuHotkey
         // 그 밖에도 6초 동안 추천이 안 바뀌면 누름이 안 먹은 것으로 보고 다시 한다.
         var sinceAct = Time.unscaledTime - _autoActedAt;
         var sameOverlay = _autoOverlayAt != default && _overlay.OverlayTime == _autoOverlayAt;
-        if (sameOverlay && sinceAct > 3f && !TheBazaar.Data.IsInCombat && (ContinueAfterCombat() || ContinueEndOfRun()))
+        var retryContinue = sameOverlay && sinceAct > 3f && !TheBazaar.Data.IsInCombat;
+        if (retryContinue && _continueTries >= 2 && ContinueAfterCombat(press: false))
         {
             // 눌러도 화면이 안 바뀌면 끝없이 누르지 않고 멈춰서 알린다.
             // 처음 누름까지 많아야 3번(사용자 "시도는 최대 3번만 해라 저쪽 서버에서 이상감지 할수도 있어").
-            if (++_continueTries > 2)
-            {
-                _warn("추천 진행: \"계속\"을 눌러도 넘어가지 않아 멈춤");
-                _continueTries = 0;
-                _overlay.AutoSteps = 0;
-                return;
-            }
+            _warn("추천 진행: \"계속\"을 세 번 눌러도 넘어가지 않아 멈춤");
+            _continueTries = 0;
+            _overlay.AutoSteps = 0;
+            return;
+        }
+        if (retryContinue && _continueTries < 2 && (ContinueAfterCombat() || ContinueEndOfRun()))
+        {
+            _continueTries++;
             _autoActedAt = Time.unscaledTime;
             _autoNextAt = Time.unscaledTime + 1.5f;
             return;
@@ -622,6 +644,8 @@ internal sealed class MenuHotkey
 
     private float _arrangeBlockedAt = -1f, _sellBlockedAt = -1f;
 
+    private int _arrangeSold;
+
     private void ArrangeTick()
     {
         CloseStashTick();
@@ -629,6 +653,7 @@ internal sealed class MenuHotkey
         {
             _arrangeTarget = request;
             _arrangeMoves = 0;
+            _arrangeSold = 0;
             _arrangeLast = null;
             _arrangeNextAt = 0;
             _arrangeBlockedAt = -1f;
@@ -748,6 +773,18 @@ internal sealed class MenuHotkey
                 var swapIn = stashItems.FirstOrDefault(c => !ids.Contains(c.InstanceId.Value) && _arrangeTarget.Contains(c.InstanceId.Value) && c.Size == outgoing.Size);
                 if (swapIn is null)
                 {
+                    // 자동 진행: 보관 가치가 가장 낮은 보관함 아이템을 팔아 자리를 낸다(한 번 배치에 두 개까지). 추천 배치에 들어가는 것은 팔지 않는다.
+                    if (_overlay is { AutoSteps: > 0 } && _arrangeSold < 2 && player.Stash?.Container is BazaarGameShared.Domain.Cards.SocketedContainer full &&
+                        _overlay.SellOrder.Concat(_overlay.RoomOrder)
+                            .Select(id => stashItems.FirstOrDefault(c => c.InstanceId.Value == id && !_arrangeTarget.Contains(id)))
+                            .FirstOrDefault(c => c is { LeftSocketId: not null } && FreeSpotWithout(full, (int)outgoing.Size, (int)c.LeftSocketId.Value, (int)c.Size) >= 0) is { } victim)
+                    {
+                        _arrangeSold++;
+                        state.SellCardCommand(victim);
+                        _warn($"추천대로 배치: {victim.InstanceId.Value} 팔아 보관함 자리 마련");
+                        Moved();
+                        return;
+                    }
                     Stop("보관함에 빈자리가 없고 맞바꿀 같은 크기 아이템도 없어 멈춤");
                     return;
                 }
@@ -1149,7 +1186,7 @@ internal sealed class MenuHotkey
         .GetProperty("AllowInteraction", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
     private static bool s_continueNotReady;
 
-    private static bool ContinueAfterCombat()
+    private static bool ContinueAfterCombat(bool press = true)
     {
         s_continueNotReady = false;
         TheBazaar.BoardRecapReplayButtonsController? owner = null;
@@ -1166,6 +1203,8 @@ internal sealed class MenuHotkey
         }
         if (button == null)
             return false;
+        if (!press)
+            return true;
         // 보관함이 열려 있으면 게임이 "계속"을 무시하고, 이 화면에서는 보관함 단추도 안 먹는다: 게임이 스스로 닫을 때 쓰는 함수로 닫고 다음에 누른다.
         if (TheBazaar.Data.IsStorageOpen && global::BoardManager.Instance is { } boards && boards != null && s_setStorage is not null)
         {

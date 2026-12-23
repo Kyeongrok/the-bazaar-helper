@@ -12,7 +12,7 @@ namespace BazaarAdvisor.Main.Services;
 /// </summary>
 public sealed partial class RecommendationEngine
 {
-    internal const double PowerPerPoint = 100;
+    public const double PowerPerPoint = 100;
 
     /// <summary>앱이 효과를 계산하지 못한 선택지의 설명.</summary>
     public const string UnknownEffect = "모름 — 앱이 효과를 계산하지 못한 선택지(0점은 낮다는 뜻이 아님)";

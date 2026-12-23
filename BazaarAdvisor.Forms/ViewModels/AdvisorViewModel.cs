@@ -1412,6 +1412,9 @@ public partial class AdvisorViewModel : ObservableObject
             .OrderByDescending(o => o.InStash).ThenBy(o => o.KeepMargin).ThenBy(o => o.Value).Select(o => o.Card.Id!).ToList();
         // 자동 진행용: 꼭 팔 것은 아니지만 자리가 없으면 비울 보관함 아이템 — 새로 받을 1순위의 점수보다 보관 가치가 낮은 것만, 낮은 순.
         var incoming = result.Options.Where(o => o.Affordable).Select(o => o.Score).DefaultIfEmpty(0).Max();
+        // 추천 배치로 옮기려고 자리를 낼 때는 그 배치로 세지는 만큼과 견준다.
+        if (result.Placement is { Planned: { } then, Current: { } now })
+            incoming = Math.Max(incoming, (then.Power - now.Power) / RecommendationEngine.PowerPerPoint);
         _roomOrder = result.Owned.Where(o => o.InStash && !o.SellCandidate && o.KeepMargin < incoming && o.Card.IsItem && !string.IsNullOrEmpty(o.Card.Id))
             .OrderBy(o => o.KeepMargin).Select(o => o.Card.Id!).ToList();
         Replace(Notes, result.Notes);

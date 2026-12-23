@@ -33,6 +33,7 @@
         <Reference Include="UnityEngine.ImageConversionModule" HintPath="$(BazaarManaged)\UnityEngine.ImageConversionModule.dll" Private="false" />
         <Reference Include="Unity.Addressables" HintPath="$(BazaarManaged)\Unity.Addressables.dll" Private="false" />
         <Reference Include="Unity.ResourceManager" HintPath="$(BazaarManaged)\Unity.ResourceManager.dll" Private="false" />
+        <Reference Include="0Harmony" HintPath="$(BazaarDir)\BepInEx\core\0Harmony.dll" Private="false" />
         <Reference Include="BepInEx" HintPath="$(BazaarDir)\BepInEx\core\BepInEx.dll" Private="false" />
     </ItemGroup>
 </Project>

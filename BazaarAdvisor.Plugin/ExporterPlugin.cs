@@ -44,6 +44,7 @@ public class ExporterPlugin : BaseUnityPlugin
         _combat = new CombatExporter(dir, message => Logger.LogWarning(message));
         _runMenu = _overlay.RunMenu = new RunMenu(message => Logger.LogInfo(message));
         _hotkey = new MenuHotkey(message => Logger.LogWarning(message), _overlay);
+        _hotkey.WatchesServer = ServerErrorWatch.Install(message => Logger.LogWarning(message));
         _startMode = new StartPlayMode(message => Logger.LogInfo(message), () => _overlay?.StartMode ?? "");
         Logger.LogInfo($"{PluginName} {PluginVersion} loaded → {_statePath}");
     }
