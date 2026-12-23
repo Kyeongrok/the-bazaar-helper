@@ -248,9 +248,30 @@ internal sealed class MenuHotkey
 
     /// <summary>배치 · 팔기가 끝나지 않았거나 서버 응답을 기다리는 중: 이때 고르면 명령이 버려지거나, 덜 옮긴 옛 배치로 전투에 들어간다.</summary>
     private bool MovesInFlight =>
-        _arrangeTarget is not null || _sellTarget is not null || _moves.Count > 0 || TheBazaar.AppState.IsWaitingForServerResponse;
+        _arrangeTarget is not null || _sellTarget is not null || _moves.Count > 0 || _roomSelectId is not null || TheBazaar.AppState.IsWaitingForServerResponse;
 
     private string? _roomSelectId;
+    private List<string> _roomSell = new();
+    private int _roomSelectErrors;
+
+    /// <summary>자리를 내려고 팔아도 되는 것과 그 값: 팔기 추천은 0, 자동 진행이면 보관 가치가 낮은 것도.</summary>
+    private Dictionary<string, double> SaleCosts(bool auto)
+    {
+        var costs = auto ? new Dictionary<string, double>(_overlay!.RoomCosts) : new Dictionary<string, double>();
+        foreach (var id in _overlay!.SellOrder)
+            costs[id] = 0;
+        return costs;
+    }
+
+    private static List<string?> SocketIds(BazaarGameShared.Domain.Cards.SocketedContainer c) =>
+        c.Sockets.Select(x => x is null ? null : (x as BazaarGameClient.Domain.Models.Cards.ItemCard)?.InstanceId.Value ?? "?").ToList();
+
+    private static Func<int, bool> Unlocked(BazaarGameShared.Domain.Cards.SocketedContainer c)
+    {
+        var open = c.GetUnlockedSockets();
+        return k => open.Length <= k || open[k];
+    }
+
     private float _roomSelectAt, _roomSelectUntil;
 
     /// <summary>
@@ -274,15 +295,19 @@ internal sealed class MenuHotkey
             .Concat(stash is null ? Enumerable.Empty<(BazaarGameClient.Domain.Models.Cards.ItemCard Card, BazaarGameShared.Domain.Cards.SocketedContainer Box)>()
                 : Ordered(player.Stash).Select(c => (Card: c, Box: stash)))
             .ToDictionary(x => x.Card.InstanceId.Value, x => x);
-        foreach (var id in auto ? _overlay.SellOrder.Concat(_overlay.RoomOrder) : _overlay.SellOrder)
+        // 여러 개를 팔아야 할 수도 있다: 한 칸짜리로 꽉 찬 보관함에 두 칸짜리를 받을 때. 보관함 · 보드 중 값이 덜 드는 쪽.
+        var costs = SaleCosts(auto);
+        var budget = auto ? _overlay.RoomBudget : 0;
+        var plan = new[] { stash, board }.Where(c => c is not null)
+            .Select(c => RoomPlan.Cheapest(SocketIds(c!), Unlocked(c!), offered.Size, costs, budget))
+            .Where(x => x is { Sell.Count: > 0 }).OrderBy(x => x!.Value.Cost).ThenBy(x => x!.Value.Sell.Count).FirstOrDefault();
+        if (plan is { } room && room.Sell.All(mine.ContainsKey))
         {
-            if (!mine.TryGetValue(id, out var m) || m.Card.LeftSocketId is not { } left)
-                continue;
-            if (FreeSpotWithout(m.Box, offered.Size, (int)left, (int)m.Card.Size) < 0)
-                continue;
-            state.SellCardCommand(m.Card);
-            _warn($"자리 마련: {id} 팔고 {offered.Id} 받기");
+            _warn($"자리 마련: {string.Join(", ", room.Sell)} 팔고 {offered.Id} 받기");
+            state.SellCardCommand(mine[room.Sell[0]].Card);
+            _roomSell = room.Sell.Skip(1).ToList();
             _roomSelectId = offered.Id;
+            _roomSelectErrors = ServerErrorWatch.Count;
             _roomSelectAt = Time.unscaledTime + 0.5f;
             _roomSelectUntil = Time.unscaledTime + 4f;
             return true;
@@ -307,25 +332,35 @@ internal sealed class MenuHotkey
             _roomSelectAt = Time.unscaledTime + 0.1f;
             return;
         }
+        // 서버가 거절했으면 남은 것을 팔지도 고르지도 않는다.
+        if (ServerErrorWatch.Count != _roomSelectErrors)
+        {
+            _roomSell.Clear();
+            _roomSelectId = null;
+            return;
+        }
+        // 더 팔 것이 있으면 하나씩, 앞의 것이 반영된 뒤에.
+        if (_roomSell.Count > 0)
+        {
+            var id = _roomSell[0];
+            _roomSell.RemoveAt(0);
+            var player = TheBazaar.Data.Run?.Player;
+            var card = player is null ? null : Ordered(player.Stash).Concat(Ordered(player.Hand)).FirstOrDefault(c => c.InstanceId.Value == id);
+            if (card is null || TheBazaar.AppState.CurrentState is not { } state)
+            {
+                _roomSell.Clear();
+                _roomSelectId = null;
+                return;
+            }
+            state.SellCardCommand(card);
+            _roomSelectAt = Time.unscaledTime + 0.5f;
+            _roomSelectUntil = Time.unscaledTime + 4f;
+            return;
+        }
         if (_overlay.SelectCard(_roomSelectId) || Time.unscaledTime > _roomSelectUntil)
             _roomSelectId = null;
         else
             _roomSelectAt = Time.unscaledTime + 0.25f;
-    }
-
-    /// <summary>칸 [left, left+size) 의 아이템을 뺐다고 치고 size 만큼 빈 자리(왼쪽부터). 없으면 -1.</summary>
-    private static int FreeSpotWithout(BazaarGameShared.Domain.Cards.SocketedContainer c, int size, int left0, int size0)
-    {
-        var open = c.GetUnlockedSockets();
-        for (var left = 0; left + size <= c.Sockets.Length; left++)
-        {
-            var ok = true;
-            for (var k = left; k < left + size && ok; k++)
-                ok = (open.Length <= k || open[k]) && (c.Sockets[k] == null || (k >= left0 && k < left0 + size0));
-            if (ok)
-                return left;
-        }
-        return -1;
     }
 
     private float _autoNextAt, _autoActedAt;
@@ -773,11 +808,12 @@ internal sealed class MenuHotkey
                 var swapIn = stashItems.FirstOrDefault(c => !ids.Contains(c.InstanceId.Value) && _arrangeTarget.Contains(c.InstanceId.Value) && c.Size == outgoing.Size);
                 if (swapIn is null)
                 {
-                    // 자동 진행: 보관 가치가 가장 낮은 보관함 아이템을 팔아 자리를 낸다(한 번 배치에 두 개까지). 추천 배치에 들어가는 것은 팔지 않는다.
-                    if (_overlay is { AutoSteps: > 0 } && _arrangeSold < 2 && player.Stash?.Container is BazaarGameShared.Domain.Cards.SocketedContainer full &&
-                        _overlay.SellOrder.Concat(_overlay.RoomOrder)
-                            .Select(id => stashItems.FirstOrDefault(c => c.InstanceId.Value == id && !_arrangeTarget.Contains(id)))
-                            .FirstOrDefault(c => c is { LeftSocketId: not null } && FreeSpotWithout(full, (int)outgoing.Size, (int)c.LeftSocketId.Value, (int)c.Size) >= 0) is { } victim)
+                    // 자동 진행: 보관 가치가 가장 낮은 자리를 비운다(한 번 배치에 세 개까지, 하나씩). 추천 배치에 들어가는 것은 팔지 않는다.
+                    if (_overlay is { AutoSteps: > 0 } && player.Stash?.Container is BazaarGameShared.Domain.Cards.SocketedContainer full &&
+                        RoomPlan.Cheapest(SocketIds(full), Unlocked(full), (int)outgoing.Size,
+                            SaleCosts(auto: true).Where(x => !_arrangeTarget.Contains(x.Key)).ToDictionary(x => x.Key, x => x.Value),
+                            _overlay.RoomBudget, RoomPlan.MaxSales - _arrangeSold) is { Sell.Count: > 0 } room &&
+                        stashItems.FirstOrDefault(c => c.InstanceId.Value == room.Sell[0]) is { } victim)
                     {
                         _arrangeSold++;
                         state.SellCardCommand(victim);

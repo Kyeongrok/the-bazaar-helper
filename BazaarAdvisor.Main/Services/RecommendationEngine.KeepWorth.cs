@@ -12,8 +12,10 @@ public sealed partial class RecommendationEngine
     /// <summary>
     /// 보드에서 빠진 지 며칠 된 아이템이 앞으로 다시 전투 보드에 오를 확률.
     /// 지난 29판(6일차 이상)에서 빠진 454개: 다시 쓰인 138개 가운데 93%가 이틀 안이었다.
+    /// 다만 그 셈(30 · 19 · 8 · 3%)은 이미 판 것까지 "안 돌아옴"으로 세어 낮다. 보관함 기록이 있는 첫 판(12-23)은 40 · 31 · 25 · 14%(42 · 32 · 20 · 14개)라
+    /// 둘의 가운데를 쓴다. 보관함 기록(offers.jsonl 의 stash)이 여러 판 쌓이면 다시 맞춘다.
     /// </summary>
-    internal static double ReturnChance(int idleDays) => idleDays switch { <= 0 => 0.30, 1 => 0.19, 2 => 0.08, _ => 0.03 };
+    internal static double ReturnChance(int idleDays) => idleDays switch { <= 0 => 0.35, 1 => 0.25, 2 => 0.16, _ => 0.08 };
 
     /// <summary>보관함에 빈칸이 이보다 적으면 차지하는 칸에도 값을 매긴다(어림).</summary>
     private const int CrowdedSlots = 3;

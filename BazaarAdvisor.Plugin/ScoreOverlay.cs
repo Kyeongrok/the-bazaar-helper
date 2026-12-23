@@ -555,7 +555,7 @@ internal sealed class ScoreOverlay
         var arrange = new List<string>();
         var sellPlan = new List<string>();
         var sellPending = false;
-        var roomOrder = new List<string>();
+        var roomCosts = new Dictionary<string, double>();
         var rerollBest = "";
         var rerollNo = "";
         string comboStatus = "", comboText = "";
@@ -676,7 +676,13 @@ internal sealed class ScoreOverlay
             }
             if (parts[0] == "#roomorder")
             {
-                roomOrder = parts.Skip(1).Where(x => x.Length > 0).ToList();
+                // "budget=새로 받을 것의 점수" 다음에 "id=보관 가치".
+                foreach (var x in parts.Skip(1))
+                {
+                    var eq = x.LastIndexOf('=');
+                    if (eq > 0 && double.TryParse(x.Substring(eq + 1), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v))
+                        roomCosts[x.Substring(0, eq)] = v;
+                }
                 continue;
             }
             if (parts[0] == "#sellorder")
@@ -893,7 +899,9 @@ internal sealed class ScoreOverlay
         _sellPlan = sellPlan;
         SellPending = sellPending;
         SellOrder = sellOrder;
-        RoomOrder = roomOrder;
+        RoomBudget = roomCosts.TryGetValue("budget", out var budget) ? budget : 0;
+        roomCosts.Remove("budget");
+        RoomCosts = roomCosts;
         RerollBest = rerollBest;
         _rerollNo = rerollNo;
         _comboStatus = comboStatus;
@@ -2403,8 +2411,11 @@ internal sealed class ScoreOverlay
     /// <summary>자리가 없을 때 먼저 팔 내 아이템(InstanceId, 앱이 정한 순서: 보관함 · 값 낮은 것부터).</summary>
     public List<string> SellOrder { get; private set; } = new();
 
-    /// <summary>자동 진행 때만: 자리가 없고 팔 것이 정해지지 않았으면 비울 보관함 아이템(값이 낮은 순).</summary>
-    public List<string> RoomOrder { get; private set; } = new();
+    /// <summary>자동 진행 때만: 자리가 없으면 비울 수 있는 보관함 아이템과 그 보관 가치.</summary>
+    public Dictionary<string, double> RoomCosts { get; private set; } = new();
+
+    /// <summary>자리를 내려고 파는 것들의 보관 가치 합이 넘으면 안 되는 값(새로 받을 것의 점수).</summary>
+    public double RoomBudget { get; private set; }
 
     /// <summary>번호 rank 의 선택지가 지금 받을 수 있는 아이템이면 (InstanceId, 칸 수). 아니면 null.</summary>
     public (string Id, int Size)? OfferedItem(int rank)

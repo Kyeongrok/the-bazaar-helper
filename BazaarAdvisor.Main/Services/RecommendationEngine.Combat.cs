@@ -574,6 +574,20 @@ public sealed partial class RecommendationEngine
         var current = valuer.ShownValue(options.Where(o => o.PowerGain is not null).Select(o => (o.Card, o.PowerGain!.Value)), gold,
             snapshot.CanSelectMultiple, snapshot.SelectionIsFree);
         expected -= valuer.RerollPrice(cost);
+        // 목표 빌드 재료는 지금 보드를 약하게 해도 모을 값이 있다. 예전엔 전투력 변화(−757)만 봐서 0 으로 치고,
+        // 추천 1순위인 핵심(묘비석 · 물약 증류소 · 끓는 플라스크)을 두고 리롤해 날렸다(12-23, 7일 동안 핵심 2/11 그대로).
+        var buyFirst = false;
+        if (!snapshot.SelectionIsFree)
+            foreach (var o in options.Where(o => o.Card.IsItem && o.Affordable && o.Score > 0))
+            {
+                var pull = _targetPull?.Invoke(o.Card).Pull ?? 0;
+                if (pull <= 0)
+                    continue;
+                var price = o.Card.BuyPrice ?? 0;
+                current = Math.Max(current, pull * PowerPerPoint - valuer.RerollPrice(price));
+                // 사고도 리롤할 골드가 남으면 먼저 산다(리롤하면 사라진다).
+                buyFirst |= pull >= 0.5 && gold - price >= cost;
+            }
         // 리롤하면 나올 수 있는 것(볼 확률 순, 같으면 이득 순): 리롤 버튼 옆 그림 줄.
         var offers = valuer.RerollOffers
             .Where(o => snapshot.SelectionIsFree || valuer.ShopPrice(merchant, o.Entry, o.Tier) <= gold - cost) // 리롤하고 남은 골드로 못 사는 것은 보여 주지 않는다.
@@ -581,7 +595,7 @@ public sealed partial class RecommendationEngine
             .OrderByDescending(o => Math.Round(o.Chance, 3)).ThenByDescending(o => o.Value).Take(8)
             .Select(o => new LikelyItem(o.Entry.Name, o.Entry.ArtKey, o.Entry.Size ?? "Small", o.Tier ?? o.Entry.StartingTier ?? "Bronze", o.Value, o.Chance))
             .ToList();
-        return new RerollAdvice(cost, left, expected, Math.Max(0, current)) { Offers = offers, PoolSize = valuer.RerollOffers.Count, GoldAfter = gold - cost, BuyChance = valuer.RerollOdds.Buy, MissChance = valuer.RerollOdds.Missed };
+        return new RerollAdvice(cost, left, expected, Math.Max(0, current)) { BuyFirst = buyFirst, Offers = offers, PoolSize = valuer.RerollOffers.Count, GoldAfter = gold - cost, BuyChance = valuer.RerollOdds.Buy, MissChance = valuer.RerollOdds.Missed };
     }
 
     private List<OptionAdvice> PedestalOptions(GameSnapshot snapshot, Func<string, string> cardName)

@@ -726,7 +726,7 @@ public partial class AdvisorViewModel : ObservableObject
         if (_sellOrder.Count > 0)
             lines = lines.Append(string.Join("\t", new[] { "#sellorder" }.Concat(_sellOrder)));
         if (_roomOrder.Count > 0)
-            lines = lines.Append(string.Join("\t", new[] { "#roomorder" }.Concat(_roomOrder)));
+            lines = lines.Append(string.Join("\t", new[] { "#roomorder", FormattableString.Invariant($"budget={_roomBudget:0.###}") }.Concat(_roomOrder)));
         // 배치 창 복사 아이콘이 클립보드에 넣을 보고서(앱 "복사"와 같은 글, 줄바꿈은 \u001F).
         if (ShowGameOverlay && (OverlayPlacementPanel || OverlayOptionsPanel))
         {
@@ -1048,6 +1048,7 @@ public partial class AdvisorViewModel : ObservableObject
     private List<string> _buildIcons = new();
     private List<string> _sellOrder = new();
     private List<string> _roomOrder = new();
+    private double _roomBudget;
 
     /// <summary>오버레이 리롤 버튼 옆에 그릴 "리롤하면 나올 수 있는 것" 줄(#reroll \t 머리글 \t 카드들).</summary>
     private string _rerollIcons = "";
@@ -1383,7 +1384,7 @@ public partial class AdvisorViewModel : ObservableObject
         if (RerollText.Length > 0)
             SelectionTitle += " · " + RerollText.Split(" — ")[0];
         // 리롤이 지금 살 수 있는 가장 좋은 것보다 나으면 추천 1순위는 리롤(오버레이 "#rerollbest": N = 리롤, 리롤 버튼에 추천 표시).
-        _rerollBest = result.Reroll is { Gain: > 0 } best ? $"+{best.Gain / 100:0.#}" : "";
+        _rerollBest = result.Reroll is { Gain: > 0, BuyFirst: false } best ? $"+{best.Gain / 100:0.#}" : "";
         // 나갈 수 있고, 살(고를) 만한 게 없고(돈이 모자라거나 점수 0 이하), 리롤도 이득이 아니면 나가기가 추천
         // (사용자 "돈도 없고 살만한 것도 없으면 나가는 걸 추천"). 오버레이 "#exitbest": N = 나가기.
         // 전투 뒤 전리품(Loot)은 공짜라 받아 두면 팔아서라도 골드가 된다: 받을 게 남아 있으면 나가기를 권하지 않는다
@@ -1416,7 +1417,8 @@ public partial class AdvisorViewModel : ObservableObject
         if (result.Placement is { Planned: { } then, Current: { } now })
             incoming = Math.Max(incoming, (then.Power - now.Power) / RecommendationEngine.PowerPerPoint);
         _roomOrder = result.Owned.Where(o => o.InStash && !o.SellCandidate && o.KeepMargin < incoming && o.Card.IsItem && !string.IsNullOrEmpty(o.Card.Id))
-            .OrderBy(o => o.KeepMargin).Select(o => o.Card.Id!).ToList();
+            .OrderBy(o => o.KeepMargin).Select(o => FormattableString.Invariant($"{o.Card.Id}={o.KeepMargin:0.###}")).ToList();
+        _roomBudget = incoming;
         Replace(Notes, result.Notes);
         Replace(Tips, (result.Target?.Guide.Tips ?? (IEnumerable<string>)Array.Empty<string>())
             .Select(tip => new TipRow(tip, GuideCardNames(catalog).ToList(), _presenter)));

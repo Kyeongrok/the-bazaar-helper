@@ -561,6 +561,17 @@ File.WriteAllText(rewardTmp, """
     Check("이벤트: 모르는 효과는 0 이 아니라 모름", seen["riddle"].PowerGain is null && string.Join("", seen["riddle"].Reasons).Contains("모름"));
 }
 File.Delete(rewardTmp);
+{
+    // 자리 마련: 한 칸짜리로 꽉 찬 보관함에 두 칸짜리를 받는다.
+    var full = new string?[] { "a", "b", "c", "d", "big", "big" };
+    var cost = new Dictionary<string, double> { ["a"] = 0.2, ["b"] = 1.5, ["c"] = 0.3, ["d"] = 0.4, ["big"] = 2 };
+    var two = BazaarAdvisor.Plugin.RoomPlan.Cheapest(full, _ => true, 2, cost, 3);
+    Check("자리 마련: 두 칸은 값이 가장 낮은 이웃 둘", two is { } t && string.Join(",", t.Sell) == "c,d", string.Join(",", two?.Sell ?? new()));
+    Check("자리 마련: 값의 합이 새 아이템 점수를 넘으면 안 판다", BazaarAdvisor.Plugin.RoomPlan.Cheapest(full, _ => true, 2, cost, 0.5) is null);
+    cost.Remove("c");
+    Check("자리 마련: 팔면 안 되는 것은 건너뛴다", BazaarAdvisor.Plugin.RoomPlan.Cheapest(full, _ => true, 2, cost, 3) is { } k && !k.Sell.Contains("c"));
+    Check("자리 마련: 잠긴 칸은 못 쓴다", BazaarAdvisor.Plugin.RoomPlan.Cheapest(new string?[] { "a", null }, i => i == 0, 2, cost, 9) is null);
+}
 Console.WriteLine($"{passed} passed, {failures} failed");
 return failures == 0 ? 0 : 1;
 

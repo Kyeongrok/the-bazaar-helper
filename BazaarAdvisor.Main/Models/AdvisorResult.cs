@@ -240,6 +240,9 @@ public sealed record RerollAdvice(int Cost, int? Left, double Expected, double C
 {
     public double Gain => Expected - Current;
 
+    /// <summary>목표 빌드 재료가 진열돼 있고, 사고도 리롤할 골드가 남는다: 리롤보다 먼저 산다.</summary>
+    public bool BuyFirst { get; init; }
+
     /// <summary>리롤하면 나올 수 있는 것(볼 확률 순, 최대 8개).</summary>
     public IReadOnlyList<LikelyItem> Offers { get; init; } = Array.Empty<LikelyItem>();
 
