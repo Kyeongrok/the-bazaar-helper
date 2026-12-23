@@ -166,7 +166,8 @@ public sealed partial class RecommendationEngine
             string? bestBuild = null;
             foreach (var b in catalog.Builds)
             {
-                var v = probability[b.Id] * index.RoleWeight(b, info);
+                // 이미 가진 핵심은 또 나와도 모으는 값이 없다.
+                var v = ownedKeys.Contains(index.Key(name)) ? 0 : probability[b.Id] * index.RoleWeight(b, info);
                 sum += v;
                 if (v > best)
                 {
@@ -189,6 +190,7 @@ public sealed partial class RecommendationEngine
             var ramp = CollectRamp(snapshot.Day, build.CoreOwned, build.CoreTotal);
             return ramp <= 0 ? (0, null) : (ramp * index.RoleWeight(build.Guide, card) * 0.4 * (0.5 + build.Probability), build.Guide.DisplayName);
         }
+        _coreReserve = CoreReserve(collecting, ownedKeys, index, snapshot.Day);
         _targetCore = card => target is not null && index.GetRole(target.Guide, card) == Role.Core;
         _targetPull = card =>
         {

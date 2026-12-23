@@ -105,6 +105,9 @@ public sealed partial class RecommendationEngine
     private Func<string, (double Value, string? Build)>? _buildFit;
     private Func<CardInfo, (double Pull, string? Build)>? _targetPull;
 
+    /// <summary>핵심 살 돈(이번 분석).</summary>
+    private int _coreReserve;
+
     /// <summary>마지막 분석에서 정한 목표 빌드의 핵심인지.</summary>
     private Func<CardInfo, bool>? _targetCore;
 
@@ -273,7 +276,7 @@ public sealed partial class RecommendationEngine
                         bestText = (ev.Pick <= 1 ? "운 좋으면: " : "나오면 좋은 것: ") + string.Join(", ", ev.Best.Select(b =>
                             $"{cardName(b.Entry.Name)} {(b.Value >= 0 ? "+" : "−")}{Math.Abs(b.Value):0}"));
                     eventDetails[option.Card] = bestText;
-                    // 빌드 맞춤: 나올 수 있는 아이템이 지금 가는 빌드의 핵심 · 지원 카드면 그 확률만큼 더한다(전투력만 보면 당장 약한 빌드 재료를 놓친다).
+                    // 빌드 맞춤: 나올 수 있는 아이템이 지금 가는 빌드의 핵심 · 지원 카드면 그 확률만큼 더한다(전투력만 보면 당장 약한 빌드 재료를 놓친다). 많아야: MerchantFit.
                     double fit = 0, fitChance = 0;
                     var fitBuilds = new Dictionary<string, double>();
                     if (_buildFit is not null)
@@ -288,9 +291,9 @@ public sealed partial class RecommendationEngine
                             if (b is not null)
                                 fitBuilds[b] = fitBuilds.GetValueOrDefault(b) + chance * v;
                         }
-                    // 확률(보일 확률, 보이는 개수까지 반영됨)은 겹치므로: 하나라도 나올 확률 × 나오면 평균 가치. 많아야 3.
+                    // 확률(보일 확률, 보이는 개수까지 반영됨)은 겹치므로: 하나라도 나올 확률 × 나오면 평균 가치.
                     if (fitChance > 0)
-                        fit = Math.Min(3, Math.Min(1, fitChance) * fit / fitChance);
+                        fit = MerchantFit(snapshot.Day, Math.Min(1, fitChance), fit / fitChance, snapshot.Gold, IsPaid(eventEntry) ? _coreReserve : 0);
                     if (fit >= 0.05 && fitBuilds.Count > 0)
                         evText += $" · 빌드 맞춤 +{fit:0.0} ({string.Join(", ", fitBuilds.OrderByDescending(k => k.Value).Take(2).Select(k => k.Key.Split(" (")[0]))} 재료 나올 확률 {Math.Min(1, fitChance):P0})";
                     rescored.Add((option, option.Score + PowerScore(expected) + fit, expected, evText, new List<CardInfo>()));

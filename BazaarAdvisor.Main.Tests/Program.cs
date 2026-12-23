@@ -507,6 +507,10 @@ Check("버티기 남음(정확히 1)", !TenWinOdds.LastStandUsed(RunAt(11, 7, 3,
 // ── 계획(핵심 모으기 · 골드 남기기) ──
 Check("핵심 모으기: 근거 없으면 3일차까지 0", RecommendationEngine.CollectRamp(3, 1, 7) == 0 && RecommendationEngine.CollectRamp(1, 4, 7) == 0);
 Check("핵심 모으기: 핵심 2장이면 2일차부터", RecommendationEngine.CollectRamp(2, 2, 7) > 0.25 && RecommendationEngine.CollectRamp(9, 2, 7) == 1);
+Check("6일차: 핵심 모으기가 크게 켜진다", RecommendationEngine.CollectRamp(5, 0, 7) < 0.4 && RecommendationEngine.CollectRamp(6, 0, 7) == 0.8 && RecommendationEngine.CollectRamp(8, 0, 7) == 1);
+Check("6일차: 핵심 파는 상인 점수가 3을 넘고, 돈이 없으면 준다", RecommendationEngine.MerchantFit(5, 1, 5, 20, 8) == 3 && RecommendationEngine.MerchantFit(6, 0.6, 5, 20, 8) == 6
+    && RecommendationEngine.MerchantFit(6, 0.6, 5, 2, 8) == 1.5);
+Check("5일차부터 핵심 값은 실버로 본다", RecommendationEngine.ShopTier("Bronze", 4) == "Bronze" && RecommendationEngine.ShopTier("Bronze", 5) == "Silver" && RecommendationEngine.ShopTier("Diamond", 9) == "Diamond");
 Check("골드 남기기: 넉넉하면 0, 축내면 깎임", RecommendationEngine.ReservePenalty(12, 4, 6) == 0 && RecommendationEngine.ReservePenalty(6, 4, 6) > RecommendationEngine.ReservePenalty(8, 4, 6)
     && RecommendationEngine.ReservePenalty(2, 2, 6) > 0);
 List<(int Day, OpponentInfo Opponent, bool Player)> Past(int same, int next) =>

@@ -69,13 +69,24 @@ public sealed partial class RecommendationEngine
     }
 
     /// <summary>
-    /// 핵심 모으기 세기(0~1). 4일차부터 커져 9일차에 다 차는 것은 그대로, 핵심을 2장 이상 가졌으면 2일차부터 모은 비율만큼 먼저 켠다.
+    /// 핵심 모으기 세기(0~1). 4일차부터 커져 6일차 0.8 · 8일차에 다 찬다(골드 등급이 6일차부터 나온다: 6일 6% · 7일 24% · 8일 53%, 12-23 사용자 "핵심아이템이 6일차부터 나오거든"). 핵심을 2장 이상 가졌으면 2일차부터 모은 비율만큼 먼저 켠다.
     /// </summary>
     internal static double CollectRamp(int day, int coreOwned, int coreTotal)
     {
-        var byDay = Math.Clamp((day - 3) / 6.0, 0, 1);
+        var byDay = day >= CoreDay ? Math.Min(1, 0.8 + 0.1 * (day - CoreDay)) : Math.Clamp((day - 3) / 6.0, 0, 1);
         return day < 2 || coreOwned < 2 || coreTotal <= 0 ? byDay : Math.Max(byDay, Math.Min(0.6, (double)coreOwned / coreTotal));
     }
+
+    /// <summary>핵심이 본격적으로 나오는 날(상점에 골드 등급이 섞이기 시작).</summary>
+    internal const int CoreDay = 6;
+
+    /// <summary>
+    /// 상인 · 이벤트의 빌드 맞춤 점수(하나라도 나올 확률 × 나오면 평균 가치). 5일차까지는 많아야 3, 핵심이 나오는 6일차부터는 두 배로 치고 8까지.
+    /// 핵심 살 돈이 모자라면 그만큼 덜 친다. 예전엔 늘 3까지라 7~20점짜리 전투력 기대값에 묻혀 핵심 파는 상인을 지나쳤다.
+    /// </summary>
+    internal static double MerchantFit(int day, double anyChance, double average, int gold, int reserve) =>
+        day < CoreDay ? Math.Min(3, anyChance * average)
+            : Math.Min(8, 2 * anyChance * average) * (reserve <= 0 ? 1 : Math.Clamp((double)gold / reserve, 0, 1));
 
     /// <summary>카드 값 어림: 작은 것 2 · 중간 4 · 큰 것 6, 등급마다 두 배.</summary>
     internal static int TypicalPrice(string? size, string? tier) =>
@@ -85,14 +96,21 @@ public sealed partial class RecommendationEngine
     private static BuildScore? Collecting(IEnumerable<BuildScore> builds) =>
         builds.FirstOrDefault(b => b.CoreOwned > 0 && b.Probability >= 0.1);
 
+    /// <summary>그날 상점에 나오는 등급: 시작 등급이 낮아도 5일차부터는 실버로, 8일차부터는 골드로 나와 값이 오른다(5일차에 미리 아껴 6일차에 산다).</summary>
+    internal static string? ShopTier(string? starting, int day)
+    {
+        var least = day >= 8 ? "Gold" : day >= 5 ? "Silver" : "Bronze";
+        return Array.IndexOf(CardEntry.TierOrder, starting ?? "Bronze") >= Array.IndexOf(CardEntry.TierOrder, least) ? starting : least;
+    }
+
     /// <summary>핵심 카드 살 돈(목표 빌드에서 아직 없는 핵심의 평균 값). 목표에 근거(가진 핵심)가 없으면 0.</summary>
-    private int CoreReserve(BuildScore? target, HashSet<string> ownedKeys, CatalogIndex index)
+    private int CoreReserve(BuildScore? target, HashSet<string> ownedKeys, CatalogIndex index, int day)
     {
         if (target is not { CoreOwned: > 0 } || _simulator is null)
             return 0;
         var prices = target.Guide.Core.Where(n => !ownedKeys.Contains(index.Key(n)))
             .Select(n => _simulator.Database.Find(n)).Where(e => e is { Type: "Item" })
-            .Select(e => TypicalPrice(e!.Size, e.StartingTier)).ToList();
+            .Select(e => TypicalPrice(e!.Size, ShopTier(e.StartingTier, day))).ToList();
         return prices.Count == 0 ? 0 : (int)Math.Round(prices.Average());
     }
 
@@ -104,7 +122,7 @@ public sealed partial class RecommendationEngine
     {
         if (snapshot.SelectionIsFree || snapshot.State == "Loot")
             return;
-        var reserve = CoreReserve(collecting, ownedKeys, index);
+        var reserve = CoreReserve(collecting, ownedKeys, index, snapshot.Day);
         if (reserve <= 0)
             return;
         var changed = false;
