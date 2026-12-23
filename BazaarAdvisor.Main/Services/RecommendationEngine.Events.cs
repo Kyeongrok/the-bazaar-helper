@@ -331,7 +331,7 @@ public sealed partial class RecommendationEngine
                 ShopMath.Buy(Enumerable.Range(0, k).Select(_ => Draw()).ToList(), money, buys, freeSlots);
             const int samples = 600;
             // 리롤할 때마다 리롤 비용만큼 살 돈이 준다: 돈이 얼마 안 남으면 리롤해도 못 사는 것을 친다(사용자 지적). 리롤에 쓴 골드의 값도 뺀다.
-            var expected = ShopMath.Expected(m => Batch(m).Value, budget, rerolls, rerollCost, budget is null ? 0 : rerollCost * GoldPower * MerchantCostShare, samples);
+            var expected = ShopMath.Expected(m => Batch(m).Value, budget, rerolls, rerollCost, budget is null ? 0 : rerollCost * GoldPower * CostShare(_snapshot.Gold), samples);
             if (_captureOffers && budget is { } purse)
             {
                 int bought = 0, missed = 0;
@@ -379,11 +379,11 @@ public sealed partial class RecommendationEngine
             ShopMath.Buy(shown.Select(x =>
             {
                 var price = free ? 0 : x.Card.BuyPrice ?? 0;
-                return (x.Gain - price * GoldPower * MerchantCostShare, price, Width(x.Card.Size));
+                return (x.Gain - price * GoldPower * CostShare(_snapshot.Gold), price, Width(x.Card.Size));
             }).ToList(), gold, multi ? 3 : 1, FreeSlots).Value;
 
-        /// <summary>리롤에 쓰는 골드의 전투력.</summary>
-        public double RerollPrice(int cost) => cost * GoldPower * MerchantCostShare;
+        /// <summary>리롤에 쓰는 골드의 전투력. 골드가 남아돌면 덜 친다(12-23: 110골드를 쥐고도 살 것 없는 상점에서 리롤 없이 나갔다).</summary>
+        public double RerollPrice(int cost) => cost * GoldPower * CostShare(_snapshot.Gold);
 
         /// <summary>상점에서 이 카드를 사는 값(가진 카드면 내 등급으로 나온다).</summary>
         public int ShopPrice(CardEntry merchant, CardEntry entry, string? tier) =>
