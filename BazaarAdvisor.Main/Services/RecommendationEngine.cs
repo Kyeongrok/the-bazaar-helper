@@ -744,8 +744,14 @@ public sealed partial class RecommendationEngine
     }
 
     /// <summary>전투력 변화와 승률 변화를 반씩: 승률 1%p 는 전투력 2% 로 친다(전투력 비 → 승패 로지스틱 기울기 2 에서). 승률 몫은 보드 전투력의 절반까지.</summary>
-    internal static double WinBlend(double gain, double winDelta, double power) =>
-        (gain + Math.Clamp(winDelta * 2 * power, -0.5 * power, 0.5 * power)) / 2;
+    internal static double WinBlend(double gain, double winDelta, double power, int day = 3) =>
+        gain * (1 - WinShare(day)) + Math.Clamp(winDelta * 2 * power, -0.5 * power, 0.5 * power) * WinShare(day);
+
+    /// <summary>
+    /// 승률 쪽 몫. 1일차는 전투력 숫자가 승패를 거의 못 맞힌다(37판 중 22, 과거 상대와 붙여 보는 예측은 29 — 12-23 사용자 "1일차 전투력 평가는 다시 되어야겠네"):
+    /// 보드가 작아 독 대 보호막 같은 상성이 크다. 시간 폭 · 버티기 비중 · 독에 보호막 빼기를 바꿔 봐도 숫자 하나로는 나아지지 않았다.
+    /// </summary>
+    internal static double WinShare(int day) => day <= 1 ? 0.75 : day == 2 ? 0.6 : 0.5;
 
     private void CheckBuyPlacement(GameSnapshot snapshot, BuildCatalog catalog, CatalogIndex index,
         Dictionary<string, double> probability, BuildScore? target, Func<string, string> cardName,
@@ -767,7 +773,7 @@ public sealed partial class RecommendationEngine
         {
             if (winNow is not { } now || AnalysisTimer.Measure("살 것 · 산 뒤 승률", () => Rate(_simulator!, snapshot, board, skills)?.Chance) is not { } then)
                 return gain;
-            var blended = WinBlend(gain, then - now, before.Value);
+            var blended = WinBlend(gain, then - now, before.Value, snapshot.Day);
             o.Reasons = new[] { $"비슷한 날 과거 상대 승률 {now:P0} → {then:P0}" }.Concat(o.Reasons).ToList();
             return blended;
         }

@@ -590,6 +590,7 @@ File.Delete(rewardTmp);
     Check("촉매: 한 장뿐인 목표 핵심만 지킨다", cores.SetEquals(new[] { "A" }));
 }
 Check("구매: 전투력은 올라도 승률이 떨어지면 점수가 준다", RecommendationEngine.WinBlend(300, -0.1, 5000) < 0);
+Check("구매: 1일차는 승률 쪽을 더 본다", RecommendationEngine.WinBlend(300, -0.1, 1000, 1) < 0 && RecommendationEngine.WinBlend(300, -0.1, 1000, 5) > 0);
 Check("구매: 전투력은 그대로여도 승률이 오르면 +", RecommendationEngine.WinBlend(0, 0.05, 5000) is > 200 and < 300);
 {
     // 자리 마련: 한 칸짜리로 꽉 찬 보관함에 두 칸짜리를 받는다.
