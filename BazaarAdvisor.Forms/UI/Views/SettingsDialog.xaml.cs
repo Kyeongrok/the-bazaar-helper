@@ -47,6 +47,9 @@ public partial class SettingsDialog : Window
         OverlayOptionsPanelCheckBox.IsChecked = settings.OverlayOptionsPanel;
         GameHotkeysCheckBox.IsChecked = settings.GameHotkeys;
         BuildHotkeyRows(settings.HotkeyBindings);
+        AutoStepCountBox.Text = settings.AutoStepCount.ToString();
+        StartPlayModeCombo.SelectedItem = StartPlayModeCombo.Items.OfType<System.Windows.Controls.ComboBoxItem>()
+            .FirstOrDefault(i => (string)i.Tag == (settings.StartPlayMode ?? "")) ?? StartPlayModeCombo.Items[0];
         foreach (var (key, label) in BazaarAdvisor.Forms.ViewModels.HeaderItems.All)
             HeaderItemsPanel.Children.Add(new System.Windows.Controls.CheckBox
             {
@@ -231,6 +234,9 @@ public partial class SettingsDialog : Window
         _settings.OverlayBottomLine = OverlaySummaryCheckBox.IsChecked == true;
         _settings.OverlayOptionsPanel = OverlayOptionsPanelCheckBox.IsChecked == true;
         _settings.GameHotkeys = GameHotkeysCheckBox.IsChecked == true;
+        if (int.TryParse(AutoStepCountBox.Text.Trim(), out var autoSteps))
+            _settings.AutoStepCount = Math.Clamp(autoSteps, 1, 200);
+        _settings.StartPlayMode = (StartPlayModeCombo.SelectedItem as System.Windows.Controls.ComboBoxItem)?.Tag as string ?? "";
         _settings.HotkeyBindings = _hotkeyBoxes.ToDictionary(b => b.Key, b => new[] { (string)b.Value.Primary.Tag, (string)b.Value.Secondary.Tag });
         _settings.HiddenHeaderItems = HeaderItemsPanel.Children.OfType<System.Windows.Controls.CheckBox>()
             .Where(c => c.IsChecked != true).Select(c => (string)c.Tag).ToList();

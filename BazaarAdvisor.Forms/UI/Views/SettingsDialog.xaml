@@ -183,6 +183,47 @@
                                 </ComboBox>
                             </Grid>
 
+                            <!--  런 시작 모드: 플러그인이 메인 메뉴에서 골라 둔다  -->
+                            <Grid Margin="0,12,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock
+                                    Margin="0,0,12,0"
+                                    VerticalAlignment="Center"
+                                    Foreground="#CCCCCC"
+                                    Text="런 시작할 때 골라 둘 모드" />
+                                <ComboBox
+                                    x:Name="StartPlayModeCombo"
+                                    Grid.Column="1"
+                                    Style="{StaticResource DarkComboBoxStyle}"
+                                    ToolTip="메인 메뉴에 들어올 때마다 이 모드를 골라 둡니다. 그 뒤 직접 바꿀 수 있고, 시작 버튼은 누르지 않습니다. (플러그인 필요)">
+                                    <ComboBoxItem Content="마지막에 한 모드 (게임 기본)" Tag="" />
+                                    <ComboBoxItem Content="일반" Tag="Unranked" />
+                                    <ComboBoxItem Content="랭크" Tag="Ranked" />
+                                    <ComboBoxItem Content="토너먼트 (대기실 창이 함께 열림)" Tag="Tournament" />
+                                </ComboBox>
+                            </Grid>
+
+                            <!--  추천 진행 횟수: 기본 3  -->
+                            <StackPanel Margin="0,12,0,0" Orientation="Horizontal">
+                                <TextBlock
+                                    Margin="0,0,12,0"
+                                    VerticalAlignment="Center"
+                                    Foreground="#CCCCCC"
+                                    Text="추천 진행 횟수 (1~200)" />
+                                <TextBox
+                                    x:Name="AutoStepCountBox"
+                                    Width="60"
+                                    Padding="6,4"
+                                    Background="#2D2D30"
+                                    BorderBrush="#3F3F46"
+                                    Foreground="#F1F1F1"
+                                    MaxLength="3"
+                                    ToolTip="게임 화면의 '추천 진행' 버튼과 K 키가 추천 1순위를 이 횟수만큼 이어서 누릅니다. 진행 중에 다시 누르면 멈춥니다. (플러그인 필요)" />
+                            </StackPanel>
+
                             <!--  전투 시뮬레이션 길이: 9일차부터 기본 20초  -->
                             <CheckBox
                                 x:Name="FullLengthFightsCheckBox"

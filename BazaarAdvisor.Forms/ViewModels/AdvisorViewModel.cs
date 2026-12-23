@@ -461,6 +461,12 @@ public partial class AdvisorViewModel : ObservableObject
     /// <summary>게임 안 단축키를 쓸지(끄면 오버레이 파일에 "#hotkeys 0" — 플러그인이 키를 무시).</summary>
     public bool GameHotkeys { get; set; } = true;
 
+    /// <summary>런 시작 모드(AppSettings.StartPlayMode) — 플러그인이 메인 메뉴에서 골라 둔다.</summary>
+    public string StartPlayMode { get; set; } = "";
+
+    /// <summary>추천 진행 횟수(AppSettings.AutoStepCount).</summary>
+    public int AutoStepCount { get; set; } = 3;
+
     /// <summary>설정의 단축키 지정(동작 id → [주, 보조]).</summary>
     public Dictionary<string, string[]>? HotkeyBindings { get; set; }
     public bool OverlayOptionsPanel { get; set; } = true;
@@ -594,6 +600,13 @@ public partial class AdvisorViewModel : ObservableObject
     /// <summary>게임 화면의 내 카드 위 배치 배지("→ 3번째", "보관함 → 2번째", "↓ 보관함으로"). 오버레이 한 줄 형식.</summary>
     private List<string> _moveLines = new();
     private PlacementPlan? _lastPlan;
+
+    /// <summary>
+    /// 플레이어와 싸운 뒤 화면(다시보기 · 계속): 배치 추천(카드 배지 · 버튼 · 창)을 띄우지 않는다. 몬스터와 싸운 뒤에는 띄운다
+    /// (사용자 "몬스터와 전투 후에는 배치 추천이 돌 수도 있는데 플레이어와 전투 후에는 안나와야해").
+    /// </summary>
+    private bool AfterPlayerFight => Snapshot is { InPostCombat: true } s &&
+        (s.State == "PVPCombat" || (s.State != "Combat" && s.Opponent?.Hero is { Length: > 0 } hero && !string.Equals(hero, "Common", StringComparison.OrdinalIgnoreCase)));
     private string _stashIds = "";
 
     /// <summary>
@@ -614,7 +627,7 @@ public partial class AdvisorViewModel : ObservableObject
             // 선택지 배지가 이미 붙은 카드에는 배치 배지를 겹치지 않는다.
             var taken = options.Select(o => o.Advice.Card.Id).Where(id => !string.IsNullOrEmpty(id)).ToHashSet();
             // 전투 중(플레이어 · NPC)에는 자리를 못 바꾸므로 "→ N번째" 배지를 띄우지 않는다.
-            if (OverlayMoves && Snapshot?.InCombat != true)
+            if (OverlayMoves && Snapshot?.InCombat != true && !AfterPlayerFight)
                 lines = lines.Concat(_moveLines.Where(l => !taken.Contains(l.Split('\t')[0])));
             // 팔기 배지(사용자 "상점 들어가면 가장 팔아도 되는 것 표시", "보관함 열면 팔 것 추천"):
             // 보관함의 팔아도 되는 것은 언제나(보관함을 열면 보인다), 보드의 것은 상점에서 1순위 하나만. 배치 배지가 달린 카드는 그것을 둔다.
@@ -637,7 +650,7 @@ public partial class AdvisorViewModel : ObservableObject
             // 보드 옆 "추천대로 배치" 버튼: 같은 아이템으로 순서만 바꿀 때 추천 순서(카드 InstanceId, 왼쪽부터)를 넘긴다
             // (사용자 "보드 한쪽에 버튼 있어서 누르면 추천대로 배열되게"). 보관함을 오가는 추천도: 추천 보드에 없는 보드 아이템은
             // 보관함으로, 보관함에서 올 것은 보드로 — 플러그인이 목록만 보고 정한다(사용자 "보관함 연 상태에서도 추천대로 배치").
-            if (Snapshot?.InCombat != true && _moveLines.Count > 0 && _lastPlan is { Unchanged: false } arrangePlan &&
+            if (Snapshot?.InCombat != true && !AfterPlayerFight && _moveLines.Count > 0 && _lastPlan is { Unchanged: false } arrangePlan &&
                 arrangePlan.Board.Count >= 2 && arrangePlan.Board.All(b => !string.IsNullOrEmpty(b.Card.Id)))
                 lines = lines.Append("#arrange\t" + string.Join("\t", arrangePlan.Board.OrderBy(b => b.Socket).Select(b => b.Card.Id!)));
         }
@@ -653,7 +666,7 @@ public partial class AdvisorViewModel : ObservableObject
                 string.Join(";", OverlayPanelOpacity.SelectMany(kv => kv.Key == "opponent" ? new[] { kv, new KeyValuePair<string, double>("fights", kv.Value) } : new[] { kv })
                     .Select(kv => kv.Key + "=" + Math.Clamp(kv.Value, 0, 1).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)))));
         // 배치 추천 창의 그림: 추천 보드를 왼쪽부터 "그림 경로|이름|칸 수|표시(옮김·보관함에서)".
-        if (ShowGameOverlay && OverlayPlacementPanel && _lastPlan is { Board.Count: > 0 } boardPlan)
+        if (ShowGameOverlay && OverlayPlacementPanel && !AfterPlayerFight && _lastPlan is { Board.Count: > 0 } boardPlan)
             lines = lines.Append(string.Join("\t", new[] { "#board" }.Concat(boardPlan.Board.OrderBy(b => b.Socket).Select(b =>
                 string.Join("|",
                     _presenter.ImagePath(b.Card.ArtKey, b.Card.Name) ?? "",
@@ -661,7 +674,7 @@ public partial class AdvisorViewModel : ObservableObject
                     Math.Max(1, b.Width),
                     b.FromStash ? "up" : b.Moved ? "move" : "")))));
         // 배치 창 상태: 지금이 가장 좋음(best) / 바꾸면 좋아짐(change), 30초 총 피해 지금 → 추천.
-        if (ShowGameOverlay && OverlayPlacementPanel && _lastPlan is { Board.Count: > 0, Current: { } nowRun } infoPlan)
+        if (ShowGameOverlay && OverlayPlacementPanel && !AfterPlayerFight && _lastPlan is { Board.Count: > 0, Current: { } nowRun } infoPlan)
         {
             var nextRun = infoPlan.Planned ?? nowRun;
             var change = !infoPlan.Unchanged && infoPlan.Planned is not null;
@@ -745,6 +758,9 @@ public partial class AdvisorViewModel : ObservableObject
             lines = lines.Append(string.Join("\t", new[] { "#combo", _comboStatus, Clean(_comboText), (_comboPicked + 1).ToString() }.Concat(_comboChoices.Select(ComboCell))));
         if (ShowGameOverlay && _exitBest)
             lines = lines.Append("#exitbest");
+        lines = lines.Append("#autosteps\t" + Math.Clamp(AutoStepCount, 1, 200));
+        if (StartPlayMode.Length > 0)
+            lines = lines.Append("#playmode\t" + StartPlayMode);
         if (!GameHotkeys)
             lines = lines.Append("#hotkeys\t0");
         else
@@ -752,7 +768,7 @@ public partial class AdvisorViewModel : ObservableObject
         if (ShowGameOverlay && _rerollIcons.Length > 0)
             lines = lines.Append("#reroll\t" + _rerollIcons);
         if (ShowGameOverlay && OverlayBottomLine && _overlaySummary.Length > 0)
-            lines = lines.Append(string.Join("\t", "#summary", Clean(_overlaySummary), Clean(_overlaySummary2)));
+            lines = lines.Append(string.Join("\t", "#summary", Clean(_overlaySummary), AfterPlayerFight ? "" : Clean(_overlaySummary2)));
         // 이번 상대 창: 양쪽 남은 체력(%) 선그래프 — 먼저 쓰러지는 쪽 + 2초까지(최소 10초, 최대 60초).
         if (HasOpponent && _opponentFight is { } fc && fc.MyLife.Count > 1 && fc.TheirLife.Count > 1)
         {
@@ -781,7 +797,7 @@ public partial class AdvisorViewModel : ObservableObject
             lines = lines.Concat(OverlayPanels(options).Where(p => p.Key switch
             {
                 "options" => OverlayOptionsPanel,
-                "placement" => OverlayPlacementPanel,
+                "placement" => OverlayPlacementPanel && !AfterPlayerFight && _lastPlan is { Board.Count: > 0 },
                 "opponent" or "fights" => OverlayOpponentPanel,
                 "build" => OverlayBuildPanel,
                 "review" => OverlayReviewPanel,
@@ -1645,7 +1661,7 @@ public partial class AdvisorViewModel : ObservableObject
         var lines = new List<string>();
         if (plan.Unchanged)
             lines.Add("지금 배치가 가장 좋습니다.");
-        if (!plan.Unchanged)
+        if (!plan.Unchanged && plan.Board.Count > 0)
         {
             // 위 그림 줄은 "추천" 배치다(지금 보드가 아님). 헷갈리지 않게 지금 순서와 추천 순서를 글로도 적는다.
             string Order(IEnumerable<CardInfo> cards) => string.Join(" · ", cards.Select(c => _presenter.Name(c.DisplayName)));

@@ -65,6 +65,8 @@ public partial class MainWindowViewModel : ObservableObject
         _advisor.OverlayOptionsPanel = settings.OverlayOptionsPanel;
         _advisor.GameHotkeys = settings.GameHotkeys;
         _advisor.HotkeyBindings = settings.HotkeyBindings;
+        _advisor.StartPlayMode = settings.StartPlayMode ?? "";
+        _advisor.AutoStepCount = settings.AutoStepCount;
         _advisor.Header.SetHidden(settings.HiddenHeaderItems);
         _advisor.OverlayPlacementPanel = settings.OverlayPlacementPanel;
         _advisor.OverlayOpponentPanel = settings.OverlayOpponentPanel;
@@ -317,6 +319,8 @@ public partial class MainWindowViewModel : ObservableObject
         _advisor.OverlayOptionsPanel = s.OverlayOptionsPanel;
         _advisor.GameHotkeys = s.GameHotkeys;
         _advisor.HotkeyBindings = s.HotkeyBindings;
+        _advisor.StartPlayMode = s.StartPlayMode ?? "";
+        _advisor.AutoStepCount = s.AutoStepCount;
         _advisor.Header.SetHidden(s.HiddenHeaderItems);
         _advisor.OverlayPlacementPanel = s.OverlayPlacementPanel;
         _advisor.OverlayOpponentPanel = s.OverlayOpponentPanel;

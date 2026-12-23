@@ -10,6 +10,7 @@ namespace BazaarAdvisor.Plugin;
 /// 게임 안에서 현재 런 상태(데이·골드·보드·스태시·스킬·지금 고를 수 있는 카드)를 읽어
 /// %LocalAppData%\BazaarAdvisor\state.json 으로 내보낸다. 추천 계산은 WPF 앱(BazaarAdvisor)이 한다.
 /// 게임 규칙은 건드리지 않는다. 입력은 단축키(MenuHotkey)뿐: 숫자 = 자리 배치, Q W E R T = 선택지, F = 리롤, A = 보관함, D = 계속 · 나가기, 메인 메뉴 Q · D = 재개.
+/// 메인 메뉴에 들어올 때 설정한 모드(일반 · 랭크 · 토너먼트)를 한 번 골라 둔다(StartPlayMode).
 /// </summary>
 [BepInPlugin(PluginGuid, PluginName, PluginVersion)]
 public class ExporterPlugin : BaseUnityPlugin
@@ -29,6 +30,8 @@ public class ExporterPlugin : BaseUnityPlugin
     private ScoreOverlay? _overlay;
     private CombatExporter? _combat;
     private MenuHotkey? _hotkey;
+    private StartPlayMode? _startMode;
+    private RunMenu? _runMenu;
 
     private void Awake()
     {
@@ -39,7 +42,9 @@ public class ExporterPlugin : BaseUnityPlugin
         _art = new ArtExporter(dir, message => Logger.LogWarning(message));
         _overlay = new ScoreOverlay(dir, message => Logger.LogWarning(message));
         _combat = new CombatExporter(dir, message => Logger.LogWarning(message));
+        _runMenu = _overlay.RunMenu = new RunMenu(message => Logger.LogInfo(message));
         _hotkey = new MenuHotkey(message => Logger.LogWarning(message), _overlay);
+        _startMode = new StartPlayMode(message => Logger.LogInfo(message), () => _overlay?.StartMode ?? "");
         Logger.LogInfo($"{PluginName} {PluginVersion} loaded → {_statePath}");
     }
 
@@ -53,6 +58,8 @@ public class ExporterPlugin : BaseUnityPlugin
         _overlay?.Tick();
         _combat?.Tick();
         _hotkey?.Tick();
+        _startMode?.Tick();
+        _runMenu?.Tick();
 
         if (Time.unscaledTime < _nextTime)
             return;

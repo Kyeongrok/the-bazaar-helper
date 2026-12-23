@@ -123,6 +123,15 @@ internal sealed class ScoreOverlay
     /// <summary>게임을 켰을 때 하던 런을 자동으로 재개할지(지금은 늘 켬).</summary>
     public bool AutoResume { get; private set; } = true;
 
+    /// <summary>런 도중 종료 · 항복(단추는 여기서 그린다).</summary>
+    public RunMenu? RunMenu { get; set; }
+
+    /// <summary>앱 설정 "런 시작 모드"(Unranked · Ranked · Tournament, 빈 문자열 = 게임이 기억한 대로). "#playmode \t 모드".</summary>
+    public string StartMode { get; private set; } = "";
+
+    /// <summary>앱 설정 "추천 진행 횟수". "#autosteps \t 횟수", 없으면 3.</summary>
+    public int AutoStepCount { get; private set; } = 3;
+
     /// <summary>앱 설정의 단축키 지정(동작 id → [주, 보조] Unity Key 이름). null 이면 기본 키.</summary>
     public Dictionary<string, string[]>? KeyBindings { get; private set; }
 
@@ -541,6 +550,7 @@ internal sealed class ScoreOverlay
         var icons = new Dictionary<string, (string, List<BoardSlot>)>();
         (string Caption, List<BoardSlot> Cards)? reroll = null;
         var hotkeys = true;
+        var startMode = "";
         var busy = "";
         var arrange = new List<string>();
         var sellPlan = new List<string>();
@@ -725,6 +735,17 @@ internal sealed class ScoreOverlay
                 keys = map;
                 continue;
             }
+            if (parts[0] == "#autosteps")
+            {
+                if (parts.Length > 1 && int.TryParse(parts[1], out var steps))
+                    AutoStepCount = Mathf.Clamp(steps, 1, 200);
+                continue;
+            }
+            if (parts[0] == "#playmode")
+            {
+                startMode = parts.Length > 1 ? parts[1] : "";
+                continue;
+            }
             if (parts[0] == "#hotkeys")
             {
                 hotkeys = parts.Length < 2 || parts[1] != "0";
@@ -854,6 +875,7 @@ internal sealed class ScoreOverlay
         _icons = icons;
         _reroll = reroll;
         HotkeysEnabled = hotkeys;
+        StartMode = startMode;
         _busy = busy;
         _arrange = arrange;
         _sellPlan = sellPlan;
@@ -903,6 +925,7 @@ internal sealed class ScoreOverlay
         DrawArrangeButton();
         DrawAutoButton();
         DrawComboButton();
+        DrawRunMenuButtons();
         if (Event.current.type != EventType.Repaint)
             return;
         if (_bottom.Length > 0)
@@ -1009,8 +1032,41 @@ internal sealed class ScoreOverlay
     /// <summary>추천 배치가 있어 "추천대로 배치"를 누를 수 있는지.</summary>
     public bool CanArrange => _arrange.Count >= 2;
 
+    /// <summary>추천 배치 순서(같은 추천을 자동 진행이 되풀이하지 않게 알아보는 값).</summary>
+    public string ArrangeOrderKey => string.Join("|", _arrange);
+
     /// <summary>추천 진행 남은 횟수(0 = 안 함). MenuHotkey 가 줄인다.</summary>
     public int AutoSteps { get; set; }
+
+    /// <summary>이번 추천 진행의 전체 횟수(버튼 · K 키는 AutoStepCount).</summary>
+    public int AutoTotal { get; set; } = 3;
+
+    /// <summary>
+    /// 파일로 받은 추천 진행 횟수(auto-request.txt 에 숫자, 0 = 멈춤, 없으면 null) — 마우스 없이 오래 이어서 진행해
+    /// 데이터를 쌓을 때(사용자 "니가 추천한거 대로 눌러서 데이터 쌓아봐"). 10초 넘은 파일은 버린다.
+    /// </summary>
+    public int? TakeAutoFileRequest()
+    {
+        if (Time.unscaledTime < _autoFileAt)
+            return null;
+        _autoFileAt = Time.unscaledTime + 0.5f;
+        try
+        {
+            var path = Path.Combine(Path.GetDirectoryName(_comboRequestPath)!, "auto-request.txt");
+            if (!File.Exists(path))
+                return null;
+            var fresh = (DateTime.UtcNow - File.GetLastWriteTimeUtc(path)).TotalSeconds < 10;
+            var text = File.ReadAllText(path).Trim();
+            File.Delete(path);
+            return fresh && int.TryParse(text, out var n) ? Mathf.Clamp(n, 0, 500) : (int?)null;
+        }
+        catch (IOException)
+        {
+            return null; // 쓰는 중이면 다음에.
+        }
+    }
+
+    private float _autoFileAt;
 
     private bool _autoRequest;
     private bool _recommendRequest;
@@ -1040,18 +1096,18 @@ internal sealed class ScoreOverlay
     private Vector2 _dragStart, _dragOrigin;
 
     /// <summary>
-    /// "추천 진행" 버튼(사용자 "추천진행 버튼 오버레이로"): 누르면 추천대로 3번 이어서, 진행 중에 누르면 멈춤.
+    /// "추천 진행" 버튼(사용자 "추천진행 버튼 오버레이로"): 누르면 추천대로 설정한 횟수(기본 3)만큼 이어서, 진행 중에 누르면 멈춤.
     /// 그 왼쪽 "추천 1번" 버튼 = N 키. 둘 다 따로 끌어 옮기고(사용자 "오버레이 각각 움직일 수 있게"), 오른쪽 클릭이면 원래 자리.
     /// </summary>
     private void DrawAutoButton()
     {
-        if (_panels.Count == 0 && _badges.Count == 0 && AutoSteps == 0)
-            return;
+        if (MenuHotkey.PlayButton != null || (_panels.Count == 0 && _badges.Count == 0 && AutoSteps == 0))
+            return; // 메인 메뉴에서는 게임 단추를 가린다.
         EnsureStyles();
         var key = HotkeysEnabled ? KeyLabel("auto", "K") : "";
         var text = AutoSteps > 0
-            ? $"■ 진행 중 {4 - AutoSteps}/3" + (key.Length > 0 ? $" [{key}]" : "")
-            : "▶ 추천 진행 ×3" + (key.Length > 0 ? $" [{key}]" : "");
+            ? $"■ 진행 중 {AutoTotal + 1 - AutoSteps}/{AutoTotal}" + (key.Length > 0 ? $" [{key}]" : "")
+            : $"▶ 추천 진행 ×{AutoStepCount}" + (key.Length > 0 ? $" [{key}]" : "");
         var style = new GUIStyle(_title!) { alignment = TextAnchor.MiddleCenter, wordWrap = false };
         var size = style.CalcSize(new GUIContent(text));
         float w = size.x + 20, h = size.y + 12;
@@ -1118,12 +1174,37 @@ internal sealed class ScoreOverlay
         }
     }
 
+    /// <summary>런 도중 "게임 종료" · "항복" 단추(오른쪽 아래 — 위쪽은 선택지 추천 창이 덮는다, 끌어서 옮김). 두 번 눌러야 한다.</summary>
+    private void DrawRunMenuButtons()
+    {
+        if (RunMenu is not { Available: true } menu)
+            return;
+        EnsureStyles();
+        var style = new GUIStyle(_title!) { alignment = TextAnchor.MiddleCenter, wordWrap = false };
+        var at = new Vector2(Screen.width * 0.99f, Screen.height * 0.955f);
+        foreach (var (command, key, name) in new[] { (RunMenu.Command.Quit, "quit", "게임 종료"), (RunMenu.Command.Concede, "concede", "항복") })
+        {
+            var armed = menu.Armed == command;
+            var blocked = command == RunMenu.Command.Concede && !menu.CanConcede;
+            var hotkey = HotkeysEnabled ? KeyLabel(key, "") : "";
+            var text = armed ? $"한 번 더 누르면 {name}" : name + (hotkey.Length > 0 ? $" [{hotkey}]" : "");
+            var size = style.CalcSize(new GUIContent(text));
+            float w = size.x + 20, h = size.y + 12;
+            DragButton(key + "-button", new Vector2(at.x - w, at.y), w, h, text, style,
+                armed ? new Color(0.9f, 0.2f, 0.2f) : blocked ? new Color(0.35f, 0.35f, 0.35f) : new Color(0.5f, 0.25f, 0.25f), () => menu.Press(command));
+            // 확인 글로 넓어져도 옆 단추가 밀리지 않게 평소 폭으로 자리를 잡는다.
+            at.x -= style.CalcSize(new GUIContent("한 번 더 누르면 " + name)).x + 26;
+        }
+    }
+
     /// <summary>
     /// "조합 계산" 버튼: 앱에 가진 아이템의 조합 전체를 훑어 달라고 한다(combo-request.txt). 결과는 버튼 아래 줄에,
     /// 찾은 조합은 추천 배치로 떠서 "추천대로 배치"로 옮긴다(사용자 "조합 계산 버튼 … 더 강한 딜이 나올 조합이 있는지 찾게").
     /// </summary>
     private void DrawComboButton()
     {
+        if (MenuHotkey.PlayButton != null)
+            return;
         if (!ComboAvailable)
             return;
         EnsureStyles();

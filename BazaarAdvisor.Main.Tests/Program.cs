@@ -504,6 +504,16 @@ Check("10승: 오늘 이미 싸웠으면 다음은 내일", TenWinOdds.For(RunAt
 Check("10승: 프레스티지를 모르면 안 낸다", TenWinOdds.For(RunAt(5, 3, 1, 0), 0.6, false) is null);
 Check("버티기 씀(9 − 11일차)", TenWinOdds.LastStandUsed(RunAt(12, 9, 2, 1), new[] { Fought(11, false, 9), Fought(10, true, 9), Fought(8, false, 17), Fought(14, false, 1) }));
 Check("버티기 남음(정확히 1)", !TenWinOdds.LastStandUsed(RunAt(11, 7, 3, 1), new[] { Fought(10, false, 11), Fought(9, true, 11), Fought(8, false, 19), Fought(1, false, 20), Fought(13, false, 1) }));
+// ── 계획(핵심 모으기 · 골드 남기기) ──
+Check("핵심 모으기: 근거 없으면 3일차까지 0", RecommendationEngine.CollectRamp(3, 1, 7) == 0 && RecommendationEngine.CollectRamp(1, 4, 7) == 0);
+Check("핵심 모으기: 핵심 2장이면 2일차부터", RecommendationEngine.CollectRamp(2, 2, 7) > 0.25 && RecommendationEngine.CollectRamp(9, 2, 7) == 1);
+Check("골드 남기기: 넉넉하면 0, 축내면 깎임", RecommendationEngine.ReservePenalty(12, 4, 6) == 0 && RecommendationEngine.ReservePenalty(6, 4, 6) > RecommendationEngine.ReservePenalty(8, 4, 6)
+    && RecommendationEngine.ReservePenalty(2, 2, 6) > 0);
+List<(int Day, OpponentInfo Opponent, bool Player)> Past(int same, int next) =>
+    Enumerable.Range(0, same + next).Select(i => (i < same ? 4 : 5, new OpponentInfo { Name = i < same ? "same" : "next" }, true)).ToList();
+Check("승률 상대: 같은 날이 20명이면 그날만", RecommendationEngine.PickOpponents(Past(20, 15), 4, true) is { Count: 20 } only && only.All(o => o.Name == "same"));
+Check("승률 상대: 모자라면 앞뒤 하루도", RecommendationEngine.PickOpponents(Past(19, 15), 4, true).Count == 34);
+Check("배치 확인은 늘 앞뒤 하루", RecommendationEngine.PickOpponents(Past(20, 15), 4, false).Count == 35);
 Console.WriteLine($"{passed} passed, {failures} failed");
 return failures == 0 ? 0 : 1;
 

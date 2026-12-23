@@ -498,7 +498,9 @@ public sealed partial class RecommendationEngine
     {
         "Poison" => "독", "Burn" => "화상", "Crit" => "극대화", "Freeze" => "빙결", "Slow" => "감속", "Haste" => "가속",
         "Shield" => "보호막", "Heal" => "회복", "Regen" => "재생", "Charge" => "충전", "Lifesteal" => "흡혈", "Ammo" => "탄약",
-        "Flying" => "비행", "Multicast" => "다중 발동", _ => kind,
+        "Flying" => "비행", "Multicast" => "다중 발동", "Weapon" => "무기", "Potion" => "물약", "Damage" => "피해", "Reagent" => "시약",
+        "Tool" => "도구", "Relic" => "유물", "Friend" => "친구", "Property" => "부동산", "Aquatic" => "수생", "Rage" or "Enrage" => "격노",
+        "Cooldown" => "재사용 대기", "Tempo" => "템포", _ => kind,
     };
 
     /// <summary>

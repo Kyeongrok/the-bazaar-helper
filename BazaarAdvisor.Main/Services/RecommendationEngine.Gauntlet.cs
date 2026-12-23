@@ -14,6 +14,9 @@ public sealed partial class RecommendationEngine
     private const int GauntletMax = 40;
     private const int GauntletMin = 8;
 
+    /// <summary>승률: 같은 날 상대가 이만큼 있으면 그날 상대만, 모자라면 앞뒤 하루까지.</summary>
+    private const int SameDayMin = 20;
+
     private static readonly object s_gauntletLock = new();
     private static (string Path, DateTime Stamp, List<(int Day, OpponentInfo Opponent, bool Player)> List)? s_gauntletCache;
 
@@ -22,7 +25,7 @@ public sealed partial class RecommendationEngine
 
     private static readonly JsonSerializerOptions s_gauntletJson = new() { PropertyNameCaseInsensitive = true };
 
-    private static List<(int Day, OpponentInfo Opponent, bool Player)> GauntletOpponents(BattleSimulator simulator)
+    internal static List<(int Day, OpponentInfo Opponent, bool Player)> GauntletOpponents(BattleSimulator simulator)
     {
         var path = GauntletPath ?? Path.Combine(GamePaths.AdvisorData, "battles.jsonl");
         try
@@ -88,17 +91,24 @@ public sealed partial class RecommendationEngine
     internal static (int Wins, int Count)? GauntletWins(BattleSimulator simulator, GameSnapshot snapshot, IReadOnlyList<CardInfo> board, string? label = null) =>
         Gauntlet(simulator, snapshot, board, snapshot.Skills, label) is { } fights ? (fights.Count(f => f?.Win == true), fights.Length) : null;
 
+    /// <summary>
+    /// 붙여 볼 과거 상대(최근 40명까지). 승률(플레이어만)은 같은 날 상대를 우선한다(사용자가 고름). 과거 PvP 188판으로 견주면
+    /// 앞뒤 하루를 늘 섞는 것과 맞는 정도가 같다(오차 0.202 대 0.200) — 10승 식(TenWinOdds)은 그대로 써도 된다.
+    /// </summary>
+    internal static List<OpponentInfo> PickOpponents(IReadOnlyList<(int Day, OpponentInfo Opponent, bool Player)> all, int day, bool playersOnly)
+    {
+        var near = all.Where(o => Math.Abs(o.Day - day) <= GauntletDayWindow && (o.Player || !playersOnly)).ToList();
+        if (playersOnly && near.Count(o => o.Day == day) >= SameDayMin)
+            near.RemoveAll(o => o.Day != day);
+        return near.Select(o => o.Opponent).Reverse().Take(GauntletMax).ToList();
+    }
+
     /// <summary>비슷한 날짜의 과거 상대마다 붙여 본 예측. 상대가 너무 적으면 null.</summary>
     private static FightForecast?[]? Gauntlet(BattleSimulator simulator, GameSnapshot snapshot, IReadOnlyList<CardInfo> board, IReadOnlyList<CardInfo> skills, string? label, bool playersOnly = false)
     {
         if (snapshot.Day <= 0 || board.Count == 0)
             return null;
-        var opponents = GauntletOpponents(simulator)
-            .Where(o => Math.Abs(o.Day - snapshot.Day) <= GauntletDayWindow && (o.Player || !playersOnly))
-            .Select(o => o.Opponent)
-            .Reverse()
-            .Take(GauntletMax)
-            .ToList();
+        var opponents = PickOpponents(GauntletOpponents(simulator), snapshot.Day, playersOnly);
         if (opponents.Count < GauntletMin)
             return null;
         var cards = board.Select((c, i) => AtSocket(c, i)).ToList();

@@ -81,6 +81,12 @@ public sealed class AppSettings
     /// <summary>게임 안 단축키(Q 재개 · 나가기, 1 · 2 · 3 고르기, R 리롤, 숫자 두 번 자리 바꾸기)를 쓸지.</summary>
     public bool GameHotkeys { get; set; } = true;
 
+    /// <summary>런을 시작할 때 미리 골라질 모드: Unranked · Ranked · Tournament. 빈 문자열이면 게임이 기억한 대로(마지막에 시작한 일반 · 랭크).</summary>
+    public string StartPlayMode { get; set; } = "";
+
+    /// <summary>"추천 진행" 버튼 · K 키가 이어서 진행할 횟수(1~200, 사용자 "진행할 횟수 지정하는 기능을 설정에 넣으면 되지 기본값은 3이고").</summary>
+    public int AutoStepCount { get; set; } = 3;
+
     /// <summary>단축키 지정: 동작 id(GameHotkeys.All) → [주 키, 보조 키](Unity Key 이름, 빈 문자열 = 없음). 없으면 기본 키.</summary>
     public Dictionary<string, string[]> HotkeyBindings { get; set; } = new();
 

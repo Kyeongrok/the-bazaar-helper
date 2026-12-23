@@ -51,6 +51,9 @@ public sealed class OfferRecord
     [JsonPropertyName("tenWinModel")] public int? TenWinModel { get; set; }
     [JsonPropertyName("lastStand")] public bool? LastStand { get; set; }
 
+    /// <summary>그때의 계획: 목표 빌드 상위 3개(id · 가능성 · 가진 핵심/전체). 나중에 계획이 맞았는지 되돌려 본다.</summary>
+    [JsonPropertyName("plan")] public List<PlanEntry>? Plan { get; set; }
+
     /// <summary>내 능력치 전부(프레스티지 · 최대 체력 · 수입 · 재생 …, 0 은 뺀다).</summary>
     [JsonPropertyName("attributes")] public Dictionary<string, int>? Attributes { get; set; }
 
@@ -265,6 +268,8 @@ public sealed class ChoiceLog : IDisposable
                 open.TenWinModel = TenWin.Model;
                 open.LastStand = ten.LastStand;
             }
+            if (any && (whole || open.Plan is null))
+                open.Plan = result.Builds.Take(3).Select(b => new PlanEntry(b.Guide.Id, Math.Round(b.Probability, 3), b.CoreOwned, b.CoreTotal)).ToList();
             if (any && (whole || open.RerollGain is null))
                 open.RerollGain = Round(result.Reroll?.Gain);
         }
@@ -381,3 +386,8 @@ public sealed class ChoiceLog : IDisposable
         }
     }
 }
+
+/// <summary>목표 빌드 하나의 그때 평가.</summary>
+public sealed record PlanEntry(
+    [property: JsonPropertyName("id")] string Id, [property: JsonPropertyName("p")] double Probability,
+    [property: JsonPropertyName("core")] int CoreOwned, [property: JsonPropertyName("of")] int CoreTotal);

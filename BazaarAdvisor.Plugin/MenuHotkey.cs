@@ -108,7 +108,7 @@ internal sealed class MenuHotkey
                 FollowRecommendation(auto: false);
                 return;
             }
-            // K: 추천대로 3번 이어서(진행 중이면 멈춤).
+            // K: 추천대로 설정한 횟수만큼 이어서(진행 중이면 멈춤).
             if (Pressed(keyboard, "auto"))
             {
                 _overlay?.RequestAuto();
@@ -121,6 +121,17 @@ internal sealed class MenuHotkey
                     SelectWithRoom(i + 1);
                     return;
                 }
+            }
+            // 게임 종료 · 항복(기본 키 없음, 3초 안에 두 번).
+            if (Pressed(keyboard, "quit"))
+            {
+                _overlay?.RunMenu?.Press(RunMenu.Command.Quit);
+                return;
+            }
+            if (Pressed(keyboard, "concede"))
+            {
+                _overlay?.RunMenu?.Press(RunMenu.Command.Concede);
+                return;
             }
             // F: 상점 리롤 버튼(골드 부족 · 남은 횟수 · 전투 중 확인은 게임이 한다).
             if (Pressed(keyboard, "reroll"))
@@ -185,12 +196,20 @@ internal sealed class MenuHotkey
             return true;
         if (MovesInFlight)
             return false;
+        // 자동 진행: 고르기 전에 추천 배치부터(같은 추천은 한 번만). 예전엔 고를 것이 늘 먼저라 추천 배치를 두고 옛 배치로 싸웠다.
+        if (auto && _overlay is { CanArrange: true, Arranging: false } && _overlay.ArrangeOrderKey != _autoArranged)
+        {
+            _autoArranged = _overlay.ArrangeOrderKey;
+            _overlay.RequestArrange();
+            return true;
+        }
         // 리롤이 추천 1순위면 리롤(사용자 "상점에서 리롤 하는 것도 추천에 포함").
         if (_overlay is { RerollBest.Length: > 0 } && PressReroll())
             return true;
         // 살 만한 게 없으면 나가기(사용자 "돈도 없고 살만한 것도 없으면 나가는 걸 추천").
-        if (_overlay is { ExitBest: true } && ExitEncounter())
-            return true;
+        // 나가기 단추가 아직 안 눌리는 때면 기다린다(예전엔 그대로 내려가 살 만하지 않은 1순위를 샀다).
+        if (_overlay is { ExitBest: true })
+            return ExitEncounter();
         if (SelectWithRoom(1))
             return true;
         if (auto && _overlay is { CanArrange: true, Arranging: false })
@@ -284,10 +303,12 @@ internal sealed class MenuHotkey
     }
 
     private float _autoNextAt, _autoActedAt;
+    private bool _autoInRun;
+    private string _autoArranged = "";
     private DateTime _autoOverlayAt;
 
     /// <summary>
-    /// 추천대로 3번 진행(사용자 "k 누르면 3번 동안 니가 추천한 대로 진행"): 한 번 하고, 앱이 바뀐 상태로 추천을 새로 쓸 때까지
+    /// 추천대로 설정한 횟수(기본 3)만큼 진행(사용자 "k 누르면 3번 동안 니가 추천한 대로 진행"): 한 번 하고, 앱이 바뀐 상태로 추천을 새로 쓸 때까지
     /// (오버레이 파일이 바뀌고 계산 중이 아닐 때) 기다렸다 다음 번. 15초 동안 할 게 없거나 추천이 안 바뀌면 멈춘다.
     /// </summary>
     private void AutoTick()
@@ -307,11 +328,22 @@ internal sealed class MenuHotkey
                 _overlay.AutoSteps = 0;
                 return;
             }
-            _overlay.AutoSteps = 3;
+            _overlay.AutoSteps = _overlay.AutoTotal = _overlay.AutoStepCount;
+            _autoInRun = TheBazaar.Data.HasActiveRun;
             _autoNextAt = Time.unscaledTime;
             _autoActedAt = Time.unscaledTime;
             _autoOverlayAt = default;
         }
+        if (_overlay.TakeAutoFileRequest() is int asked)
+        {
+            _overlay.AutoSteps = _overlay.AutoTotal = asked;
+            _autoInRun = TheBazaar.Data.HasActiveRun;
+            _autoNextAt = _autoActedAt = Time.unscaledTime;
+            _autoOverlayAt = default;
+        }
+        // 런이 끝나 메인 메뉴면 새 런을 시작하지 않고 멈춘다.
+        if (_overlay.AutoSteps > 0 && _autoInRun && PlayButton != null && !TheBazaar.Data.HasActiveRun)
+            _overlay.AutoSteps = 0;
         if (_overlay.AutoSteps <= 0 || Time.unscaledTime < _autoNextAt)
             return;
         // 전투(재생) 중에는 기다리기만 한다(끝나면 "계속"이 다음 번).
@@ -324,8 +356,17 @@ internal sealed class MenuHotkey
             return;
         }
         // 배치 · 팔기 중이거나 앱이 계산 중이면, 또는 지난 행동 뒤 추천이 아직 안 바뀌었으면 기다린다.
-        if (_overlay.Arranging || _overlay.Selling || _overlay.Busy ||
-            (_autoOverlayAt != default && _overlay.OverlayTime == _autoOverlayAt))
+        // 전투 뒤 "계속"은 추천이 새로 나오지 않는 화면이라 추천을 기다리지 않고(누름이 안 먹었으면 다시) 누르고,
+        // 그 밖에도 6초 동안 추천이 안 바뀌면 누름이 안 먹은 것으로 보고 다시 한다.
+        var sinceAct = Time.unscaledTime - _autoActedAt;
+        var sameOverlay = _autoOverlayAt != default && _overlay.OverlayTime == _autoOverlayAt;
+        if (sameOverlay && sinceAct > 1.5f && !TheBazaar.Data.IsInCombat && (ContinueAfterCombat() || ContinueEndOfRun()))
+        {
+            _autoActedAt = Time.unscaledTime;
+            _autoNextAt = Time.unscaledTime + 1.5f;
+            return;
+        }
+        if (_overlay.Arranging || _overlay.Selling || _overlay.Busy || (sameOverlay && sinceAct < 6f))
         {
             _autoNextAt = Time.unscaledTime + 0.25f;
             return;
@@ -379,7 +420,7 @@ internal sealed class MenuHotkey
         ["recommend"] = new[] { "N" },
         ["choice1"] = new[] { "Q" }, ["choice2"] = new[] { "W" }, ["choice3"] = new[] { "E" }, ["choice4"] = new[] { "R" }, ["choice5"] = new[] { "T" },
         ["choice6"] = new[] { "Y" }, ["choice7"] = new[] { "U" }, ["choice8"] = new[] { "I" }, ["choice9"] = new[] { "O" }, ["choice10"] = new[] { "P" },
-        ["reroll"] = new[] { "F" }, ["exit"] = new[] { "D" }, ["storage"] = new[] { "A" }, ["arrange"] = new[] { "M" }, ["combo"] = new[] { "C" }, ["combo1"] = new[] { "Z" }, ["combo2"] = new[] { "X" }, ["auto"] = new[] { "K" }, ["resume"] = new[] { "Q", "D" },
+        ["reroll"] = new[] { "F" }, ["exit"] = new[] { "D" }, ["storage"] = new[] { "A" }, ["arrange"] = new[] { "M" }, ["combo"] = new[] { "C" }, ["combo1"] = new[] { "Z" }, ["combo2"] = new[] { "X" }, ["auto"] = new[] { "K" }, ["resume"] = new[] { "Q", "D" }, ["quit"] = new string[0], ["concede"] = new string[0],
     };
     private readonly Dictionary<string, Key> _keyCache = new();
 

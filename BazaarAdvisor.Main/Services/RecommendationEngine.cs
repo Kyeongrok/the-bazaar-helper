@@ -151,11 +151,12 @@ public sealed partial class RecommendationEngine
         var owned = OwnedCards(snapshot).ToList();
         var ownedKeys = new HashSet<string>(owned.Select(o => index.Key(o.Card.DisplayName)));
 
-        var buildScores = AnalysisTimer.Measure("빌드 점수", () => ScoreBuilds(snapshot, catalog, index, owned, ownedKeys));
+        var leanings = new BuildLeanings(catalog, _simulator?.Database);
+        var buildScores = AnalysisTimer.Measure("빌드 점수", () => ScoreBuilds(snapshot, catalog, index, owned, ownedKeys, leanings));
         var target = buildScores[0].RawScore > 0 ? buildScores[0] : null;
         var probability = buildScores.ToDictionary(b => b.Guide.Id, b => b.Probability);
 
-        var scored = AnalysisTimer.Measure("선택지 점수", () => ScoreOptions(snapshot, catalog, index, ownedKeys, probability, cardName));
+        var scored = AnalysisTimer.Measure("선택지 점수", () => ScoreOptions(snapshot, catalog, index, ownedKeys, probability, cardName, leanings));
         // 이벤트 · 상인에서 나올 아이템의 빌드 맞춤(사용자 "빙결이나 물약 빌드를 가려면 미텔로 가야 하는데 추천은 다른 데"):
         // 이름 → 빌드 가능성으로 가중한 가이드 역할 가치(핵심 · 초반 …), 가장 크게 기여한 빌드.
         _buildFit = name =>
@@ -179,13 +180,20 @@ public sealed partial class RecommendationEngine
         // 4일차부터 커져 9일차에 다 찬다(4일 ⅙ · 5일 ⅓ · 6일 ½ · 7일 ⅔ · 8일 ⅚). 목표 빌드에서의 역할(핵심 10 · 지원 …) × 가능성.
         // 예전엔 6일차부터라 5일차 자가 독 빌드 핵심(빠른 주입 시스템)이 "사지 마세요"로 나왔다(사용자 지적).
         // 지금 보드를 약하게 해도 보관함에 모아 두면 손해가 없으니, 이 값이 있으면 "사지 마세요"로 막지 않는다.
-        var ramp = Math.Clamp((snapshot.Day - 3) / 6.0, 0, 1);
+        // 1순위 빌드에 핵심이 하나도 없어도, 핵심을 이미 모으고 있는 유력한 빌드가 있으면 그쪽 핵심도 모은다.
+        var collecting = Collecting(buildScores);
+        (double, string?) Pull(BuildScore? build, CardInfo card)
+        {
+            if (build is null || !card.IsItem)
+                return (0, null);
+            var ramp = CollectRamp(snapshot.Day, build.CoreOwned, build.CoreTotal);
+            return ramp <= 0 ? (0, null) : (ramp * index.RoleWeight(build.Guide, card) * 0.4 * (0.5 + build.Probability), build.Guide.DisplayName);
+        }
         _targetPull = card =>
         {
-            if (target is null || ramp <= 0 || !card.IsItem)
-                return (0, null);
-            var weight = index.RoleWeight(target.Guide, card);
-            return (ramp * weight * 0.4 * (0.5 + target.Probability), target.Guide.DisplayName);
+            var main = Pull(target, card);
+            var other = ReferenceEquals(collecting, target) ? (0, null) : Pull(collecting, card);
+            return other.Item1 > main.Item1 ? other : main;
         };
         var options = AnalysisTimer.Measure("선택지 전투 예측", () => AddCombat(snapshot, scored, cardName));
         if (options.Count == 0)
@@ -205,6 +213,7 @@ public sealed partial class RecommendationEngine
         // 들어가면 배치 추천이 실제로 할 교체와 전투력 차이로 설명 · 점수를 바꾼다.
         if (_simulator is not null && snapshot.Board.Count > 0 && options.Count > 0)
             AnalysisTimer.Measure("선택지 · 산 뒤 배치", () => CheckBuyPlacement(snapshot, catalog, index, probability, target, cardName, options, placement));
+        KeepGoldForCore(snapshot, collecting, target, ownedKeys, index, options);
         var questKeep = AnalysisTimer.Measure("퀘스트 전망", () => QuestOutlook(snapshot)).Where(q => q.Gain > 0).Select(q => (object)q.Card).ToHashSet(ReferenceEqualityComparer.Instance);
         // 원정 입장권(추락 지점 티켓 "6일째에 추락 지점 원정에 갈 수 있음" — 조우를 고르면 사라짐)은 전투력이 0 이어도 팔지 않는다:
         // 팔면 원정(무료로 고르는 전설 보상)을 잃는다. 예전엔 "팔아도 되는 것"에 올라갔다(사용자 지적).
@@ -239,7 +248,7 @@ public sealed partial class RecommendationEngine
             Placement = placement,
             Reroll = AnalysisTimer.Measure("리롤 평가", () => AdviseReroll(snapshot, options)),
             Notes = AnalysisTimer.Measure("메모(빌드 · 퀘스트)", () => MakeNotes(snapshot, target, options, cardName)
-                .Concat(QuestNotes(snapshot, cardName)).Concat(CurveNote(snapshot)).Concat(SellHereNote(snapshot, ownedAdvice, cardName)).ToList())
+                .Concat(PlanNote(target, leanings, snapshot, cardName)).Concat(QuestNotes(snapshot, cardName)).Concat(CurveNote(snapshot)).Concat(SellHereNote(snapshot, ownedAdvice, cardName)).ToList())
                 .Concat(DeferSellTransform ? new List<string>() : AnalysisTimer.Measure("팔아서 바꾸기 메모", () => SellTransformNotes(snapshot, cardName).ToList())).ToList(),
         };
     }
@@ -292,7 +301,7 @@ public sealed partial class RecommendationEngine
 
     private static List<BuildScore> ScoreBuilds(
         GameSnapshot snapshot, BuildCatalog catalog, CatalogIndex index,
-        List<OwnedCard> owned, HashSet<string> ownedKeys)
+        List<OwnedCard> owned, HashSet<string> ownedKeys, BuildLeanings leanings)
     {
         var raw = new List<(BuildGuide Guide, double Score, int CoreOwned, List<string> Contributors, List<string> CoreHave)>();
         foreach (var build in catalog.Builds)
@@ -318,6 +327,11 @@ public sealed partial class RecommendationEngine
                 if (ownedKeys.Contains(index.Key(pair[0])) && ownedKeys.Contains(index.Key(pair[1])))
                     score += catalog.Weights.Synergy;
             }
+
+            // 가이드에 이름이 없는 스킬도 성향(독 · 화상 · 감속 …)이 맞으면 그 빌드 쪽으로.
+            foreach (var skill in snapshot.Skills.Where(k => index.GetRole(build, k) is null).DistinctBy(k => index.Key(k.DisplayName)))
+                score += leanings.Skill(build, skill).Value;
+            score = Math.Max(0, score);
 
             var coreHave = build.Core.Where(n => ownedKeys.Contains(index.Key(n))).ToList();
             raw.Add((build, score, coreHave.Count, contributors, coreHave));
@@ -367,7 +381,7 @@ public sealed partial class RecommendationEngine
 
     private static List<OptionAdvice> ScoreOptions(
         GameSnapshot snapshot, BuildCatalog catalog, CatalogIndex index,
-        HashSet<string> ownedKeys, Dictionary<string, double> probability, Func<string, string> cardName)
+        HashSet<string> ownedKeys, Dictionary<string, double> probability, Func<string, string> cardName, BuildLeanings leanings)
     {
         var scored = new List<(CardInfo Card, double Score, string? BestBuild, bool Guess, List<string> Reasons)>();
         foreach (var card in snapshot.Selection)
@@ -386,6 +400,12 @@ public sealed partial class RecommendationEngine
                 if (card.IsItem || card.IsSkill)
                 {
                     (value, why) = ValueInBuild(snapshot, catalog, index, build, card, ownedKeys, cardName);
+                    // 가이드에 없는 스킬: 가려는 빌드의 성향과 맞는 만큼.
+                    if (card.IsSkill && index.GetRole(build, card) is null && leanings.Skill(build, card) is { Value: > 0, Mechanic: { } mechanic } fit)
+                    {
+                        value += fit.Value;
+                        why.Add($"빌드 성향({KindName(mechanic)})에 맞는 스킬");
+                    }
                 }
                 else
                 {
@@ -774,15 +794,6 @@ public sealed partial class RecommendationEngine
         }
         if (!changed)
             return;
-        var ranked = options.OrderByDescending(o => o.Score).ToList();
-        options.Clear();
-        options.AddRange(ranked);
-        for (var i = 0; i < options.Count; i++)
-        {
-            var o = options[i];
-            o.Rank = i + 1;
-            if (o.Card.IsItem && o.Fight is null && o.PowerGain is not null)
-                o.Verdict = o.Score <= 0.5 ? OptionVerdict.Low : i == 0 ? OptionVerdict.Best : OptionVerdict.Good;
-        }
+        Rerank(options);
     }
 }
