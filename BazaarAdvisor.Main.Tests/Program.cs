@@ -561,6 +561,8 @@ File.WriteAllText(rewardTmp, """
     Check("이벤트: 모르는 효과는 0 이 아니라 모름", seen["riddle"].PowerGain is null && string.Join("", seen["riddle"].Reasons).Contains("모름"));
 }
 File.Delete(rewardTmp);
+Check("구매: 전투력은 올라도 승률이 떨어지면 점수가 준다", RecommendationEngine.WinBlend(300, -0.1, 5000) < 0);
+Check("구매: 전투력은 그대로여도 승률이 오르면 +", RecommendationEngine.WinBlend(0, 0.05, 5000) is > 200 and < 300);
 {
     // 자리 마련: 한 칸짜리로 꽉 찬 보관함에 두 칸짜리를 받는다.
     var full = new string?[] { "a", "b", "c", "d", "big", "big" };

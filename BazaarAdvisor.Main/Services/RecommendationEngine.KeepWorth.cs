@@ -65,7 +65,8 @@ public sealed partial class RecommendationEngine
         var valuer = new EventValuer(_simulator, snapshot, board, snapshot.Skills, baseline);
         var planned = placement.Board.Select(p => p.Card).ToHashSet(ReferenceEqualityComparer.Instance);
         var crowded = StashSlots - stash.Sum(o => Width(o.Card.Size)) < CrowdedSlots;
-        foreach (var o in stash)
+        var guarded = board.Select(c => c.DisplayName).ToHashSet();
+        foreach (var o in stash.OrderByDescending(o => Array.IndexOf(CardEntry.TierOrder, o.Card.Tier ?? "Bronze")))
         {
             // 추천 배치에 들어갈 것 · 퀘스트 중 · 원정 입장권은 견주지 않는다.
             if (planned.Contains(o.Card) || questKeep.Contains(o.Card))
@@ -84,6 +85,10 @@ public sealed partial class RecommendationEngine
             o.KeepMargin = keep - sell;
             // 목표 빌드의 핵심 · 보조는 초반(가산점이 아직 0)에도 남긴다.
             var core = o.RoleInTarget is not null && o.RoleInTarget != RoleLabel(Role.Filler);
+            // 핵심은 자리를 내려고도 팔지 않는다: 초반엔 가산점이 작아 새 아이템 점수에 밀려, 5일차에 핵심(쇼 글로브)을 팔고 무지개 지팡이를 받았다(12-23).
+            // 같은 핵심이 또 있으면 한 장만 지킨다.
+            if (o.RoleInTarget == RoleLabel(Role.Core) && guarded.Add(o.Card.DisplayName))
+                o.KeepMargin = double.PositiveInfinity;
             o.SellCandidate = !core && gain <= 0 && keep < sell + room;
             var why = new List<string>();
             if (pull > 0.05)

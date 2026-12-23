@@ -60,6 +60,13 @@ public sealed class FightForecast
     public const double Horizon = 120;
 
     /// <summary>
+    /// 회복은 걸린 독 · 화상을 회복량의 5% 만큼 정화한다(게임 설명 "Cleanses 5% Poison and Burn"). 쌓인 양의 5%로도 재 봤지만 실제 전투와 덜 맞았다.
+    /// 플레이어전 351건: 적중 299 → 301, 30초 넘는 30건은 22 → 24 · 끝나는 시각 오차 8.9 → 6.5초.
+    /// "보호막은 화상을 절반만 받고 독을 못 막는다"도 게임 설명에 있으나 넣으면 적중이 줄어(297) 아직 넣지 않았다.
+    /// </summary>
+    private const double Cleanse = 0.05;
+
+    /// <summary>
     /// 모래폭풍 누적 피해(초 단위, 0~120초). 게임 규칙(BazaarCardDealer.SimulateCombat, 기본 모드 설정):
     /// 30초에 시작(20초부터 10초 카운트다운), 첫 피해 1. 틱 간격 250ms 에서 틱마다 10ms 씩 줄어 150ms 바닥,
     /// 바닥에 닿은 뒤로는 틱마다 피해 +2. 50ms 프레임 단위로 돈다. 양쪽 모두에게 들어간다.
@@ -190,10 +197,27 @@ public sealed class FightForecast
             var revives = new Queue<double>(defender.Revives);
             var low = defender.LowHealth.Select(x => (x.Fraction, x.Amount, x.Once, Used: false)).ToList();
             var safeUntil = 0;
+            // 걸린 화상 · 독: 회복에 정화되지 않았을 때(plain)와 정화될 때(live). 두 값의 비로 화상 · 독 피해를 줄인다.
+            double plainBurn = 0, liveBurn = 0, plainPoison = 0, livePoison = 0;
             for (var s = 1; s <= Horizon; s++)
             {
-                var damage = (attacker.DamageAt(s) - attacker.DamageAt(s - 1)) * (1 - attackerCut(s)) +
-                             SandstormBySecond[s] - SandstormBySecond[s - 1];
+                var status = attacker.StatusDuring(s);
+                var healing = defender.StatusDuring(s);
+                plainBurn += status.Burn;
+                liveBurn += status.Burn;
+                plainPoison += status.Poison;
+                livePoison += status.Poison;
+                var burnHit = status.BurnDamage * (plainBurn > 0 ? liveBurn / plainBurn : 1) * (1 - attackerCut(s));
+                var poisonHit = status.PoisonDamage * (plainPoison > 0 ? livePoison / plainPoison : 1) * (1 - attackerCut(s));
+                for (var tick = 0; tick < 2; tick++)
+                {
+                    plainBurn = Math.Max(0, plainBurn - Math.Max(1, plainBurn * 0.03));
+                    liveBurn = Math.Max(0, liveBurn - Math.Max(1, liveBurn * 0.03));
+                }
+                liveBurn = Math.Max(0, liveBurn - Cleanse * healing.Heal);
+                livePoison = Math.Max(0, livePoison - Cleanse * healing.Heal);
+                var damage = Math.Max(0, attacker.DamageAt(s) - attacker.DamageAt(s - 1) - status.BurnDamage - status.PoisonDamage) * (1 - attackerCut(s)) +
+                             burnHit + poisonHit + SandstormBySecond[s] - SandstormBySecond[s - 1];
                 var shieldGain = Math.Max(0, defender.ShieldAt(s) - defender.ShieldAt(s - 1)) * (1 - defenderCut(s));
                 var heal = Math.Max(0, defender.SustainAt(s) - defender.SustainAt(s - 1) - (defender.ShieldAt(s) - defender.ShieldAt(s - 1))) * (1 - defenderCut(s));
                 // 피해 감소 구간(무적 물약 …): 이 1초와 겹치는 만큼 피해를 줄인다.

@@ -148,6 +148,19 @@ public sealed class BattleResult
     public int Seconds => Math.Max(0, DamageBySecond.Count - 1);
 
     public double DamageAt(double seconds) => At(DamageBySecond, seconds);
+
+    /// <summary>초마다 누적 (화상 피해, 독 피해, 건 화상, 건 독, 회복량). 승패 예측에서 상대 회복 · 보호막과 맞물리는 규칙을 따로 센다.</summary>
+    public IReadOnlyList<(double BurnDamage, double PoisonDamage, double Burn, double Poison, double Heal)> StatusBySecond { get; init; } =
+        Array.Empty<(double, double, double, double, double)>();
+
+    /// <summary>s초째 1초 동안의 몫.</summary>
+    public (double BurnDamage, double PoisonDamage, double Burn, double Poison, double Heal) StatusDuring(int s)
+    {
+        if (s < 1 || s >= StatusBySecond.Count)
+            return default;
+        var (a, b) = (StatusBySecond[s - 1], StatusBySecond[s]);
+        return (b.BurnDamage - a.BurnDamage, b.PoisonDamage - a.PoisonDamage, b.Burn - a.Burn, b.Poison - a.Poison, b.Heal - a.Heal);
+    }
     public double SustainAt(double seconds) => At(SustainBySecond, seconds);
     public double ShieldAt(double seconds) => At(ShieldBySecond, seconds);
     public double ControlAt(double seconds) => At(ControlBySecond, seconds);
@@ -1472,6 +1485,7 @@ public sealed class BattleSimulator
             var sustainCurve = new List<double> { 0 };
             var shieldCurve = new List<double> { 0 };
             var controlCurve = new List<double> { 0 };
+            var statusCurve = new List<(double, double, double, double, double)> { default };
             double nextPoison = 1, nextBurn = 0.5, nextSample = 1;
             _end = seconds;
             var sandstorm = false;
@@ -1596,6 +1610,7 @@ public sealed class BattleSimulator
                     damageCurve.Add(Get("피해") + Get("독 피해") + Get("화상 피해"));
                     sustainCurve.Add(Get("보호막") + Get("회복") + Get("재생 회복") - Get("자해 독"));
                     shieldCurve.Add(Get("보호막"));
+                    statusCurve.Add((Get("화상 피해"), Get("독 피해"), Get("화상"), Get("독"), Get("회복")));
                     controlCurve.Add(Get("빙결") + Get("감속") / 2);
                 }
             }
@@ -1620,6 +1635,7 @@ public sealed class BattleSimulator
                 DamageBySecond = damageCurve,
                 SustainBySecond = sustainCurve,
                 ShieldBySecond = shieldCurve,
+                StatusBySecond = statusCurve,
                 ControlBySecond = controlCurve,
                 ControlEvents = _controlEvents.ToList(),
                 UseTimes = _useTimes.ToList(),

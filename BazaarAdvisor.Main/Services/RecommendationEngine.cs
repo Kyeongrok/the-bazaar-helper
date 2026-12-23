@@ -740,6 +740,10 @@ public sealed partial class RecommendationEngine
         };
     }
 
+    /// <summary>전투력 변화와 승률 변화를 반씩: 승률 1%p 는 전투력 2% 로 친다(전투력 비 → 승패 로지스틱 기울기 2 에서). 승률 몫은 보드 전투력의 절반까지.</summary>
+    internal static double WinBlend(double gain, double winDelta, double power) =>
+        (gain + Math.Clamp(winDelta * 2 * power, -0.5 * power, 0.5 * power)) / 2;
+
     private void CheckBuyPlacement(GameSnapshot snapshot, BuildCatalog catalog, CatalogIndex index,
         Dictionary<string, double> probability, BuildScore? target, Func<string, string> cardName,
         List<OptionAdvice> options, PlacementPlan placement)
@@ -748,6 +752,29 @@ public sealed partial class RecommendationEngine
         if (before is null)
             return;
         var changed = false;
+        // 전투력만 보면 피해만 오르는 것을 늘 고른다. 실제 플레이어전 승패를 전투력 비는 76%, 과거 상대와 붙여 보는 예측은 86% 맞혔다(12-23, 351건):
+        // 살 것마다 비슷한 날짜의 과거 플레이어 상대 승률이 얼마나 바뀌는지를 전투력과 반씩 본다.
+        var skillsNow = snapshot.Skills;
+        var boardNow = placement.Board.Select(p => p.Card).ToList();
+        if (boardNow.Count == 0)
+            boardNow = snapshot.Board.Where(c => c.IsItem).OrderBy(c => c.Socket ?? 99).ToList();
+        double? winNow = options.Any(o => o.Fight is null && !o.ForTransform && o.PowerGain is > 0 && (o.Card.IsItem || o.Card.IsSkill))
+            ? AnalysisTimer.Measure("살 것 · 지금 승률", () => Rate(_simulator!, snapshot, boardNow, skillsNow)?.Chance) : null;
+        double Blend(OptionAdvice o, double gain, IReadOnlyList<CardInfo> board, IReadOnlyList<CardInfo> skills)
+        {
+            if (winNow is not { } now || AnalysisTimer.Measure("살 것 · 산 뒤 승률", () => Rate(_simulator!, snapshot, board, skills)?.Chance) is not { } then)
+                return gain;
+            var blended = WinBlend(gain, then - now, before.Value);
+            o.Reasons = new[] { $"비슷한 날 과거 상대 승률 {now:P0} → {then:P0}" }.Concat(o.Reasons).ToList();
+            return blended;
+        }
+        foreach (var o in options.Where(o => o.Card.IsSkill && o.Fight is null && o.PowerGain is > 0).OrderByDescending(o => o.Score).Take(3).ToList())
+        {
+            var gain = Blend(o, o.PowerGain!.Value, boardNow, skillsNow.Append(o.Card).ToList());
+            o.Score = Math.Round(o.Score + (gain - o.PowerGain.Value) / PowerPerPoint, 1);
+            o.PowerGain = gain;
+            changed = true;
+        }
         foreach (var o in options.Where(o => o.Card.IsItem && !o.ForTransform && o.Fight is null && o.PowerGain is > 0).OrderByDescending(o => o.Score).Take(3).ToList())
         {
             PlacementPlan plan;
@@ -790,7 +817,7 @@ public sealed partial class RecommendationEngine
                 continue;
             }
             var after = (plan.Planned ?? plan.Current)?.Power ?? before.Value;
-            var gain = after - before.Value;
+            var gain = Blend(o, after - before.Value, plan.Board.Select(p => p.Card).ToList(), skillsNow);
             var outs = plan.ToStash.Where(c => !ReferenceEquals(c, o.Card)).Select(c => cardName(c.DisplayName)).ToList();
             var ins = plan.FromStash.Where(c => !ReferenceEquals(c, o.Card)).Select(c => cardName(c.DisplayName)).ToList();
             if (Math.Abs(gain - oldGain) < 1 && outs.Count == 0 && ins.Count == 0)
