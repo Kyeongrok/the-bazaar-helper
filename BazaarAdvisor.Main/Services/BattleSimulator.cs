@@ -369,7 +369,9 @@ public sealed class BattleSimulator
     public ICardDatabase Database => _db;
 
     private static long s_runs, s_hits;
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, BattleResult> _cache = new();
+    private System.Collections.Concurrent.ConcurrentDictionary<string, BattleResult> _cache = new();
+    private System.Collections.Concurrent.ConcurrentDictionary<string, BattleResult> _older = new();
+    private const int CacheHalf = 8000;
 
     /// <summary>캐시로 건너뛴 시뮬 수(진단용).</summary>
     public static long CacheHits => Interlocked.Read(ref s_hits);
@@ -561,8 +563,9 @@ public sealed class BattleSimulator
             List("D", enemyHits?.Select(h => h.Time.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) + (h.Poison ? "p" : "")));
             List("T", enemyUseTags?.Select(t => string.Join("+", t.OrderBy(x => x, StringComparer.Ordinal))));
             key = HashKey(raw.ToString());
-            if (_cache.TryGetValue(key, out var hit))
+            if (_cache.TryGetValue(key, out var hit) || _older.TryGetValue(key, out hit))
             {
+                _cache[key] = hit;
                 Interlocked.Increment(ref s_hits);
                 return hit;
             }
@@ -594,8 +597,10 @@ public sealed class BattleSimulator
                 result = BattleResult.Average(runs);
             }
             {
-                if (_cache.Count > 50000)
-                    _cache.Clear();
+                // 결과 하나가 12KB 안팎이라 예전처럼 5만 개를 들고 있으면 600MB 였다. 화면 하나 분석은 많아야 수천 개라
+                // 최근 두 묶음(8천 개씩)만 둔다: 꽉 차면 지금 묶음을 옛 묶음으로 내리고, 옛 묶음에서 다시 쓴 것은 새 묶음으로 올라온다.
+                if (_cache.Count > CacheHalf)
+                    (_older, _cache) = (_cache, new());
                 _cache[key] = result;
             }
             return result;
