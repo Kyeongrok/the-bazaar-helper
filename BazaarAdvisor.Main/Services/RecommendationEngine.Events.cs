@@ -31,6 +31,9 @@ public sealed partial class RecommendationEngine
         /// <summary>후보에서 뺄 카드 id(템플릿): 리롤 때 이번 상점에서 이미 본 것(게임은 같은 방문에서 본 건 다시 안 보여 준다).</summary>
         public HashSet<string>? Exclude { get; set; }
 
+        /// <summary>이 아이템을 사면 내 아이템 퀘스트가 오르는 몫(전투력).</summary>
+        public Func<CardInfo, double>? QuestShare { get; init; }
+
         private bool _captureOffers;
         private bool _freeShop;
         private CardEntry? _merchant;
@@ -378,7 +381,8 @@ public sealed partial class RecommendationEngine
             try
             {
                 if (entry.Type == "Item")
-                    value = Math.Max(Math.Max(ItemGain(card), SellBuff(entry, card.Tier)?.Gain ?? double.MinValue), Math.Max(SellEffect(entry, card.Tier) ?? double.MinValue, TransformWorth(card)));
+                    value = Math.Max(Math.Max(ItemGain(card), SellBuff(entry, card.Tier)?.Gain ?? double.MinValue), Math.Max(SellEffect(entry, card.Tier) ?? double.MinValue, TransformWorth(card)))
+                            + (QuestShare?.Invoke(card) ?? 0) + GiverWorth(card);
                 else if (entry.Type == "Skill")
                     value = (Inert(entry) ? 0 : SkillFloor) + Math.Max(0, _sim.Run(_board, _skills.Append(card)).Power - _baseline.Power);
                 else if (entry.Type == "CombatEncounter" &&
@@ -1319,8 +1323,49 @@ public sealed partial class RecommendationEngine
                 foreach (var seller in held.DistinctBy(c => c.TemplateId))
                     if (SellTransform(seller, card, Sample) is { } here)
                         worth = Math.Max(worth, here.Expected - Math.Max(0, SellTransform(seller, sample: Sample, without: card)?.Expected ?? 0));
+            // 납: 촉매가 아직 없어도, 촉매가 생길 가망만큼 미리 집어 둘 값이 있다(사용자 "나는 납주는걸 집어서 가지고 있는 편").
+            if (worth <= 0 && TransformBonus(card) is not null && Hypothetical("Catalyst", card.Tier) is { } catalyst && !held.Any(c => c.TemplateId == catalyst.TemplateId) &&
+                SellTransform(catalyst, card, Sample) is { } later)
+                worth = Math.Max(0, later.Expected) * CatalystChance(_snapshot.Day, held.Concat(_skills).Any(c => Gives(c, "Catalyst") == true)) * Math.Pow(0.6, held.Count(c => c.TemplateId == card.TemplateId));
             return _transformWorth[key] = worth;
         }
+
+        private CardInfo? Hypothetical(string name, string? tier) => _db.Find(name) is { } e
+            ? new CardInfo { TemplateId = e.Id, Name = e.Name, InternalName = e.Name, Type = e.Type, Tier = TierFor(e, tier), Size = e.Size } : null;
+
+        /// <summary>이 카드가 주는 것: 매일 주면 true, 사거나 강화할 때 한 번이면 false, 안 주면 null.</summary>
+        private bool? Gives(CardInfo card, string gift)
+        {
+            var id = _db.Find(gift)?.Id;
+            if (id is null || (_db.FindById(card.TemplateId) ?? _db.Find(card.DisplayName)) is not { Type: "Item" or "Skill", Abilities: { ValueKind: JsonValueKind.Object } abilities })
+                return null;
+            bool? result = null;
+            foreach (var a in abilities.EnumerateObject().Select(p => p.Value))
+                if (a.ValueKind == JsonValueKind.Object && a.TryGetProperty("Action", out var act) && act.GetRawText().Contains(id, StringComparison.OrdinalIgnoreCase) &&
+                    a.TryGetProperty("Trigger", out var trigger))
+                    result = result == true || trigger.GetRawText().Contains("TTriggerOnDayStarted");
+            return result;
+        }
+
+        private readonly Dictionary<string, double> _giverWorth = new();
+
+        /// <summary>촉매 · 납을 주는 아이템의 덤: 매일이면 앞으로 많아야 사흘 치의 절반, 살 때 한 번이면 그대로. 매일 주는 것을 이미 가졌으면(합치기) 늘지 않는다.</summary>
+        public double GiverWorth(CardInfo card)
+        {
+            var key = $"{card.TemplateId}|{card.Tier}";
+            if (_giverWorth.TryGetValue(key, out var known))
+                return known;
+            _giverWorth[key] = 0;
+            double worth = 0;
+            foreach (var gift in new[] { "Catalyst", "Chunk of Lead" })
+                if (Gives(card, gift) is { } daily && !(daily && _snapshot.Stash.Concat(_board).Concat(_skills).Any(c => c.TemplateId == card.TemplateId)) &&
+                    Hypothetical(gift, card.Tier) is { } given)
+                    worth += TransformWorth(given) * (daily ? 0.5 * Math.Clamp(10 - _snapshot.Day, 0, 3) : 1);
+            return _giverWorth[key] = worth;
+        }
+
+        /// <summary>촉매가 앞으로 생길 가망: 매일 주는 아이템이 있으면 90%. 없으면 7일차 전 50%, 그 뒤 30%(기록 6판: 주는 아이템 없이 얻은 판 2/3, 모두 8일차).</summary>
+        internal static double CatalystChance(int day, bool giver) => giver ? 0.9 : day < 7 ? 0.5 : 0.3;
 
         /// <summary>능력치 변화량: 고정값, 또는 내 능력치 참조(예: 레벨 × 3).</summary>
         private double? PlayerValue(JsonElement value)

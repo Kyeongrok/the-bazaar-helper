@@ -136,6 +136,8 @@ public sealed partial class RecommendationEngine
 
         EventValuer? valuer = null;
         var quests = QuestOutlook(snapshot);
+        // 상인 · 이벤트가 보여 줄 아이템에도 "사면 퀘스트가 오르는 몫"을 넣는다(사용자 "우상을 집었으면 퀘스트를 해야지").
+        double QuestShare(CardInfo c) => quests.Where(q => q.Gain > 0 && PurchaseAdvances(q.Quest, c)).Sum(q => q.Gain / Math.Max(1, q.Quest.Target - q.Progress));
         var rescored = new List<(OptionAdvice Advice, double Score, double? Gain, string Text, List<CardInfo> Replaces)>();
         var details = new Dictionary<CardInfo, string>();
         var eventDetails = new Dictionary<CardInfo, string>();
@@ -155,7 +157,7 @@ public sealed partial class RecommendationEngine
                 var myHp = snapshot.HealthMax > 0 ? snapshot.HealthMax : snapshot.Health;
                 // 이길 수 있는 싸움이 좋은 선택(보상), 질 싸움은 피한다. 빨리 이길수록 여유가 크다.
                 // 이기면 상대 보드에서 전리품을 고른다: 지금 내게 가장 도움 되는 것의 전투력을 더한다.
-                valuer ??= new EventValuer(_simulator, snapshot, board, skills, baseline);
+                valuer ??= new EventValuer(_simulator, snapshot, board, skills, baseline) { QuestShare = QuestShare };
                 // 이기면 상대 아이템·스킬 중 하나가 무작위로 들어온다(고르지 않는다). 같은 카드가 여러 장이면 그만큼 잘 나온다:
                 // 몬스터별 확률은 게임 데이터에 없어 기록으로 봤다 — 겹친 카드가 있는 73판 중 그 카드가 43번(종류마다 고르게면 25, 장수대로면 37).
                 var pool = fight.Monster.Items.Concat(fight.Monster.Skills).ToList();
@@ -208,7 +210,7 @@ public sealed partial class RecommendationEngine
                 (_simulator.Database.FindById(card.TemplateId) ?? _simulator.Database.Find(card.DisplayName)) is { } stepEntry &&
                 stepEntry.Type is "EncounterStep" or "EventEncounter")
             {
-                valuer ??= new EventValuer(_simulator, snapshot, board, skills, baseline);
+                valuer ??= new EventValuer(_simulator, snapshot, board, skills, baseline) { QuestShare = QuestShare };
                 // 카드를 보여 주는 부분이 있으면 아래 이벤트 계산에서 함께 더한다(그림 줄 · 기록 보정도 거기서).
                 if (valuer.Immediate(stepEntry, card.Tier, cardName) is { } step && !valuer.Deals(stepEntry, card.Tier) && !(Math.Abs(step.Gain) < 0.5 && _simulator.IsUpgrade(card)))
                 {
@@ -233,7 +235,7 @@ public sealed partial class RecommendationEngine
                 (_simulator.Database.FindById(card.TemplateId) ?? _simulator.Database.Find(card.DisplayName)) is { } eventEntry &&
                 (eventEntry.SelectionContext is not null || eventEntry.Abilities is not null || eventEntry.Behavior is not null))
             {
-                valuer ??= new EventValuer(_simulator, snapshot, board, skills, baseline);
+                valuer ??= new EventValuer(_simulator, snapshot, board, skills, baseline) { QuestShare = QuestShare };
                 if ((valuer.Evaluate(eventEntry, card.Tier) ?? valuer.EvaluateDeal(eventEntry, card.Tier, 0)) is { } ev)
                 {
                     var (multi, rerolls) = valuer.LastRules;
@@ -261,6 +263,12 @@ public sealed partial class RecommendationEngine
                         expected += extra.Gain;
                         if (extra.Text.Length > 0)
                             evText += $" · 바로 받는 것 {(extra.Gain >= 0 ? "+" : "−")}{Math.Abs(extra.Gain):0}({extra.Text})";
+                    }
+                    // 이곳에 들르는 것이 퀘스트인 아이템(우상 3단계 "조시마 방문").
+                    foreach (var q in quests.Where(q => q.Gain > 0 && VisitAdvances(q.Quest, eventEntry.Id)))
+                    {
+                        expected += q.Gain;
+                        evText += $" · {cardName(q.Card.DisplayName)} 퀘스트 완료(+{q.Gain:0})";
                     }
                     // 비싸게 사 주는 상인: 보관함에 노는(목표 빌드 재료가 아닌) 아이템을 팔면 더 받는 골드.
                     var sellable = snapshot.Stash.Where(c => c.IsItem && (_targetPull?.Invoke(c).Item1 ?? 0) <= 0)
@@ -322,7 +330,7 @@ public sealed partial class RecommendationEngine
             }
 
             // 가진 아이템과 같은 아이템 · 같은 등급이면 사서 합쳐 한 단계 올라간다(칸을 차지하지 않는다).
-            if (card.IsItem && (valuer ??= new EventValuer(_simulator, snapshot, board, skills, baseline)).TransformWorth(card) < 0.5 && MergeUpgrade(board, skills, snapshot.Stash, card, baseline, cardName) is { } merge)
+            if (card.IsItem && (valuer ??= new EventValuer(_simulator, snapshot, board, skills, baseline) { QuestShare = QuestShare }).TransformWorth(card) < 0.5 && MergeUpgrade(board, skills, snapshot.Stash, card, baseline, cardName) is { } merge)
             {
                 rescored.Add((option, option.Score + PowerScore(merge.Gain), merge.Gain, merge.Text, new List<CardInfo>()));
                 continue;
@@ -378,6 +386,18 @@ public sealed partial class RecommendationEngine
                 text += $" · {cardName(q.Card.DisplayName)} 퀘스트 {q.Progress}/{q.Quest.Target}→{q.Progress + 1}/{q.Quest.Target}" +
                         (left == 1 ? $" 완료(+{q.Gain:0})" : $" (+{share:0})");
             }
+            // 새 퀘스트 아이템: 깨기 전엔 약하니, 깼을 때 세지는 만큼을 깰 가망만큼만 더한다(사용자 "우상은 퀘스트를 깨야 쎄져").
+            if (card.IsItem && NewQuestWorth(snapshot, board, skills, card) is { } prospect && prospect.Worth >= 1)
+            {
+                gain += prospect.Worth;
+                text += $" · 퀘스트를 깨면 +{prospect.Gain:0}(깰 가망 {prospect.Chance:P0}) → +{prospect.Worth:0}";
+            }
+            // 촉매 · 납을 주는 아이템(막자사발, 레토르트 …): 앞으로 받을 것의 몫.
+            if ((valuer ??= new EventValuer(_simulator!, snapshot, board, skills, baseline) { QuestShare = QuestShare }).GiverWorth(card) is var gifts && gifts >= 1)
+            {
+                gain += gifts;
+                text += $" · 촉매 · 납을 줌 +{gifts:0}";
+            }
             // 앞으로 들어올 아이템과의 시너지(예: 주입된 팔 보호구 + 나중에 독 아이템).
             if (boardWith is not null && FuturePotential(snapshot, board, skills, card, boardWith, best.Power - baseline.Power, cardName) is { } future)
             {
@@ -385,7 +405,7 @@ public sealed partial class RecommendationEngine
                 text += future.Text;
             }
             // 촉매 · 시약: 사서 바로 쓰는 값보다 바꿔서 얻는 값이 크면 그쪽으로 본다(사용자 "막은 촉매로 시약을 변화시킬 수 있는데").
-            if (card.IsItem && (valuer ??= new EventValuer(_simulator!, snapshot, board, skills, baseline)).TransformWorth(card) is var changed && changed > Math.Max(0, gain))
+            if (card.IsItem && (valuer ??= new EventValuer(_simulator!, snapshot, board, skills, baseline) { QuestShare = QuestShare }).TransformWorth(card) is var changed && changed > Math.Max(0, gain))
             {
                 gain = changed;
                 transforms.Add(card);
@@ -706,6 +726,13 @@ public sealed partial class RecommendationEngine
                         gain = _simulator.Run(board.Select(c => c == card ? done : c), snapshot.Skills).Power - baseline.Power;
                     else
                         gain = BestWithItem(board, snapshot.Skills, done).Result.Power - BestWithItem(board, snapshot.Skills, card).Result.Power;
+                    // 다음 단계가 전투 중에 저절로 깨지는 것(우상 "독 75 이상")이면 그 보상도 절반은 이어진다고 본다(어림).
+                    if (gain > 0 && board.Contains(card) && quests.FirstOrDefault(q => q.Group == quest.Group + 1) is { } next && !next.Done(card) &&
+                        next.Trigger.ValueKind == JsonValueKind.Object && Str(next.Trigger, "$type") == "TTriggerOnCardAttributeChanged")
+                    {
+                        var both = ItemQuests.Completed(done, next);
+                        gain += 0.5 * Math.Max(0, _simulator.Run(board.Select(c => c == card ? both : c), snapshot.Skills).Power - baseline.Power - gain);
+                    }
                     result.Add(new QuestState(card, quest, quest.Progress(card), gain));
                 }
             }
@@ -717,6 +744,41 @@ public sealed partial class RecommendationEngine
             }
         }
         return result;
+    }
+
+    /// <summary>이 상인 · 이벤트를 고르면 끝나는 퀘스트인지.</summary>
+    internal static bool VisitAdvances(QuestEntry quest, string? encounterId) =>
+        encounterId is not null && quest.Trigger.ValueKind == JsonValueKind.Object && Str(quest.Trigger, "$type") == "TTriggerOnEncounterSelected" &&
+        quest.Trigger.TryGetProperty("Conditions", out var c) && c.ValueKind == JsonValueKind.Object && string.Equals(Str(c, "Id"), encounterId, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 퀘스트를 깰 가망: 하루에 아이템을 두 개쯤 사고, 그중 맞는 것의 비율은 지금 가진 아이템과 같다고 본다(적어도 15%). 8일차까지 채워야 쓸모가 있다(어림).
+    /// </summary>
+    internal static double QuestChance(int day, int left, double matchShare) =>
+        left <= 0 ? 1 : Math.Clamp(2 * Math.Max(0.15, matchShare) * Math.Max(0, 8 - day) / left, 0, 1);
+
+    /// <summary>새로 얻을 퀘스트 아이템의 앞으로의 몫(첫 단계, 사서 채우는 퀘스트만). 깬 뒤에만 세니 절반으로 친다.</summary>
+    private (double Gain, double Chance, double Worth)? NewQuestWorth(GameSnapshot snapshot, List<CardInfo> board, List<CardInfo> skills, CardInfo card)
+    {
+        var mine = snapshot.Board.Concat(snapshot.Stash).Where(c => c.IsItem).ToList();
+        if (_simulator is null || snapshot.Day >= 8 || mine.Any(c => c.TemplateId == card.TemplateId))
+            return null;
+        var quests = ItemQuests.Of(_simulator.Database.FindById(card.TemplateId) ?? _simulator.Database.Find(card.DisplayName));
+        if (quests.Count == 0)
+            return null;
+        (double Gain, double Chance, double Worth)? best = null;
+        double? now = null;
+        foreach (var q in quests.Where(q => q.Group == quests[0].Group && !q.Done(card)))
+        {
+            if (q.Trigger.ValueKind != JsonValueKind.Object || Str(q.Trigger, "$type") != "TTriggerOnCardPurchased")
+                continue;
+            now ??= BestWithItem(board, skills, card).Result.Power;
+            var gain = BestWithItem(board, skills, ItemQuests.Completed(card, q)).Result.Power - now.Value;
+            var chance = QuestChance(snapshot.Day, q.Target - q.Progress(card), mine.Count == 0 ? 0 : mine.Count(c => PurchaseAdvances(q, c)) / (double)mine.Count);
+            if (gain > 0 && (best is null || 0.5 * gain * chance > best.Value.Worth))
+                best = (gain, chance, 0.5 * gain * chance);
+        }
+        return best;
     }
 
     /// <summary>이 카드를 사면 퀘스트가 1 오르는지: "아이템을 살 때" 트리거의 조건(종류 · 태그)만 본다.</summary>
@@ -801,6 +863,27 @@ public sealed partial class RecommendationEngine
     private List<string> SellTransformNotes(GameSnapshot snapshot, Func<string, string> cardName) =>
         SellTransformPlans(snapshot, cardName).Select(p => p.Note).ToList();
 
+    /// <summary>촉매를 아끼는 기준: 기대 전투력이 이보다 작으면 하나는 들고 있는다.</summary>
+    private const double CatalystHoldPower = 50;
+
+    /// <summary>촉매 하나는 들고 있을 만한지: 하나뿐이고 보관함에 두 칸 넘게 비어 있으며, 아직 쓸 날이 남았을 때(8일차 전).</summary>
+    internal static bool HoldCatalyst(GameSnapshot snapshot, CardInfo seller) =>
+        snapshot.Day < 8 && snapshot.Stash.Concat(snapshot.Board).Count(c => c.TemplateId == seller.TemplateId) <= 1 &&
+        snapshot.Stash.Where(c => c.IsItem).Sum(c => Width(c.Size)) <= 7;
+
+    /// <summary>팔아서 골드로 쓰는 것 말고는 쓸모가 없는 아이템.</summary>
+    private static readonly HashSet<string> s_cashItems = new(StringComparer.OrdinalIgnoreCase) { "Chunk of Gold", "Bar of Gold", "Bag of Jewels", "Spare Change" };
+
+    /// <summary>바로 팔 돈 아이템(납을 바꿔 얻은 금 덩어리 …). 들고 있으면 핵심을 살 때 골드로 못 쓴다. 팔 때 맨 왼쪽은 그대로 둔다.</summary>
+    public static SellPlan? CashPlan(GameSnapshot snapshot, Func<string, string> cardName)
+    {
+        var left = snapshot.Board.Where(c => c.IsItem).OrderBy(c => c.Socket ?? 99).FirstOrDefault();
+        var cash = snapshot.Stash.Concat(snapshot.Board).FirstOrDefault(c => c.IsItem && c != left && c.Id is not null && s_cashItems.Contains(c.InternalName ?? c.Name ?? "") &&
+                                                                             c.Attributes.GetValueOrDefault("SellPrice") > 0);
+        return cash is null || left?.Id is null || snapshot.InCombat ? null
+            : new SellPlan($"{cardName(cash.DisplayName)} 팔기 추천: 팔면 {cash.Attributes["SellPrice"]:0}골드", cash.Id, left.Id);
+    }
+
     /// <summary>팔아서 바꾸기 메모와, 추천이면 팔 카드 · 맨 왼쪽에 둘 카드(이 스냅숏의 InstanceId).</summary>
     /// <param name="WinNow">지금 보드로 과거 상대들을 이길 확률(모르면 null).</param>
     /// <param name="WinAfter">바꾼 뒤(결과 다섯 경우 평균) 이길 확률.</param>
@@ -871,6 +954,12 @@ public sealed partial class RecommendationEngine
                 : "보관함에서 보드 맨 왼쪽에 올린 뒤(자리가 없으면 잠깐 하나를 보관함으로)";
             var upside = t.BestEntry is null ? "" : $", 최고 {cardName(t.BestEntry.Name)} {(t.Upside >= 0 ? "+" : "−")}{Math.Abs(t.Upside):0}";
             var bonus = t.Bonus is null ? "" : t.Bonus.Contains(" 획득") ? $" + {cardName(t.Bonus.Split(" 획득")[0])}{t.Bonus[t.Bonus.IndexOf(" 획득", StringComparison.Ordinal)..]}" : $" + {t.Bonus}";
+            // 촉매는 쓸 만한 대상(납 …)이 올 때까지 들고 있는다(사용자 "촉매주는것도 집어서 가지고 있는 편"). 두 개째부터, 또는 보관함이 차면 쓴다.
+            if (t.Expected is > 0 and < CatalystHoldPower && HoldCatalyst(snapshot, seller))
+            {
+                notes.Add(($"{name}: 납처럼 좋은 대상이 올 때까지 들고 있기 — 지금 가장 나은 대상 {target}은 기대 전투력 +{t.Expected:0}뿐", null, null, null, null));
+                continue;
+            }
             notes.Add(t.Expected > 0
                 ? ($"{name} 팔기 추천: {target}을(를) {leftmost} {name}을(를) 팔면 같은 크기 무작위 아이템으로 바뀜{bonus} — 기대 전투력 +{t.Expected:0} (좋아질 확률 {t.Chance:P0}{upside}, 후보 {t.PoolSize}개)",
                    seller.TemplateId, t.Target.TemplateId, winNow, winAfter)

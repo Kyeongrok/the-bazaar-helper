@@ -510,6 +510,23 @@ Check("핵심 모으기: 핵심 2장이면 2일차부터", RecommendationEngine.
 Check("6일차: 핵심 모으기가 크게 켜진다", RecommendationEngine.CollectRamp(5, 0, 7) < 0.4 && RecommendationEngine.CollectRamp(6, 0, 7) == 0.8 && RecommendationEngine.CollectRamp(8, 0, 7) == 1);
 Check("6일차: 핵심 파는 상인 점수가 3을 넘고, 돈이 없으면 준다", RecommendationEngine.MerchantFit(5, 1, 5, 20, 8) == 3 && RecommendationEngine.MerchantFit(6, 0.6, 5, 20, 8) == 6
     && RecommendationEngine.MerchantFit(6, 0.6, 5, 2, 8) == 1.5);
+Check("퀘스트 가망: 맞는 아이템이 많을수록 · 이를수록 높다", RecommendationEngine.QuestChance(1, 8, 0.6) == 1 && Math.Abs(RecommendationEngine.QuestChance(6, 8, 0.5) - 0.25) < 1e-9
+    && RecommendationEngine.QuestChance(8, 8, 1) == 0 && RecommendationEngine.QuestChance(8, 0, 0) == 1);
+{
+    var holdDb = new CardDatabase();
+    CardInfo Made(string name, string id, int sell = 0) { var e = holdDb.Find(name)!; return new CardInfo { Id = id, TemplateId = e.Id, Name = name, InternalName = name, Type = "Item", Tier = "Bronze", Size = e.Size, Attributes = new() { ["SellPrice"] = sell } }; }
+    var snap = new GameSnapshot { Day = 3 };
+    snap.Board.Add(Made("Aludel", "a")); snap.Stash.Add(Made("Catalyst", "c1"));
+    Check("촉매 하나는 들고 있고, 두 개면 쓴다", RecommendationEngine.HoldCatalyst(snap, snap.Stash[0]));
+    snap.Stash.Add(Made("Catalyst", "c2"));
+    Check("촉매 두 개면 아끼지 않는다", !RecommendationEngine.HoldCatalyst(snap, snap.Stash[0]));
+    Check("돈 아이템이 없으면 팔 것 없음", RecommendationEngine.CashPlan(snap, n => n) is null);
+    snap.Stash.Add(Made("Chunk of Gold", "g", 2));
+    Check("금 덩어리는 바로 판다", RecommendationEngine.CashPlan(snap, n => n) is { SellerId: "g", TargetId: "a" });
+    // 테스트는 예전 cards.json 을 읽어 우상이 2단계까지뿐이라 직접 만든다.
+    var visit = new QuestEntry(2, "Quest_3", 1, "Visit Zosima", System.Text.Json.JsonDocument.Parse("""{"$type":"TTriggerOnEncounterSelected","Conditions":{"$type":"TCardConditionalId","Id":"054e937d-553e-41a5-951b-62550f870f93"}}""").RootElement, default);
+    Check("우상 3단계: 조시마 방문이 퀘스트", RecommendationEngine.VisitAdvances(visit, "054e937d-553e-41a5-951b-62550f870f93") && !RecommendationEngine.VisitAdvances(visit, "x"));
+}
 Check("5일차부터 핵심 값은 실버로 본다", RecommendationEngine.ShopTier("Bronze", 4) == "Bronze" && RecommendationEngine.ShopTier("Bronze", 5) == "Silver" && RecommendationEngine.ShopTier("Diamond", 9) == "Diamond");
 Check("골드 남기기: 넉넉하면 0, 축내면 깎임", RecommendationEngine.ReservePenalty(12, 4, 6) == 0 && RecommendationEngine.ReservePenalty(6, 4, 6) > RecommendationEngine.ReservePenalty(8, 4, 6)
     && RecommendationEngine.ReservePenalty(2, 2, 6) > 0);

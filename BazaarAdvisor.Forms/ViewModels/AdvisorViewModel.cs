@@ -1509,6 +1509,9 @@ public partial class AdvisorViewModel : ObservableObject
             try
             {
                 plans = await Task.Run(() => _engine.SellTransformPlansFor(snapshot, _presenter.Name));
+                // 바꿀 것이 없으면 돈 아이템(금 덩어리 …)을 판다: 들고만 있으면 핵심을 살 때 못 쓴다.
+                if (!plans.Any(p => p.SellerId is not null) && RecommendationEngine.CashPlan(snapshot, _presenter.Name) is { } cash)
+                    plans = plans.Append(cash).ToList();
                 extra = plans.Select(SellNote).ToList();
             }
             catch
