@@ -1232,6 +1232,24 @@ public partial class AdvisorViewModel : ObservableObject
             _eventOffer = (events, power, snapshot.Day, ItemsSignature(snapshot));
     }
 
+    private int _analysisTries;
+    private string _analysisFailedOn = "";
+
+    /// <summary>계산 오류의 자리(스택)를 errors.log 에 남긴다(1MB 넘으면 새로).</summary>
+    private static void LogError(Exception ex, GameSnapshot snapshot)
+    {
+        try
+        {
+            var path = Path.Combine(GamePaths.AdvisorData, "errors.log");
+            if (File.Exists(path) && new FileInfo(path).Length > 1_000_000)
+                File.Delete(path);
+            File.AppendAllText(path, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {snapshot.Day}일차 {snapshot.Hour}시 {snapshot.State}\n{ex}\n\n");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
     private async void Apply(GameSnapshot snapshot)
     {
         _mineIds = string.Join("\t", snapshot.Board.Concat(snapshot.Stash).Select(c => c.Id).Where(id => !string.IsNullOrEmpty(id))!);
@@ -1360,6 +1378,16 @@ public partial class AdvisorViewModel : ObservableObject
             Notes.Clear();
             Notes.Add($"추천 계산 중 오류: {ex.Message}");
             HasNotes = true;
+            LogError(ex, snapshot);
+            // 게임 상태가 그대로면 새 상태 파일이 오지 않아 추천이 빈 채로 멈춘다(12-23 5일차 "Collection was modified" 로 자동 진행이 섬): 세 번까지 다시.
+            var screen = $"{snapshot.Day}|{snapshot.Hour}|{string.Join(",", snapshot.Selection.Select(c => c.Id))}";
+            _analysisTries = screen == _analysisFailedOn ? _analysisTries + 1 : 1;
+            _analysisFailedOn = screen;
+            if (_analysisTries > 3)
+                return;
+            await Task.Delay(500);
+            if (version == _applyVersion)
+                Apply(snapshot);
             return;
         }
         if (version != _applyVersion)

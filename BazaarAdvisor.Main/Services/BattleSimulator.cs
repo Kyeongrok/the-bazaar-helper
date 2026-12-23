@@ -1608,9 +1608,9 @@ public sealed class BattleSimulator
                 {
                     nextSample += 1;
                     damageCurve.Add(Get("피해") + Get("독 피해") + Get("화상 피해"));
-                    sustainCurve.Add(Get("보호막") + Get("회복") + Get("재생 회복") - Get("자해 독"));
+                    sustainCurve.Add(Get("보호막") + (Get("회복") - _lifestealWaste) + Get("재생 회복") - Get("자해 독"));
                     shieldCurve.Add(Get("보호막"));
-                    statusCurve.Add((Get("화상 피해"), Get("독 피해"), Get("화상"), Get("독"), Get("회복")));
+                    statusCurve.Add((Get("화상 피해"), Get("독 피해"), Get("화상"), Get("독"), (Get("회복") - _lifestealWaste)));
                     controlCurve.Add(Get("빙결") + Get("감속") / 2);
                 }
             }
@@ -1629,7 +1629,7 @@ public sealed class BattleSimulator
                 LowHealth = lowHealth,
                 TotalDamage = damage,
                 // 버티기는 최대 체력까지만 친다: 흡혈처럼 큰 회복도 받은 피해 이상은 쓸모가 없다(체력은 최대치를 못 넘는다).
-                Sustain = Math.Min(Get("보호막") + Get("회복") + Get("재생 회복") - Get("자해 독"), SustainCap),
+                Sustain = Math.Min(Get("보호막") + (Get("회복") - _lifestealWaste) + Get("재생 회복") - Get("자해 독"), SustainCap),
                 Control = Get("빙결") + Get("감속") / 2,
                 Unsupported = _unsupported.OrderBy(x => x).ToList(),
                 DamageBySecond = damageCurve,
@@ -1956,6 +1956,14 @@ public sealed class BattleSimulator
                 return hp + incoming;
             }
         }
+
+        /// <summary>
+        /// 흡혈은 버티기로 절반만 친다: 첫 타들은 체력이 거의 찬 때라 헛돌고, 쓰러지기 직전 한 타는 늦는다(12-23 4일차: 시뮬 회복 523, 실제로는 상대 피해가
+        /// 최대 체력만큼 들어간 10.6초에 쓰러짐). 플레이어전 366건: 예측 로그우도 −166.1 → −162.4, 전투력 점수 −184.1 → −182.7(적중 275 → 277).
+        /// 화면에 보이는 "회복" 합계는 그대로 둔다.
+        /// </summary>
+        private const double LifestealWaste = 0.5;
+        private double _lifestealWaste;
 
         private void Add(string key, double value)
         {
@@ -2975,7 +2983,11 @@ public sealed class BattleSimulator
                     _hits[who] = _hits.GetValueOrDefault(who) + 1;
                     // 흡혈: 준 피해만큼 내 체력을 회복한다(막자사발이 오른쪽 무기에 준다).
                     if (owner.Attr("Lifesteal") > 0)
-                        Add("회복", dealt * Math.Min(1, owner.Attr("Lifesteal") / 100.0));
+                    {
+                        var healed = dealt * Math.Min(1, owner.Attr("Lifesteal") / 100.0);
+                        Add("회복", healed);
+                        _lifestealWaste += healed * LifestealWaste;
+                    }
                     Performed(owner, "Damage", depth);
                     return;
                 }
