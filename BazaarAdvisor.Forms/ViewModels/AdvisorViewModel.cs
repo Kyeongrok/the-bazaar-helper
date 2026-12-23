@@ -27,8 +27,10 @@ public partial class AdvisorViewModel : ObservableObject
         CardPresenter presenter,
         IImageStore images,
         ICardDatabase cards,
-        BattleLog battles)
+        BattleLog battles,
+        ChoiceLog choices)
     {
+        _choices = choices;
         _cards = cards;
         _battles = battles;
         _watcher = watcher;
@@ -39,6 +41,7 @@ public partial class AdvisorViewModel : ObservableObject
         _watcher.SnapshotChanged += snapshot =>
         {
             _battles.Observe(snapshot);
+            _choices.Observe(snapshot);
             Application.Current?.Dispatcher.InvokeAsync(() => Apply(snapshot));
         };
         _battles.CardName = n => _presenter.Name(n);
@@ -58,7 +61,9 @@ public partial class AdvisorViewModel : ObservableObject
         LoadBattles();
         // 지난번에 기록으로 맞춘 시뮬 배율을 쓰고, 켤 때 한 번 다시 맞춘다.
         SimTuner.LoadSaved();
+        PowerTuner.LoadSaved();
         StartTuning();
+        StartComboWatch();
 
         // 플러그인이 새 카드 그림을 저장하면 같은 상태로 다시 그려 그림을 채운다.
         images.ImagesChanged += () => Application.Current?.Dispatcher.InvokeAsync(Refresh);
@@ -81,6 +86,12 @@ public partial class AdvisorViewModel : ObservableObject
                 var before = SimTuning.Snapshot();
                 var result = new SimTuner(_cards).Tune();
                 if (result?.Values is { } v && v != before)
+                    Application.Current?.Dispatcher.InvokeAsync(Refresh);
+                // 진 판에서 추천 가중치 배우기(사용자 "졌는데 … 그 전에 등장했던 것들 중에 추천할 때 가중치를 조정"):
+                // 회고는 한 판에 수십 초라 한 번에 3판씩만 새로 하고, 가중치가 바뀌면 다시 계산한다.
+                var (s0, c0) = (PowerWeights.Sustain, PowerWeights.Control);
+                new PowerTuner(new BattleSimulator(_cards)).Tune(maxNew: 3);
+                if (PowerWeights.Sustain != s0 || PowerWeights.Control != c0)
                     Application.Current?.Dispatcher.InvokeAsync(Refresh);
             }
             catch (Exception)
@@ -225,25 +236,36 @@ public partial class AdvisorViewModel : ObservableObject
             // 내 아이템 전부(보드 + 보관함)의 수치: 복사본만 보고도 분석할 수 있게(사용자 요청 "인벤토리에 있는 것까지 다 복사").
             var mineAll = s.Board.Where(c => c.IsItem).OrderBy(c => c.Socket ?? 99).Select(c => ("보드", c))
                 .Concat(s.Stash.Select(c => ("보관함", c))).ToList();
+            string Stats(CardInfo c, bool shop)
+            {
+                string? At(string key, string label, double scale = 1, string unit = "") =>
+                    c.Attributes.TryGetValue(key, out var v) && v != 0 ? $"{label} {v / scale:0.#}{unit}" : null;
+                var stats = new[]
+                {
+                    At("CooldownMax", "대기", 1000, "초"), At("DamageAmount", "피해"), At("HealAmount", "회복"),
+                    At("ShieldApplyAmount", "보호막"), At("BurnApplyAmount", "화상"), At("PoisonApplyAmount", "독"),
+                    At("RegenApplyAmount", "재생"), At("CritChance", "극대화", 1, "%"), At("Multicast", "다중"),
+                    At("AmmoMax", "탄약"), At("HasteAmount", "가속", 1000, "초"), At("SlowAmount", "감속", 1000, "초"),
+                    At("FreezeAmount", "빙결", 1000, "초"), At("ChargeAmount", "충전", 1000, "초"), At("Lifesteal", "흡혈", 1, "%"),
+                    shop ? (c.BuyPrice is int bp ? $"가격 {bp}G" : At("BuyPrice", "가격", 1, "G")) : At("SellPrice", "판매", 1, "G"),
+                }.Where(x => x is not null && !(x.StartsWith("다중 1") && x.Length == 4));
+                var ench = string.IsNullOrEmpty(c.Enchantment) || c.Enchantment == "None" ? "" : $" [{_presenter.Term(c.Enchantment)}]";
+                var size = string.IsNullOrEmpty(c.Size) ? "" : $", {_presenter.Term(c.Size)}";
+                return $"{_presenter.Name(c.DisplayName)}({_presenter.Term(c.Tier)}{size}){ench}: {string.Join(" · ", stats)}";
+            }
             if (mineAll.Count > 0)
             {
                 sb.AppendLine().AppendLine("## 내 아이템 수치");
                 foreach (var (where, c) in mineAll)
-                {
-                    string? At(string key, string label, double scale = 1, string unit = "") =>
-                        c.Attributes.TryGetValue(key, out var v) && v != 0 ? $"{label} {v / scale:0.#}{unit}" : null;
-                    var stats = new[]
-                    {
-                        At("CooldownMax", "대기", 1000, "초"), At("DamageAmount", "피해"), At("HealAmount", "회복"),
-                        At("ShieldApplyAmount", "보호막"), At("BurnApplyAmount", "화상"), At("PoisonApplyAmount", "독"),
-                        At("RegenApplyAmount", "재생"), At("CritChance", "극대화", 1, "%"), At("Multicast", "다중"),
-                        At("AmmoMax", "탄약"), At("HasteAmount", "가속", 1000, "초"), At("SlowAmount", "감속", 1000, "초"),
-                        At("FreezeAmount", "빙결", 1000, "초"), At("ChargeAmount", "충전", 1000, "초"), At("Lifesteal", "흡혈", 1, "%"),
-                        At("SellPrice", "판매", 1, "G"),
-                    }.Where(x => x is not null && !(x.StartsWith("다중 1") && x.Length == 4));
-                    var ench = string.IsNullOrEmpty(c.Enchantment) || c.Enchantment == "None" ? "" : $" [{_presenter.Term(c.Enchantment)}]";
-                    sb.AppendLine($"- {where} {_presenter.Name(c.DisplayName)}({_presenter.Term(c.Tier)}, {_presenter.Term(c.Size)}){ench}: {string.Join(" · ", stats)}");
-                }
+                    sb.AppendLine($"- {where} {Stats(c, shop: false)}");
+            }
+            // 지금 열린 상점 · 선택지의 아이템 수치(사용자 "현재 열린 상점에서 파는 물건도 같이 복사").
+            var offered = s.Selection.Where(c => c.IsItem).ToList();
+            if (offered.Count > 0)
+            {
+                sb.AppendLine().AppendLine("## 상점 · 선택지 아이템 수치");
+                foreach (var c in offered)
+                    sb.AppendLine($"- {Stats(c, shop: true)}");
             }
         }
         if (HasPlacement)
@@ -296,10 +318,10 @@ public partial class AdvisorViewModel : ObservableObject
         }
         if (SellItems.Count > 0)
             sb.AppendLine().AppendLine("팔아도 되는 것: " + string.Join(", ", SellItems.Select(r => $"{r.Name}({r.WhereText})")));
-        if (Notes.Count > 0)
+        if (Notes.Count > 0 || _sellNotes.Count > 0)
         {
             sb.AppendLine().AppendLine("## 메모");
-            foreach (var n in Notes)
+            foreach (var n in Notes.Concat(_sellNotes))
                 sb.AppendLine("- " + n);
         }
         if (HasTimings)
@@ -337,6 +359,7 @@ public partial class AdvisorViewModel : ObservableObject
     private void ToggleBuild() => IsBuildExpanded = !IsBuildExpanded;
 
     private readonly BattleLog _battles;
+    private readonly ChoiceLog _choices;
 
     /// <summary>메인 창 배치 추천 영역을 펼칠지(기본 접힘, 제목 옆 ▸/▾ 로 켜고 끔 · 설정에 저장).</summary>
     [ObservableProperty]
@@ -379,13 +402,15 @@ public partial class AdvisorViewModel : ObservableObject
         if (!HasTimings)
             return;
         var total = timings[0];
-        TimingSummary = $"{(total.Milliseconds + forecastMs) / 1000.0:0.0}초 · 시뮬 {total.Runs + forecastRuns:N0}번" +
+        var allRuns = total.Runs + forecastRuns;
+        var allFresh = allRuns - total.Hits - _forecastHits;
+        TimingSummary = $"{(total.Milliseconds + forecastMs) / 1000.0:0.0}초 · 시뮬 {allRuns:N0}번 (새로 계산 {allFresh:N0} · 저장된 결과 {allRuns - allFresh:N0})" +
                         (_sellTransformMs > 0 ? $" (+ 나중에 {_sellTransformMs / 1000.0:0.0}초)" : "");
-        var rows = timings.Skip(1).Append(new PhaseTiming("이번 상대 예측", forecastMs, forecastRuns))
-            .Append(new PhaseTiming("팔아서 바꾸기 메모(나중에)", _sellTransformMs, _sellTransformRuns))
+        var rows = timings.Skip(1).Append(new PhaseTiming("이번 상대 예측", forecastMs, forecastRuns, _forecastHits))
+            .Append(new PhaseTiming("팔아서 바꾸기 메모(나중에)", _sellTransformMs, _sellTransformRuns, _sellTransformHits))
             .Where(t => t.Milliseconds >= 1 || t.Runs > 0)
             // 같은 이름(자리 순서 찾기가 두 번 등)은 합친다.
-            .GroupBy(t => t.Name).Select(g => new PhaseTiming(g.Key, g.Sum(t => t.Milliseconds), g.Sum(t => t.Runs)))
+            .GroupBy(t => t.Name).Select(g => new PhaseTiming(g.Key, g.Sum(t => t.Milliseconds), g.Sum(t => t.Runs), g.Sum(t => t.Hits)))
             .ToList();
         if (rows.Count == 0)
             return;
@@ -404,7 +429,7 @@ public partial class AdvisorViewModel : ObservableObject
             {
                 var share = total.Milliseconds > 0 ? 100.0 * r.Milliseconds / (total.Milliseconds + forecastMs) : 0;
                 var name = r.Name.StartsWith("배치 ·", StringComparison.Ordinal) ? "  └ " + r.Name[5..] : r.Name;
-                return $"{name.PadRight(width + 2)} {r.Milliseconds / 1000.0,6:0.00}초 {share,4:0}%  시뮬 {r.Runs,6:N0}";
+                return $"{name.PadRight(width + 2)} {r.Milliseconds / 1000.0,6:0.00}초 {share,4:0}%  시뮬 {r.Runs,6:N0}  새로 {r.Fresh,6:N0}";
             }));
     }
 
@@ -425,6 +450,10 @@ public partial class AdvisorViewModel : ObservableObject
 
     /// <summary>오버레이 배치 추천 그림 크기 배율(설정).</summary>
     public double OverlayBoardScale { get; set; } = 1.0;
+    public double OverlayBorderWidth { get; set; } = 3;
+    public string OverlayBorderBest { get; set; } = "#40BF59";
+    public string OverlayBorderChange { get; set; } = "#FF9926";
+    public Dictionary<string, double> OverlayPanelOpacity { get; set; } = new();
     public bool OverlayBadges { get; set; } = true;
     public bool OverlayMoves { get; set; } = true;
     public bool OverlayBottomLine { get; set; }
@@ -489,7 +518,7 @@ public partial class AdvisorViewModel : ObservableObject
             if (done.Count > 0)
             {
                 lines.Add("끝난 단계(오래 걸린 순):");
-                lines.AddRange(done.Select(d => $"  {Short(d.Name)} {d.Milliseconds / 1000.0:0.0}초 · 시뮬 {d.Runs:N0}"));
+                lines.AddRange(done.Select(d => $"  {Short(d.Name)} {d.Milliseconds / 1000.0:0.0}초 · 시뮬 {d.Runs:N0} (새로 {d.Fresh:N0})"));
             }
             detail = string.Join("\n", lines);
         }
@@ -497,21 +526,44 @@ public partial class AdvisorViewModel : ObservableObject
         var text = detail.Length == 0 ? "" : head + "\t" + detail.Replace("\t", " ").Replace('\n', '\u001E');
         if (text == _lastBusyFile)
             return;
+        if (WriteShared(BusyPath, text))
+            _lastBusyFile = text;
+    }
+
+    /// <summary>
+    /// 플러그인이 읽는 파일을 통째로 바꿔 쓴다. 플러그인이 마침 읽는 중이라 실패하면 잠깐씩 기다리며 몇 번 더 해 본다:
+    /// 예전엔 "다음 갱신 때"로 미뤘는데, 계산이 끝나 "#busy" 를 지우는 쓰기가 실패하면 다음 갱신이 오지 않아
+    /// 오버레이에 "계산 중"이 계속 남았다(사용자 "과거 상대 붙기는 금방 끝나는데 계속 돌아가는 것처럼 보이지").
+    /// </summary>
+    private static bool WriteShared(string path, string text)
+    {
         try
         {
             Directory.CreateDirectory(GamePaths.AdvisorData);
-            var tmp = BusyPath + ".tmp";
-            File.WriteAllText(tmp, text, new System.Text.UTF8Encoding(false));
-            File.Move(tmp, BusyPath, overwrite: true);
-            _lastBusyFile = text;
         }
         catch (IOException)
         {
-            // 플러그인이 읽는 중이면 다음 때 다시 쓴다.
+            return false;
         }
+        var tmp = path + ".tmp";
+        for (var attempt = 0; attempt < 8; attempt++)
+        {
+            try
+            {
+                File.WriteAllText(tmp, text, new System.Text.UTF8Encoding(false));
+                File.Move(tmp, path, overwrite: true);
+                return true;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Thread.Sleep(25);
+            }
+        }
+        return false;
     }
 
     private string _rerollBest = "";
+    private string _rerollBlocked = "";
     private bool _exitBest;
     private int _busyCount;
     private bool _busyWaiting;
@@ -564,13 +616,42 @@ public partial class AdvisorViewModel : ObservableObject
             // 전투 중(플레이어 · NPC)에는 자리를 못 바꾸므로 "→ N번째" 배지를 띄우지 않는다.
             if (OverlayMoves && Snapshot?.InCombat != true)
                 lines = lines.Concat(_moveLines.Where(l => !taken.Contains(l.Split('\t')[0])));
+            // 팔기 배지(사용자 "상점 들어가면 가장 팔아도 되는 것 표시", "보관함 열면 팔 것 추천"):
+            // 보관함의 팔아도 되는 것은 언제나(보관함을 열면 보인다), 보드의 것은 상점에서 1순위 하나만. 배치 배지가 달린 카드는 그것을 둔다.
+            if (Snapshot is { InCombat: false } now)
+            {
+                var shopOpen = now.State == "Choice" && now.Selection.Any(c => c.IsItem && (c.BuyPrice ?? 0) > 0);
+                var stashIds = now.Stash.Select(c => c.Id).Where(id => id is not null).ToHashSet();
+                for (var i = 0; i < _sellOrder.Count; i++)
+                {
+                    var sellId = _sellOrder[i];
+                    if (taken.Contains(sellId) || (OverlayMoves && _moveLines.Any(l => l.Split('\t')[0] == sellId)))
+                        continue;
+                    if (!stashIds.Contains(sellId) && !(shopOpen && i == 0))
+                        continue;
+                    // "$ 1순위"만(사용자 "팔기, 몇 골드는 표시하지 마 어차피 알아").
+                    var label = $"$ {i + 1}순위";
+                    lines = lines.Append(string.Join("\t", sellId, label, "", i == 0 ? "#B08800" : "#7A6A2A", "", ""));
+                }
+            }
+            // 보드 옆 "추천대로 배치" 버튼: 같은 아이템으로 순서만 바꿀 때 추천 순서(카드 InstanceId, 왼쪽부터)를 넘긴다
+            // (사용자 "보드 한쪽에 버튼 있어서 누르면 추천대로 배열되게"). 보관함을 오가는 추천도: 추천 보드에 없는 보드 아이템은
+            // 보관함으로, 보관함에서 올 것은 보드로 — 플러그인이 목록만 보고 정한다(사용자 "보관함 연 상태에서도 추천대로 배치").
+            if (Snapshot?.InCombat != true && _moveLines.Count > 0 && _lastPlan is { Unchanged: false } arrangePlan &&
+                arrangePlan.Board.Count >= 2 && arrangePlan.Board.All(b => !string.IsNullOrEmpty(b.Card.Id)))
+                lines = lines.Append("#arrange\t" + string.Join("\t", arrangePlan.Board.OrderBy(b => b.Socket).Select(b => b.Card.Id!)));
         }
         // 배지 · 창 모양(배경 불투명도, 배지 위치).
         if (ShowGameOverlay)
             lines = lines.Append(string.Join("\t", "#style",
                 Math.Clamp(OverlayOpacity, 0.1, 1).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture), OverlayPosition,
                 Math.Clamp(OverlayFontScale, 0.6, 2).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture),
-                Math.Clamp(OverlayBoardScale, 1, 3).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)));
+                Math.Clamp(OverlayBoardScale, 1, 3).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture),
+                Math.Clamp(OverlayBorderWidth, 0, 10).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture),
+                OverlayBorderBest, OverlayBorderChange,
+                // 창별 배경 불투명도 "options=0.40;placement=0.00"(상대 창 값은 몬스터 체력 곡선 창에도).
+                string.Join(";", OverlayPanelOpacity.SelectMany(kv => kv.Key == "opponent" ? new[] { kv, new KeyValuePair<string, double>("fights", kv.Value) } : new[] { kv })
+                    .Select(kv => kv.Key + "=" + Math.Clamp(kv.Value, 0, 1).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)))));
         // 배치 추천 창의 그림: 추천 보드를 왼쪽부터 "그림 경로|이름|칸 수|표시(옮김·보관함에서)".
         if (ShowGameOverlay && OverlayPlacementPanel && _lastPlan is { Board.Count: > 0 } boardPlan)
             lines = lines.Append(string.Join("\t", new[] { "#board" }.Concat(boardPlan.Board.OrderBy(b => b.Socket).Select(b =>
@@ -626,8 +707,11 @@ public partial class AdvisorViewModel : ObservableObject
             else
                 lines = lines.Append(string.Join("\t", new[] { "#boardstats" }.Concat(BattleStats(nextRun))));
         }
-        if (ShowGameOverlay && OverlayBuildPanel && PlacementBuildText.Length > 0 && _missingIcons.Length > 0)
-            lines = lines.Append("#icons\tbuild\t찾아야 할 것\t" + _missingIcons);
+        // 목표 빌드 1~5위(사용자 "목표빌드 가능성 있는 것 순으로 1~5위까지 … 핵심아이템 이미지는 더 작게"): 빌드마다 한 줄, 핵심 아이템 그림(가진 것은 "보유").
+        if (ShowGameOverlay && OverlayBuildPanel && PlacementBuildText.Length > 0)
+            lines = lines.Concat(_buildIcons);
+        if (_sellOrder.Count > 0)
+            lines = lines.Append(string.Join("\t", new[] { "#sellorder" }.Concat(_sellOrder)));
         // 배치 창 복사 아이콘이 클립보드에 넣을 보고서(앱 "복사"와 같은 글, 줄바꿈은 \u001F).
         if (ShowGameOverlay && (OverlayPlacementPanel || OverlayOptionsPanel))
         {
@@ -648,13 +732,17 @@ public partial class AdvisorViewModel : ObservableObject
                     continue;
                 var cells = string.Join("\t", advice.Offers.Select(x =>
                     string.Join("|", _presenter.ImagePath(x.ArtKey, x.Name) ?? "", _presenter.Name(x.Name).Replace('|', ' ').Replace('\t', ' '),
-                        Math.Max(1, RecommendationEngineWidth(x.Size)), $"+{x.Gain:N0} · {x.Chance:P0}")));
+                        SkillCell(x.Name) ? 2 : Math.Max(1, RecommendationEngineWidth(x.Size)), $"+{x.Gain:N0} · {x.Chance:P0}", SkillCell(x.Name) ? "s" : "")));
                 lines = lines.Append($"#icons\toptions#{advice.Rank}\t{advice.Rank}. {Clean(row.Name)} — 나올 만한 것 (볼 확률 순)\t" + cells);
             }
         if (BusyState.Length > 0)
             lines = lines.Append("#busy\t" + BusyState);
         if (ShowGameOverlay && _rerollBest.Length > 0)
             lines = lines.Append("#rerollbest\t" + _rerollBest);
+        if (ShowGameOverlay && _rerollBlocked.Length > 0)
+            lines = lines.Append("#rerollno\t" + _rerollBlocked);
+        if (ShowGameOverlay && _comboStatus.Length > 0)
+            lines = lines.Append(string.Join("\t", new[] { "#combo", _comboStatus, Clean(_comboText), (_comboPicked + 1).ToString() }.Concat(_comboChoices.Select(ComboCell))));
         if (ShowGameOverlay && _exitBest)
             lines = lines.Append("#exitbest");
         if (!GameHotkeys)
@@ -673,36 +761,43 @@ public partial class AdvisorViewModel : ObservableObject
                 (100 * (s < life.Count ? life[s] : life[^1])).ToString("0", System.Globalization.CultureInfo.InvariantCulture)));
             lines = lines.Append(string.Join("\t", "#oppcurve", "내 체력|#58A6FF|" + Life(fc.MyLife), "상대 체력|#F85149|" + Life(fc.TheirLife)));
         }
+        // 몬스터 고르기: 후보마다 양쪽 체력 곡선(사용자 "몬스터 선택하는 경우 NPC랑 전투 전에 이 그래프 나오면 좋겠는데").
+        // "#fightcurve \t 머리글 \t 내 체력|색|값 \t 상대 체력|색|값", 순위 순.
+        if (ShowGameOverlay && OverlayOpponentPanel && !HasOpponent && Snapshot?.InCombat != true)
+            foreach (var (advice, row) in options.Where(o => o.Advice.Fight is { MyLife.Count: > 1, TheirLife.Count: > 1 }).OrderBy(o => o.Advice.Rank))
+            {
+                var f = advice.Fight!;
+                var end = (int)Math.Clamp(Math.Min(f.MyLife.Count, f.TheirLife.Count) - 1 + 2, 10, 60);
+                string Life(IReadOnlyList<double> life) => string.Join(",", Enumerable.Range(0, end + 1).Select(s =>
+                    (100 * (s < life.Count ? life[s] : life[^1])).ToString("0", System.Globalization.CultureInfo.InvariantCulture)));
+                var color = f.Close ? "#E3B341" : f.Win switch { true => "#3FB950", false => "#F85149", _ => "#E3B341" };
+                lines = lines.Append(string.Join("\t", "#fightcurve",
+                    // 머리글은 짧게(사용자 "이김 몇 초까지만"): "이김 16초" · "짐 8초" · "결판 안 남".
+                    Clean($"{advice.Rank}. {row.Name}  <color={color}>{f.Win switch { true when f.Close => $"접전 {f.WinChance * 100:0}% ({f.MyKill:0}초 vs {f.TheirKill:0}초)", true => $"이김 {f.MyKill:0}초", false => $"짐 {f.TheirKill:0}초", _ => "결판 안 남" }}</color>"),
+                    "내 체력|#58A6FF|" + Life(f.MyLife), "상대 체력|#F85149|" + Life(f.TheirLife)));
+            }
         // 게임 화면 좌우 빈 곳에 띄울 창(플러그인이 끌어서 옮길 수 있게 그린다): "#panel \t 키 \t 제목 \t 줄 \t 줄 …".
         if (ShowGameOverlay)
             lines = lines.Concat(OverlayPanels(options).Where(p => p.Key switch
             {
                 "options" => OverlayOptionsPanel,
                 "placement" => OverlayPlacementPanel,
-                "opponent" => OverlayOpponentPanel,
+                "opponent" or "fights" => OverlayOpponentPanel,
                 "build" => OverlayBuildPanel,
                 "review" => OverlayReviewPanel,
                 _ => true,
             }).Select(p =>
                 string.Join("\t", new[] { "#panel", p.Key, Clean(p.Title) }.Concat(p.Lines.Where(l => l.Length > 0).Select(Clean)))));
+        if (ShowGameOverlay && _sellAction.Length > 0 && _sellNotes.Count > 0 && Snapshot?.InCombat != true)
+            lines = lines.Append(_sellAction);
         // 보관함이 열리면 플러그인이 상점·선택지 배지를 숨기고 내 카드(보드·보관함) 배지만 남긴다.
         if (ShowGameOverlay && _stashIds.Length > 0)
             lines = lines.Append("#stash\t" + _stashIds).Append("#mine\t" + _mineIds);
         var text = string.Join("\n", lines);
         if (text == _lastOverlay)
             return;
-        try
-        {
-            Directory.CreateDirectory(GamePaths.AdvisorData);
-            var tmp = OverlayPath + ".tmp";
-            File.WriteAllText(tmp, text, new System.Text.UTF8Encoding(false));
-            File.Move(tmp, OverlayPath, overwrite: true);
+        if (WriteShared(OverlayPath, text))
             _lastOverlay = text;
-        }
-        catch (IOException)
-        {
-            // 플러그인이 읽는 중이면 다음 갱신 때 다시 쓴다.
-        }
 
         static string Clean(string value) => value.Replace('\t', ' ').Replace('\n', ' ').Replace('\r', ' ');
     }
@@ -727,7 +822,12 @@ public partial class AdvisorViewModel : ObservableObject
                 _ => o.Row.VerdictBrush,
             };
             static string Plain(string t) => t.Replace("<", "‹").Replace(">", "›");
-            return $"{o.Advice.Rank}. {Plain(o.Row.Name)}  <color={color}><b>[{o.Row.VerdictText} {o.Row.ScoreText}]</b></color>" +
+            // 스킬은 이름 대신 둥근 아이콘(사용자 "스킬 이름 대신 아이콘으로, 동그라미로 감싼"): "\u0002그림\u0003이름\u0002" 를 줄 앞에,
+            // 플러그인이 그 자리에 그림을 그리고 마우스를 올리면 이름을 보인다.
+            var card = o.Advice.Card;
+            var skillIcon = card.IsSkill && _presenter.ImagePath(card.ArtKey, card.DisplayName) is { Length: > 0 } sp
+                ? $"\u0002{sp}\u0003{Plain(o.Row.Name)}\u0002" : null;
+            return $"{skillIcon}{o.Advice.Rank}. {(skillIcon is null ? Plain(o.Row.Name) : "")}  <color={color}><b>[{o.Row.VerdictText} {o.Row.ScoreText}]</b></color>" +
                    (why.Length > 0 ? $"  {Plain(why)}" : "") +
                    // 전투 선택지면 전리품(이기면 무작위 1장)도 한 줄 더.
                    (o.Row.HasLoot ? $"\n    전리품 <color=#E3B341>{Plain(o.Row.LootName)}</color> <color=#7EE787>{Plain(o.Row.LootText)}</color>" +
@@ -741,6 +841,25 @@ public partial class AdvisorViewModel : ObservableObject
         if (picks.Count > 0)
             yield return ("options", "선택지 추천", picks);
 
+        // 10승 가능성(사용자 "10승 하는게 목표니까"): 접힌 창에서도 보이게 숫자는 제목에, 까닭은 펼치면.
+        if (_tenWin is { WinsNeeded: > 0 } ten && Snapshot?.InRun == true)
+            yield return ("tenwin", $"10승 약 {ten.Chance * 100:0}% ({ten.Low * 100:0}~{ten.High * 100:0}%)", new List<string>
+            {
+                $"다음 상대 이길 확률 {_tenWinDeck:P0}",
+                $"남은 승리 {ten.WinsNeeded} · 프레스티지 {ten.Prestige}",
+                ten.LossesLeft == 1 ? "<color=#F85149>다음에 지면 끝</color>" : $"내리 지면 {ten.LossesLeft}번째 패배에 끝" + (ten.LastStand ? "(1로 버티기 1번 포함)" : ""),
+                "<color=#8B949E>과거 런으로 맞춘 어림. 폭은 앞으로 덱이 크는 운</color>",
+            });
+
+        // 팔아서 바꾸기 추천: 길어서 "할 일"과 "— 기대 …"를 두 줄로.
+        if (_sellNotes.Count > 0 && Snapshot?.InCombat != true)
+            yield return ("sell", "팔기 추천", _sellNotes.SelectMany(n =>
+            {
+                var body = n.Replace("<", "‹").Replace(">", "›");
+                var cut = body.IndexOf(" — ", StringComparison.Ordinal);
+                return cut < 0 ? new[] { body } : new[] { body[..cut], "    <color=#7EE787>" + body[(cut + 3)..] + "</color>" };
+            }).ToList());
+
         var placement = new List<string>();
         placement.AddRange(PlacementSummary.Split('\n'));
         placement.AddRange(PlacementMoves.Select(m => $"{m.Arrow} {m.Name}" + (m.Reason.Length > 0 ? $" — {m.Reason}" : "")));
@@ -751,21 +870,24 @@ public partial class AdvisorViewModel : ObservableObject
             placement.Add("빼면: " + string.Join(" · ", contrib.OrderByDescending(k => k.Value).Take(8)
                 .Select(k => $"{_presenter.Name(k.Key)} {-k.Value:+0;-0;0}")));
         if (placement.Any(l => l.Length > 0))
-            yield return ("placement", "배치 추천", placement);
+            yield return ("placement", "", placement); // 제목 글자 없음(사용자 "배치 추천 글자 빼") — 제목줄엔 버튼만.
 
         // 목표 빌드(따로 띄우는 창): 상단 빌드 버튼과 같은 이름 · 확률을 제목에, 핵심 보유 · 찾아야 할 것을 본문에.
         if (PlacementBuildText.Length > 0)
         {
-            var build = new List<string> { TargetText.Replace("목표 빌드: ", "") };
-            // 찾아야 할 것은 그림으로 그리므로(#icons) 글은 그림이 없을 때만.
-            if (MissingText.Length > 0 && _missingIcons.Length == 0)
-                build.Add(MissingText);
-            yield return ("build", "목표 빌드 · " + PlacementBuildText, build);
+            // 1~5위는 그림 줄(#icons build#1..5)로 그린다. 그림이 없을 때만 글로.
+            var build = new List<string>();
+            if (_buildIcons.Count == 0)
+                build.Add(TargetText.Replace("목표 빌드: ", ""));
+            yield return ("build", "목표 빌드 가능성", build);
         }
 
         // 패배 회고: 다음 전투가 시작되기 전까지(전투 중에는 걷는다).
         if (HasReview && Snapshot?.InCombat != true)
             yield return ("review", "패배 회고", new[] { ReviewHeadline }.Concat(ReviewDetail.Split('\n')).ToList());
+
+        if (!HasOpponent && Snapshot?.InCombat != true && options.Any(o => o.Advice.Fight is { MyLife.Count: > 1 }))
+            yield return ("fights", "몬스터별 예상 전투", new List<string>());
 
         if (HasOpponent && OpponentHeadline.Length > 0)
             yield return ("opponent", OpponentTitle.Length > 0 ? OpponentTitle : "이번 상대",
@@ -833,7 +955,7 @@ public partial class AdvisorViewModel : ObservableObject
 
     private void LoadBattles()
     {
-        Replace(Battles, _battles.Recent().Select(r => new BattleRow(r, _presenter.Name)));
+        Replace(Battles, _battles.Recent().Select(r => new BattleRow(r, _presenter.Name, _presenter)));
         HasBattles = Battles.Count > 0;
         OnPropertyChanged(nameof(BattlesTitle));
     }
@@ -902,12 +1024,17 @@ public partial class AdvisorViewModel : ObservableObject
 
     /// <summary>오버레이 목표 빌드 창에 그릴 "찾아야 할 것" 그림 줄(#icons).</summary>
     private string _missingIcons = "";
+    private List<string> _buildIcons = new();
+    private List<string> _sellOrder = new();
 
     /// <summary>오버레이 리롤 버튼 옆에 그릴 "리롤하면 나올 수 있는 것" 줄(#reroll \t 머리글 \t 카드들).</summary>
     private string _rerollIcons = "";
 
     /// <summary>오버레이 선택지 창에 그릴 "오늘 나오면 좋은 것" 그림 줄(#icons, 표시 = 전투력 이득).</summary>
     private string _likelyIcons = "";
+
+    /// <summary>오버레이 그림 칸이 스킬이면 플러그인이 둥글게 그린다(칸 끝 "|s").</summary>
+    private bool SkillCell(string? name) => _cards.Find(name)?.Type == "Skill";
 
     private static int RecommendationEngineWidth(string? size) => size switch { "Medium" => 2, "Large" => 3, _ => 1 };
 
@@ -1030,6 +1157,58 @@ public partial class AdvisorViewModel : ObservableObject
     private string? _movingArrangement;
     private DateTime _movedAt;
 
+    /// <summary>선택지 화면에 나온 이벤트들(템플릿 id → 이름 · 보정 전 기대 전투력)과 그때 전투력.</summary>
+    private (Dictionary<string, (string Name, double Predicted)> Events, double Power, int Day, string Items)? _eventOffer;
+
+    /// <summary>들어간 이벤트: 끝나면(다른 조우로 바뀌면) 실제 전투력 변화를 기록한다.</summary>
+    private (string Key, string Name, double Predicted, double Power, int Day, string Items)? _eventPick;
+
+    /// <summary>가진 아이템 서명(id · 등급 · 인챈트): 이벤트에서 아무것도 안 받았는지 가린다.</summary>
+    private static string ItemsSignature(GameSnapshot s) =>
+        string.Join(",", s.Board.Concat(s.Stash).Where(c => c.IsItem).Select(c => $"{c.Id}/{c.Tier}/{c.Enchantment}").OrderBy(x => x));
+
+    /// <summary>
+    /// 이벤트 예측 피드백(사용자 "점수를 높게 잡았는데 실제로 안 나오면 피드백"): 선택지 화면의 기대 전투력을 기억했다가,
+    /// 그 이벤트에 들어가(EncounterId = 그 카드) 끝나고 나오면 가진 카드로 짠 가장 좋은 보드의 전투력 차이를 실제로 기록한다.
+    /// </summary>
+    private void TrackEventFeedback(GameSnapshot snapshot, AdvisorResult result)
+    {
+        if (!snapshot.InRun)
+        {
+            _eventOffer = null;
+            _eventPick = null;
+            return;
+        }
+        if (snapshot.InCombat || (result.Placement.Planned ?? result.Placement.Current) is not { } best)
+            return;
+        var power = best.Power;
+        if (_eventPick is { } pick)
+        {
+            if (snapshot.Day > pick.Day + 1)
+                _eventPick = null;
+            else if (snapshot.EncounterId != pick.Key)
+            {
+                // 아무것도 안 받고 나왔으면(상인에서 안 삼 · 골드만 받음) 예측이 틀린 게 아니라 기록하지 않는다.
+                if (ItemsSignature(snapshot) != pick.Items)
+                    EventFeedback.Record(new EventFeedback.Entry(DateTime.Now, pick.Day, pick.Key, pick.Name, Math.Round(pick.Predicted), Math.Round(power - pick.Power)));
+                _eventPick = null;
+            }
+            else
+                return;
+        }
+        if (_eventOffer is { } offer && snapshot.EncounterId is { } enc && offer.Events.TryGetValue(enc, out var chosen) && snapshot.Day <= offer.Day + 1)
+        {
+            _eventPick = (enc, chosen.Name, chosen.Predicted, offer.Power, offer.Day, offer.Items);
+            _eventOffer = null;
+            return;
+        }
+        var events = result.Options.Where(o => o.PredictedRaw is not null && !string.IsNullOrEmpty(o.Card.TemplateId))
+            .GroupBy(o => o.Card.TemplateId!)
+            .ToDictionary(g => g.Key, g => (g.First().Card.DisplayName ?? g.Key, g.First().PredictedRaw!.Value));
+        if (events.Count > 0)
+            _eventOffer = (events, power, snapshot.Day, ItemsSignature(snapshot));
+    }
+
     private async void Apply(GameSnapshot snapshot)
     {
         _mineIds = string.Join("\t", snapshot.Board.Concat(snapshot.Stash).Select(c => c.Id).Where(id => !string.IsNullOrEmpty(id))!);
@@ -1045,14 +1224,14 @@ public partial class AdvisorViewModel : ObservableObject
         DayText = snapshot.InRun ? $"{snapshot.Day}일차 {snapshot.Hour}시" : "런 밖";
         RecordText = snapshot.InRun ? $"{snapshot.Victories}승 {snapshot.Losses}패" : "";
         // 10승이면 그 보드를 목표 빌드에 저장(같은 아이템 묶음은 한 번만).
-        if (snapshot.Victories >= 10 && _catalogs is BuildCatalogService wonStore && snapshot.Hero is { } wonHero)
+        if (snapshot.Victories >= 9 && _catalogs is BuildCatalogService wonStore && snapshot.Hero is { } wonHero)
         {
             try
             {
                 if (wonStore.AddWonBuild(wonHero, snapshot.Day,
                         snapshot.Board.Where(c => c.IsItem).OrderBy(c => c.Socket ?? 99).Select(c => c.Name).ToList(),
-                        snapshot.Skills.Select(c => c.Name).ToList()))
-                    Notes.Insert(0, "10승 보드를 목표 빌드에 저장했습니다(목표 빌드 목록 맨 아래 \"내 10승\").");
+                        snapshot.Skills.Select(c => c.Name).ToList(), snapshot.Victories))
+                    Notes.Insert(0, $"{snapshot.Victories}승 보드를 목표 빌드에 저장했습니다(목표 빌드 목록 맨 아래 \"내 {snapshot.Victories}승\").");
             }
             catch
             {
@@ -1136,7 +1315,9 @@ public partial class AdvisorViewModel : ObservableObject
                     var analysis = _engine.Analyze(snapshot, catalog, _presenter.Name);
                     var sw = System.Diagnostics.Stopwatch.StartNew();
                     var runs = BattleSimulator.RunCount;
+                    var hits = BattleSimulator.CacheHits;
                     var forecast = snapshot.Selection.Count == 0 ? _engine.ForecastOpponent(snapshot) : null;
+                    _forecastHits = BattleSimulator.CacheHits - hits;
                     return (analysis, forecast, sw.ElapsedMilliseconds, BattleSimulator.RunCount - runs);
                 });
             }
@@ -1160,38 +1341,42 @@ public partial class AdvisorViewModel : ObservableObject
         }
         if (version != _applyVersion)
             return;
-        _sellTransformMs = _sellTransformRuns = 0;
+        _sellTransformMs = _sellTransformRuns = _sellTransformHits = 0;
         ApplyTimings(result.Timings, forecastMs, forecastRuns);
         var ownedNames = snapshot.Board.Concat(snapshot.Stash).Concat(snapshot.Skills)
             .Select(c => c.DisplayName).Where(n => !string.IsNullOrEmpty(n)).ToList();
         Replace(Builds, result.Builds.Select(b => new BuildRow(b, ReferenceEquals(b, result.Target), _presenter, ownedNames!)));
-        var optionRows = result.Options.Select(o => (Advice: o, Row: OptionRowFor(o, snapshot))).ToList();
-        // 나갈 수도 리롤할 수도 없을 때만 "고를 수밖에 없음"(상점처럼 나가기·리롤이 되면 사지 않아도 된다).
-        if (optionRows.Count == 1 && !snapshot.CanExit && snapshot.RerollsRemaining is not > 0)
-            optionRows[0].Row.MarkOnlyChoice();
-        foreach (var (advice, row) in optionRows)
-            if (advice.Loot is { } loot)
-                row.LootToolTip = Describe(loot) +
-                                  $"\n— 이기면 상대 아이템·스킬 {advice.LootKinds}가지 중 하나가 무작위로 들어옵니다(고르지 않음)." +
-                                  $"\n  이건 그중 가장 좋은 것: 전투력 +{advice.LootValue:0} · 하나 받을 때 기대값 +{advice.LootExpected:0}(점수엔 기대값만)";
+        var optionRows = OptionRowsFor(result, snapshot);
         Replace(Options, optionRows.Select(o => o.Row));
-        // 리롤 점수: 새 묶음의 기대 전투력 vs 지금 살 수 있는 가장 좋은 것(점수는 선택지와 같은 단위 = 전투력/100).
+        // 리롤 점수: 새 묶음의 기대 전투력 vs 지금 것을 같은 셈으로 산 값(점수는 선택지와 같은 단위 = 전투력/100).
         RerollText = result.Reroll is { } rr
-            ? $"리롤 {rr.Cost}G {(rr.Gain > 0 ? "추천" : "안 함")} {rr.Gain / 100:+0;-0;0} — 새로 볼 것 기대 +{rr.Expected / 100:0} vs 지금 최고 +{rr.Current / 100:0}"
+            ? $"리롤 {rr.Cost}G {(rr.Gain > 0 ? "추천" : "안 함")} {rr.Gain / 100:+0;-0;0} — 새로 볼 것 {rr.Expected / 100:+0;-0;0} vs 지금 {rr.Current / 100:+0;-0;0} · 리롤 뒤 {rr.GoldAfter}G: 쓸 만한 것 살 확률 {rr.BuyChance:P0}, 제일 좋은 게 떠도 돈 모자랄 확률 {rr.MissChance:P0}"
             : "";
+        // 리롤이 있는 곳인데 못 하면 왜 못 하는지(사용자 "골드 부족 이런건 나오게").
+        _rerollBlocked = snapshot.InCombat || snapshot.RerollCost is not { } rerollCost ? ""
+            : snapshot.RerollsRemaining is <= 0 ? "남은 횟수 없음"
+            : snapshot.Gold < rerollCost ? $"골드 부족 ({snapshot.Gold}/{rerollCost}G)" : "";
+        if (_rerollBlocked.Length > 0)
+            RerollText = "리롤 불가 · " + _rerollBlocked;
         if (RerollText.Length > 0)
             SelectionTitle += " · " + RerollText.Split(" — ")[0];
         // 리롤이 지금 살 수 있는 가장 좋은 것보다 나으면 추천 1순위는 리롤(오버레이 "#rerollbest": N = 리롤, 리롤 버튼에 추천 표시).
         _rerollBest = result.Reroll is { Gain: > 0 } best ? $"+{best.Gain / 100:0.#}" : "";
         // 나갈 수 있고, 살(고를) 만한 게 없고(돈이 모자라거나 점수 0 이하), 리롤도 이득이 아니면 나가기가 추천
         // (사용자 "돈도 없고 살만한 것도 없으면 나가는 걸 추천"). 오버레이 "#exitbest": N = 나가기.
-        _exitBest = snapshot.CanExit && !snapshot.InCombat && result.Options.Count > 0 && _rerollBest.Length == 0 &&
+        // 전투 뒤 전리품(Loot)은 공짜라 받아 두면 팔아서라도 골드가 된다: 받을 게 남아 있으면 나가기를 권하지 않는다
+        // (사용자 "NPC 끝나고 아이템을 얻고 나가는 게 유리한데 나가기를 먼저 추천" — 전투력 −0.1 이라도 판매가만큼 이득).
+        // 전리품 상태가 아니어도 값이 없는(0G) 아이템 선택지는 공짜로 받는 것이다.
+        // 무료 선택(무기고 "골드 등급 무기를 하나 얻습니다")도 같다: 전투력이 조금 낮아도 받아서 팔면 골드(사용자 "무기고에서 집을 게 있는데 나가기를 추천").
+        var freeLoot = result.Options.Any(o => o.Card.IsItem &&
+                                               (snapshot.State == "Loot" || snapshot.InPostCombat || snapshot.SelectionIsFree || (o.Card.BuyPrice ?? 0) <= 0));
+        _exitBest = snapshot.CanExit && !snapshot.InCombat && !freeLoot && result.Options.Count > 0 && _rerollBest.Length == 0 &&
                     result.Options.All(o => !o.Affordable || o.Score <= 0);
         if (_exitBest)
             SelectionTitle += " · 나가기 추천(살 만한 것 없음)";
         // 리롤 버튼 옆 그림 줄: 리롤하면 나올 수 있는 것(볼 확률 순).
         _rerollIcons = result.Reroll is { Offers.Count: > 0 } ro
-            ? $"리롤하면 나올 것 (후보 {ro.PoolSize}개 · 확률순)\t" + string.Join("\t", ro.Offers.Select(x =>
+            ? $"리롤하면 나올 것 (후보 {ro.PoolSize}개 중 살 수 있는 것 · 확률순)\t" + string.Join("\t", ro.Offers.Select(x =>
                 string.Join("|", _presenter.ImagePath(x.ArtKey, x.Name) ?? "", _presenter.Name(x.Name).Replace('|', ' ').Replace('\t', ' '),
                     Math.Max(1, RecommendationEngineWidth(x.Size)), $"+{x.Gain:N0} · {x.Chance:P0}")))
             : "";
@@ -1200,6 +1385,9 @@ public partial class AdvisorViewModel : ObservableObject
         Replace(SellItems, result.Owned.Where(o => o.SellCandidate).OrderByDescending(o => o.InStash)
             .Select(o => new OwnedRow(o, _presenter)));
         HasSellItems = SellItems.Count > 0;
+        // 자리가 없어 받을 수 없을 때 플러그인이 먼저 팔 순서(사용자 "인벤토리 자리가 없어서 추가가 불가능할 때는 가장 팔아도 되는 걸 팔아서 자리를 마련").
+        _sellOrder = result.Owned.Where(o => o.SellCandidate && !string.IsNullOrEmpty(o.Card.Id))
+            .OrderByDescending(o => o.InStash).ThenBy(o => o.Value).Select(o => o.Card.Id!).ToList();
         Replace(Notes, result.Notes);
         Replace(Tips, (result.Target?.Guide.Tips ?? (IEnumerable<string>)Array.Empty<string>())
             .Select(tip => new TipRow(tip, GuideCardNames(catalog).ToList(), _presenter)));
@@ -1215,15 +1403,29 @@ public partial class AdvisorViewModel : ObservableObject
         // 오버레이 "목표 빌드" 창의 찾아야 할 것: 그림(경로|이름|칸 수|표시).
         _missingIcons = string.Join("\t", result.MissingCoreItems.Select(n =>
             string.Join("|", _presenter.ImagePath(null, n) ?? "", _presenter.Name(n).Replace('|', ' ').Replace('\t', ' '),
-                Math.Max(1, RecommendationEngineWidth(_cards.Find(n)?.Size)), "")));
+                SkillCell(n) ? 2 : Math.Max(1, RecommendationEngineWidth(_cards.Find(n)?.Size)), "", SkillCell(n) ? "s" : "")));
         HasMissing = result.MissingCore.Count > 0;
+        _buildIcons = result.Builds.OrderByDescending(b => b.Probability).Take(5).Select((b, i) =>
+        {
+            var have = b.CoreHave.ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var icons = b.Guide.Core.OrderByDescending(have.Contains).Select(n =>
+                string.Join("|", _presenter.ImagePath(null, n) ?? "", _presenter.Name(n).Replace('|', ' ').Replace('\t', ' '),
+                    SkillCell(n) ? 2 : Math.Max(1, RecommendationEngineWidth(_cards.Find(n)?.Size)), have.Contains(n) ? "보유" : "", SkillCell(n) ? "s" : ""));
+            var caption = $"{i + 1}. {b.Guide.DisplayName.Split(" (")[0]} {b.Probability:P0} · 핵심 {b.CoreOwned}/{b.CoreTotal}";
+            return string.Join("\t", new[] { "#icons", $"build#{i + 1}", caption.Replace('\t', ' ') }.Concat(icons));
+        }).ToList();
         _likelyIcons = string.Join("\t", result.LikelyGood.Select(x =>
             string.Join("|", _presenter.ImagePath(x.ArtKey, x.Name) ?? "", _presenter.Name(x.Name).Replace('|', ' ').Replace('\t', ' '),
                 Math.Max(1, RecommendationEngineWidth(x.Size)), $"+{x.Gain:N0} · {x.Chance:P1}")));
         // 오버레이 "목표 빌드" 창(상단 빌드 버튼과 같은 이름 · 확률). 오버레이를 쓰기 전에 정한다.
         PlacementBuildText = top is null ? "" : $"{shortName} {top.Probability:P0}";
-        ApplyPlacement(result.Placement);
+        _choices.Score(result);
+        TrackEventFeedback(snapshot, result);
+        ApplyPlacement(ComboPlacement(snapshot, result.Placement));
+        _sellOrder = _sellOrder.Where(id => !ComboUses(id)).ToList();
         ApplyOpponent(snapshot, fight);
+        _sellNotes = new List<string>();
+        _sellAction = "";
         WriteOverlay(optionRows);
 
         HasOptions = Options.Count > 0;
@@ -1231,15 +1433,22 @@ public partial class AdvisorViewModel : ObservableObject
 
         SnapshotApplied?.Invoke(snapshot);
 
+        await ShowWinOdds(snapshot, result, version);
+        if (version != _applyVersion)
+            return;
+
         // "팔아서 바꾸기" 메모(촉매 등)는 결과를 먼저 보인 뒤 따로 계산해 붙인다: 첫 분석에서 가장 오래 걸리는 단계(10일차 5초).
         if (_engine.DeferSellTransform)
         {
             var sw = System.Diagnostics.Stopwatch.StartNew();
             var runs = BattleSimulator.RunCount;
+            var hits = BattleSimulator.CacheHits;
             IReadOnlyList<string> extra;
+            IReadOnlyList<RecommendationEngine.SellPlan> plans;
             try
             {
-                extra = await Task.Run(() => _engine.SellTransformNotesFor(snapshot, _presenter.Name));
+                plans = await Task.Run(() => _engine.SellTransformPlansFor(snapshot, _presenter.Name));
+                extra = plans.Select(p => p.Note).ToList();
             }
             catch
             {
@@ -1249,17 +1458,31 @@ public partial class AdvisorViewModel : ObservableObject
                 return;
             _sellTransformMs = sw.ElapsedMilliseconds;
             _sellTransformRuns = BattleSimulator.RunCount - runs;
+            _sellTransformHits = BattleSimulator.CacheHits - hits;
             ApplyTimings(result.Timings, forecastMs, forecastRuns);
             if (extra.Count > 0)
             {
-                foreach (var note in extra)
+                // 팔아서 바꾸기(촉매 …) 메모는 메인 메모에서 뺀다(사용자 "촉매 팔기 추천은 메인에서 빼"): 오버레이 · 복사 보고에만.
+                foreach (var note in extra.Where(n => !n.Contains("팔기 추천")))
                     Notes.Add(note);
-                HasNotes = true;
+                HasNotes = Notes.Count > 0;
+                // 게임 화면에도 창으로(사용자 "촉매 팔기 추천도 게임에 오버레이로").
+                _sellNotes = extra.Where(n => n.Contains("팔기 추천")).ToList();
+                // 제목 옆 "팔기" 버튼: 가장 좋은 추천 하나(팔 카드 · 맨 왼쪽에 둘 카드).
+                _sellAction = plans.FirstOrDefault(p => p.SellerId is not null && p.TargetId is not null && p.Note.Contains("팔기 추천")) is { } sellBest
+                    ? $"#sellplan\t{sellBest.SellerId}\t{sellBest.TargetId}" : "";
+                if (_sellNotes.Count > 0)
+                    RewriteOverlay();
             }
         }
     }
 
-    private long _sellTransformMs, _sellTransformRuns;
+    private long _sellTransformMs, _sellTransformRuns, _sellTransformHits;
+
+    /// <summary>나중에 붙는 "팔아서 바꾸기" 추천(촉매 …): 게임 화면 창 "팔기 추천".</summary>
+    private List<string> _sellNotes = new();
+    private string _sellAction = "";
+    private long _forecastHits;
 
     /// <summary>
     /// 고를 선택지가 없고 상대 보드가 들어와 있으면(전투 로딩 · 전투 중) 그 자리에 상대와 승패 예측을 보여 준다.
@@ -1316,7 +1539,7 @@ public partial class AdvisorViewModel : ObservableObject
         else
         {
             OpponentHeadline = fight.Headline();
-            OpponentHeadlineBrush = fight.Win switch { true => "#2EA043", false => "#E5534B", _ => "#D29922" };
+            OpponentHeadlineBrush = fight.Close ? "#D29922" : fight.Win switch { true => "#2EA043", false => "#E5534B", _ => "#D29922" };
             var myHp = snapshot.HealthMax > 0 ? snapshot.HealthMax : snapshot.Health;
             OpponentDetail = fight.EnemyLine() + "\n" + fight.MineLine(myHp);
         }
@@ -1334,6 +1557,58 @@ public partial class AdvisorViewModel : ObservableObject
     }
 
     /// <summary>선택지 한 장: 카드 설명(수치 채움), 30초 수치, 내 보드와의 상호작용까지.</summary>
+    private List<(OptionAdvice Advice, OptionRow Row)> OptionRowsFor(AdvisorResult result, GameSnapshot snapshot)
+    {
+        var optionRows = result.Options.Select(o => (Advice: o, Row: OptionRowFor(o, snapshot))).ToList();
+        // 나갈 수도 리롤할 수도 없을 때만 "고를 수밖에 없음"(상점처럼 나가기·리롤이 되면 사지 않아도 된다).
+        if (optionRows.Count == 1 && !snapshot.CanExit && snapshot.RerollsRemaining is not > 0)
+            optionRows[0].Row.MarkOnlyChoice();
+        foreach (var (advice, row) in optionRows)
+            if (advice.Loot is { } loot)
+                row.LootToolTip = Describe(loot) +
+                                  $"\n— 이기면 상대 아이템·스킬 {advice.LootKinds}가지 중 하나가 무작위로 들어옵니다(고르지 않음)." +
+                                  $"\n  이건 그중 가장 좋은 것: 나올 확률 {advice.LootChance:P0} · 전투력 +{advice.LootValue:0} · 하나 받을 때 기대값 +{advice.LootExpected:0}(점수엔 기대값만)";
+        return optionRows;
+    }
+
+    /// <summary>
+    /// 승률은 추천을 먼저 보인 뒤 붙인다: 제목에 지금 승률, 선택지마다 "승률 62% → 68%". 과거 상대 기록이 적으면(8명 미만) 안 나온다.
+    /// </summary>
+    private TenWin? _tenWin;
+    private double _tenWinDeck;
+
+    private async Task ShowWinOdds(GameSnapshot snapshot, AdvisorResult result, int version)
+    {
+        WinOdds? odds;
+        var stood = false;
+        try
+        {
+            (odds, stood) = await Task.Run(() => (_engine.WinOddsFor(snapshot, result, () => version == _applyVersion),
+                TenWinOdds.LastStandUsed(snapshot, _battles.Recent(40))));
+        }
+        catch
+        {
+            return;
+        }
+        if (odds is null || version != _applyVersion)
+            return;
+        result.WinNow = odds.Now;
+        result.TenWin = _tenWin = TenWinOdds.For(snapshot, odds.Now, stood);
+        _tenWinDeck = odds.Now;
+        foreach (var o in result.Options)
+            if (odds.ByOption.TryGetValue(o.Card, out var then))
+            {
+                o.WinChance = then;
+                o.TenWinChance = TenWinOdds.For(snapshot, then, stood)?.Chance;
+                o.Reasons = o.Reasons.Prepend($"승률 {odds.Now:P0} → {then:P0}").ToList();
+            }
+        _choices.Score(result);
+        SelectionTitle += $" · 지금 승률 {odds.Now:P0}(과거 상대 {odds.Opponents}명)" + (_tenWin is { } ten ? $" · 10승 약 {ten.Chance:P0}({ten.Low:P0}~{ten.High:P0})" : "");
+        var rows = OptionRowsFor(result, snapshot);
+        Replace(Options, rows.Select(o => o.Row));
+        WriteOverlay(rows);
+    }
+
     private OptionRow OptionRowFor(OptionAdvice advice, GameSnapshot snapshot)
     {
         var card = advice.Card;
@@ -1539,6 +1814,7 @@ public partial class AdvisorViewModel : ObservableObject
 
     private void Clear()
     {
+        _tenWin = null;
         _overlaySummary = "";
         _overlaySummary2 = "";
         WriteOverlay(Array.Empty<(OptionAdvice, OptionRow)>());
@@ -1561,6 +1837,7 @@ public partial class AdvisorViewModel : ObservableObject
         TargetText = "목표 빌드: 아직 없음";
         BuildButtonText = "목표 빌드 ▾";
         PlacementBuildText = "";
+        _buildIcons = new List<string>();
         GuideUrl = "";
     }
 

@@ -64,6 +64,14 @@ public sealed class AppSettings
     /// <summary>오버레이 배치 추천 그림 크기 배율(1~3, 기본 1).</summary>
     public double OverlayBoardScale { get; set; } = 1.0;
 
+    /// <summary>배치 추천 창 테두리 두께(0~10px, 0이면 안 그림) · 색("지금이 가장 좋음" · "다시 놓을 것 있음").</summary>
+    public double OverlayBorderWidth { get; set; } = 3;
+    public string OverlayBorderBest { get; set; } = "#40BF59";
+    public string OverlayBorderChange { get; set; } = "#FF9926";
+
+    /// <summary>오버레이 창별 배경 불투명도(0~1, 창 키 → 값). 없으면 공통 불투명도(OverlayOpacity).</summary>
+    public Dictionary<string, double> OverlayPanelOpacity { get; set; } = new();
+
     /// <summary>게임 오버레이에 보일 항목: 선택지 카드 위 순위·점수 배지.</summary>
     public bool OverlayBadges { get; set; } = true;
 

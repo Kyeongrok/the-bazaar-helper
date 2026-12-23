@@ -36,6 +36,12 @@ internal sealed class MenuHotkey
     {
         try
         {
+            // 오버레이 "추천대로 배치" 버튼으로 시작한 자리 옮기기는 키 설정과 상관없이 이어 간다.
+            QueueTick();
+            ArrangeTick();
+            SellTick();
+            RoomSelectTick();
+            AutoTick();
             var keyboard = Keyboard.current;
             if (keyboard is null || _overlay is { HotkeysEnabled: false })
                 return;
@@ -73,6 +79,22 @@ internal sealed class MenuHotkey
             PlayButton = mainMenu is not null && _playField!.GetValue(mainMenu) is Button play && play.gameObject.activeInHierarchy ? play : null;
             if (mainMenu is not null)
             {
+                // 게임을 켰을 때 하던 런이 있으면(버튼이 "재개") 한 번 자동으로 누른다(사용자 "게임 실행했을 때 이전 게임 플레이 중이면 재개 자동으로").
+                // 게임을 켠 뒤 처음 본 메인 메뉴에서만: 런 도중 일부러 메뉴로 나온 것까지 되돌리지 않게.
+                if (!_autoResumeDone && PlayButton is { } resume)
+                {
+                    _autoResumeAt ??= Time.unscaledTime + 1.5f; // 메뉴가 다 뜬 뒤(버튼이 눌리게 되기까지) 잠깐 기다린다.
+                    if (Time.unscaledTime >= _autoResumeAt)
+                    {
+                        _autoResumeDone = true;
+                        if (_overlay is not { AutoResume: false } && ButtonText(resume) is { } label &&
+                            (label.Contains("재개") || label.IndexOf("resume", StringComparison.OrdinalIgnoreCase) >= 0 || label.IndexOf("continue", StringComparison.OrdinalIgnoreCase) >= 0))
+                        {
+                            _warn($"자동 재개: \"{label}\" 누름");
+                            PressPlay(mainMenu);
+                        }
+                    }
+                }
                 if (Pressed(keyboard, "resume") || Pressed(keyboard, "recommend"))
                     PressPlay(mainMenu);
                 return;
@@ -83,22 +105,20 @@ internal sealed class MenuHotkey
             // 전투가 끝나 "계속"이 보이면 그것부터(사용자 "전투 끝나면 계속 누르는 것도 n 으로"), 아니면 추천 1순위.
             if (Pressed(keyboard, "recommend"))
             {
-                if (ContinueAfterCombat())
-                    return;
-                // 리롤이 추천 1순위면 리롤(사용자 "상점에서 리롤 하는 것도 추천에 포함").
-                if (_overlay is { RerollBest.Length: > 0 } && PressReroll())
-                    return;
-                // 살 만한 게 없으면 나가기(사용자 "돈도 없고 살만한 것도 없으면 나가는 걸 추천").
-                if (_overlay is { ExitBest: true } && ExitEncounter())
-                    return;
-                _overlay?.SelectByRank(1);
+                FollowRecommendation(auto: false);
+                return;
+            }
+            // K: 추천대로 3번 이어서(진행 중이면 멈춤).
+            if (Pressed(keyboard, "auto"))
+            {
+                _overlay?.RequestAuto();
                 return;
             }
             for (var i = 0; i < 10; i++)
             {
                 if (Pressed(keyboard, $"choice{i + 1}"))
                 {
-                    _overlay?.SelectByRank(i + 1);
+                    SelectWithRoom(i + 1);
                     return;
                 }
             }
@@ -108,14 +128,35 @@ internal sealed class MenuHotkey
                 PressReroll();
                 return;
             }
+            // M: 추천대로 배치(보드 옆 버튼과 같음, 사용자 "추천대로 배치도 단축키 … 기본값은 m").
+            if (Pressed(keyboard, "arrange"))
+            {
+                _overlay?.RequestArrange();
+                return;
+            }
+            // C: 조합 계산, Z · X: 나온 추천 1 · 2 고르기(사용자 "조합계산도 단축키 지정할 수 있게").
+            if (Pressed(keyboard, "combo"))
+            {
+                _overlay?.RequestCombo();
+                return;
+            }
+            for (var i = 1; i <= 2; i++)
+            {
+                if (Pressed(keyboard, $"combo{i}"))
+                {
+                    _overlay?.PickCombo(i);
+                    return;
+                }
+            }
             // A: 보관함 열기 · 닫기(게임의 보관함 버튼과 같은 경로, 게임이 상호작용을 막는 중이면 무시).
             if (Pressed(keyboard, "storage"))
             {
                 global::BoardManager.Instance?.TryToggleStorage();
+                _arrangeOpenedStash = false; // 사용자가 직접 연 · 닫은 보관함은 배치가 끝나도 그대로 둔다.
                 return;
             }
             // D: 전투 뒤 "계속", 아니면 나가기(상점 · 조우). 나갈 수 없는 선택이면 게임이 막는다.
-            if (Pressed(keyboard, "exit") && !ContinueAfterCombat())
+            if (Pressed(keyboard, "exit") && !ContinueAfterCombat() && !ContinueEndOfRun())
                 ExitEncounter();
         }
         catch (Exception ex)
@@ -134,6 +175,173 @@ internal sealed class MenuHotkey
     private Component? _mainMenu;
     private float _menuFindAt;
 
+    /// <summary>
+    /// 추천 1순위 하나를 한다(N 키와 같음): 전투 뒤 계속 → 리롤 → 나가기 → 1순위 고르기 → (고를 게 없으면) 보관함 열기.
+    /// 자동 진행이면 마지막을 "추천대로 배치"로(보관함 오가기까지 한 번에). 무언가 했으면 true.
+    /// </summary>
+    private bool FollowRecommendation(bool auto)
+    {
+        if (ContinueAfterCombat() || ContinueEndOfRun())
+            return true;
+        if (MovesInFlight)
+            return false;
+        // 리롤이 추천 1순위면 리롤(사용자 "상점에서 리롤 하는 것도 추천에 포함").
+        if (_overlay is { RerollBest.Length: > 0 } && PressReroll())
+            return true;
+        // 살 만한 게 없으면 나가기(사용자 "돈도 없고 살만한 것도 없으면 나가는 걸 추천").
+        if (_overlay is { ExitBest: true } && ExitEncounter())
+            return true;
+        if (SelectWithRoom(1))
+            return true;
+        if (auto && _overlay is { CanArrange: true, Arranging: false })
+        {
+            _overlay.RequestArrange();
+            return true;
+        }
+        // 고를 것이 없고 추천 배치에 "↓ 보관함으로"가 있으면 보관함을 연다(사용자 "보관함으로 있을 때 n 누르면 보관함 열리게").
+        if (_overlay is { WantsStorage: true } && !TheBazaar.Data.IsStorageOpen)
+        {
+            OpenStashByPlugin();
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>배치 · 팔기가 끝나지 않았거나 서버 응답을 기다리는 중: 이때 고르면 명령이 버려지거나, 덜 옮긴 옛 배치로 전투에 들어간다.</summary>
+    private bool MovesInFlight =>
+        _arrangeTarget is not null || _sellTarget is not null || _moves.Count > 0 || TheBazaar.AppState.IsWaitingForServerResponse;
+
+    private string? _roomSelectId;
+    private float _roomSelectAt, _roomSelectUntil;
+
+    /// <summary>
+    /// 선택지 rank 고르기. 받을 아이템인데 보드 · 보관함 어디에도 자리가 없으면, 앱이 정한 "팔아도 되는 것" 중
+    /// 팔면 자리가 나는 첫 아이템을 팔고 잠시 뒤에 고른다(사용자 "자리가 없어서 추가가 불가능할 때는 가장 팔아도 되는 걸 팔아서 자리를 마련").
+    /// </summary>
+    private bool SelectWithRoom(int rank)
+    {
+        if (_overlay is null || MovesInFlight)
+            return false;
+        if (_overlay.OfferedItem(rank) is not { } offered)
+            return _overlay.SelectByRank(rank);
+        var player = TheBazaar.Data.Run?.Player;
+        var state = TheBazaar.AppState.CurrentState;
+        var board = player?.Hand?.Container as BazaarGameShared.Domain.Cards.SocketedContainer;
+        var stash = player?.Stash?.Container as BazaarGameShared.Domain.Cards.SocketedContainer;
+        if (player is null || state == null || board is null ||
+            FreeSpot(board, offered.Size) >= 0 || (stash is not null && FreeSpot(stash, offered.Size) >= 0))
+            return _overlay.SelectByRank(rank);
+        var mine = Ordered(player.Hand).Select(c => (Card: c, Box: board))
+            .Concat(stash is null ? Enumerable.Empty<(BazaarGameClient.Domain.Models.Cards.ItemCard Card, BazaarGameShared.Domain.Cards.SocketedContainer Box)>()
+                : Ordered(player.Stash).Select(c => (Card: c, Box: stash)))
+            .ToDictionary(x => x.Card.InstanceId.Value, x => x);
+        foreach (var id in _overlay.SellOrder)
+        {
+            if (!mine.TryGetValue(id, out var m) || m.Card.LeftSocketId is not { } left)
+                continue;
+            if (FreeSpotWithout(m.Box, offered.Size, (int)left, (int)m.Card.Size) < 0)
+                continue;
+            state.SellCardCommand(m.Card);
+            _warn($"자리 마련: {id} 팔고 {offered.Id} 받기");
+            _roomSelectId = offered.Id;
+            _roomSelectAt = Time.unscaledTime + 0.5f;
+            _roomSelectUntil = Time.unscaledTime + 4f;
+            return true;
+        }
+        return _overlay.SelectByRank(rank);
+    }
+
+    /// <summary>판 뒤 고르기: 팔기가 반영되면(자리가 생기면) 고른다. 4초 안에 안 되면 그만.</summary>
+    private void RoomSelectTick()
+    {
+        if (_roomSelectId is null || _overlay is null || Time.unscaledTime < _roomSelectAt)
+            return;
+        if (TheBazaar.AppState.IsWaitingForServerResponse)
+        {
+            // 팔기 응답 전에 고르면 게임이 고르기를 버린다.
+            _roomSelectAt = Time.unscaledTime + 0.1f;
+            return;
+        }
+        if (_overlay.SelectCard(_roomSelectId) || Time.unscaledTime > _roomSelectUntil)
+            _roomSelectId = null;
+        else
+            _roomSelectAt = Time.unscaledTime + 0.25f;
+    }
+
+    /// <summary>칸 [left, left+size) 의 아이템을 뺐다고 치고 size 만큼 빈 자리(왼쪽부터). 없으면 -1.</summary>
+    private static int FreeSpotWithout(BazaarGameShared.Domain.Cards.SocketedContainer c, int size, int left0, int size0)
+    {
+        var open = c.GetUnlockedSockets();
+        for (var left = 0; left + size <= c.Sockets.Length; left++)
+        {
+            var ok = true;
+            for (var k = left; k < left + size && ok; k++)
+                ok = (open.Length <= k || open[k]) && (c.Sockets[k] == null || (k >= left0 && k < left0 + size0));
+            if (ok)
+                return left;
+        }
+        return -1;
+    }
+
+    private float _autoNextAt, _autoActedAt;
+    private DateTime _autoOverlayAt;
+
+    /// <summary>
+    /// 추천대로 3번 진행(사용자 "k 누르면 3번 동안 니가 추천한 대로 진행"): 한 번 하고, 앱이 바뀐 상태로 추천을 새로 쓸 때까지
+    /// (오버레이 파일이 바뀌고 계산 중이 아닐 때) 기다렸다 다음 번. 15초 동안 할 게 없거나 추천이 안 바뀌면 멈춘다.
+    /// </summary>
+    private void AutoTick()
+    {
+        if (_overlay is null)
+            return;
+        // 오버레이 "추천 1번" 버튼 = N 키.
+        if (_overlay.TakeRecommendRequest() && _overlay.AutoSteps == 0)
+        {
+            FollowRecommendation(auto: false);
+            return;
+        }
+        if (_overlay.TakeAutoRequest())
+        {
+            if (_overlay.AutoSteps > 0)
+            {
+                _overlay.AutoSteps = 0;
+                return;
+            }
+            _overlay.AutoSteps = 3;
+            _autoNextAt = Time.unscaledTime;
+            _autoActedAt = Time.unscaledTime;
+            _autoOverlayAt = default;
+        }
+        if (_overlay.AutoSteps <= 0 || Time.unscaledTime < _autoNextAt)
+            return;
+        // 전투(재생) 중에는 기다리기만 한다(끝나면 "계속"이 다음 번).
+        if (TheBazaar.Data.IsInCombat)
+            _autoActedAt = Time.unscaledTime;
+        if (Time.unscaledTime - _autoActedAt > 15f)
+        {
+            _warn("추천 진행: 15초 동안 진행할 게 없어 멈춤");
+            _overlay.AutoSteps = 0;
+            return;
+        }
+        // 배치 · 팔기 중이거나 앱이 계산 중이면, 또는 지난 행동 뒤 추천이 아직 안 바뀌었으면 기다린다.
+        if (_overlay.Arranging || _overlay.Selling || _overlay.Busy ||
+            (_autoOverlayAt != default && _overlay.OverlayTime == _autoOverlayAt))
+        {
+            _autoNextAt = Time.unscaledTime + 0.25f;
+            return;
+        }
+        if (FollowRecommendation(auto: true))
+        {
+            _overlay.AutoSteps--;
+            _autoActedAt = Time.unscaledTime;
+            _autoOverlayAt = _overlay.OverlayTime;
+            // 게임 애니메이션 · 상태 전송이 끝나고 앱이 다시 계산할 틈.
+            _autoNextAt = Time.unscaledTime + 1.2f;
+        }
+        else
+            _autoNextAt = Time.unscaledTime + 1f;
+    }
+
     private static bool PressReroll()
     {
         var reroll = UnityEngine.Object.FindObjectOfType<TheBazaar.RerollButton>();
@@ -141,6 +349,22 @@ internal sealed class MenuHotkey
             return false;
         s_buttonAction.Invoke(reroll, null);
         return true;
+    }
+
+    private static bool _autoResumeDone;
+    private float? _autoResumeAt;
+
+    /// <summary>버튼 글자(TextMeshPro 는 플러그인이 참조하지 않아 text 속성을 이름으로 읽는다).</summary>
+    private static string? ButtonText(Button button)
+    {
+        foreach (var c in button.GetComponentsInChildren<Component>(true))
+        {
+            if (c == null || !c.GetType().Name.Contains("Text"))
+                continue;
+            if (c.GetType().GetProperty("text")?.GetValue(c) is string s && s.Trim().Length > 0)
+                return s.Trim();
+        }
+        return null;
     }
 
     private void PressPlay(Component view)
@@ -155,7 +379,7 @@ internal sealed class MenuHotkey
         ["recommend"] = new[] { "N" },
         ["choice1"] = new[] { "Q" }, ["choice2"] = new[] { "W" }, ["choice3"] = new[] { "E" }, ["choice4"] = new[] { "R" }, ["choice5"] = new[] { "T" },
         ["choice6"] = new[] { "Y" }, ["choice7"] = new[] { "U" }, ["choice8"] = new[] { "I" }, ["choice9"] = new[] { "O" }, ["choice10"] = new[] { "P" },
-        ["reroll"] = new[] { "F" }, ["exit"] = new[] { "D" }, ["storage"] = new[] { "A" }, ["resume"] = new[] { "Q", "D" },
+        ["reroll"] = new[] { "F" }, ["exit"] = new[] { "D" }, ["storage"] = new[] { "A" }, ["arrange"] = new[] { "M" }, ["combo"] = new[] { "C" }, ["combo1"] = new[] { "Z" }, ["combo2"] = new[] { "X" }, ["auto"] = new[] { "K" }, ["resume"] = new[] { "Q", "D" },
     };
     private readonly Dictionary<string, Key> _keyCache = new();
 
@@ -183,13 +407,502 @@ internal sealed class MenuHotkey
     private bool BoundElsewhere(Keyboard keyboard) =>
         s_defaultKeys.Keys.Where(a => a != "resume").Any(a => Pressed(keyboard, a));
 
+    private List<string>? _arrangeTarget;
+    private float _arrangeNextAt, _arrangeDeadline;
+    private string? _arrangeLast;
+    private int _arrangeMoves;
+
+    /// <summary>
+    /// 추천 순서(InstanceId, 왼쪽부터)대로 보드를 한 칸씩 맞춘다: 왼쪽부터 처음 틀린 자리 i 에, 거기 와야 할 아이템(늘 i 보다 오른쪽)을
+    /// 끼워 넣는다(게임의 같은 줄 이동은 끼워 넣기 — 사이 아이템이 한 칸씩 밀림). 한 번 옮기면 게임에 반영될 때까지 기다렸다가 다음 것.
+    /// 아이템이 바뀌었거나, 사이에 빈칸이 있거나, 2초 안에 반영되지 않으면 멈춘다.
+    /// </summary>
+    private bool _arrangeOpenedStash;
+    private float _stashOpenedAt = -10f, _closeStashAt = -1f;
+    private int _closeStashTries;
+    private float _closeStashUntil;
+
+    /// <summary>도우미가 보관함을 연다(N "보관함으로" · 팔기 · 배치). 배치가 끝나면 이렇게 연 보관함은 닫는다.</summary>
+    private void OpenStashByPlugin()
+    {
+        if (TheBazaar.Data.IsStorageOpen)
+            return;
+        global::BoardManager.Instance?.TryToggleStorage();
+        _arrangeOpenedStash = true;
+        _stashOpenedAt = Time.unscaledTime;
+    }
+
+    /// <summary>보관함을 닫는다: 배치가 끝났으면(always) 누가 열었든, 중간에 멈췄으면 배치하려고 연 것만
+    /// (사용자 "배치 끝나고 인벤토리 열려 있으면 닫아야지").
+    /// 마지막 이동 직후엔 게임이 토글을 무시할 때가 있어(사용자 "추천 배치 끝나고 인벤토리 열었으면 닫아야지"),
+    /// 조금 뒤에 닫고, 아직 열려 있으면 몇 번 더 시도한다.</summary>
+    private void CloseOpenedStash(bool always = false)
+    {
+        if (!_arrangeOpenedStash && !(always && TheBazaar.Data.IsStorageOpen))
+            return;
+        _arrangeOpenedStash = false;
+        _closeStashAt = Time.unscaledTime + 0.4f;
+        _closeStashTries = 0;
+        _closeStashUntil = Time.unscaledTime + SendWaitSeconds;
+    }
+
+    private void CloseStashTick()
+    {
+        // 사용자가 직접 닫았으면 "도우미가 연 것" 표시를 지운다(열자마자 한동안은 게임 값이 늦게 바뀌니 기다린다).
+        if (_arrangeOpenedStash && _arrangeTarget is null && Time.unscaledTime - _stashOpenedAt > 1.5f && !TheBazaar.Data.IsStorageOpen)
+            _arrangeOpenedStash = false;
+        if (_closeStashAt < 0 || Time.unscaledTime < _closeStashAt)
+            return;
+        if (!TheBazaar.Data.IsStorageOpen || _closeStashTries >= 4)
+        {
+            _closeStashAt = -1f;
+            return;
+        }
+        // 마지막 이동의 응답 · 보관함 움직임이 끝나기 전에 누르면 무시되니 기다린다(너무 오래면 그만).
+        if (!CanSend())
+        {
+            _closeStashAt = Time.unscaledTime > _closeStashUntil ? -1f : Time.unscaledTime + 0.1f;
+            return;
+        }
+        global::BoardManager.Instance?.TryToggleStorage();
+        _closeStashTries++;
+        _closeStashAt = Time.unscaledTime + 0.8f;
+    }
+
+    /// <summary>
+    /// 지금 카드를 옮기거나 팔아도 되는지. 게임(Cmd.ExecuteAndProcess)은 앞 명령의 서버 응답을 기다리는 동안 온 명령을 말없이 버리는데
+    /// 화면은 이미 옮겨진 것으로 바꿔 놓는다 → 화면과 서버 보드가 어긋나 "No suitable space found" 가 뜨고, 전투는 서버의 옛 배치로 치른다.
+    /// 그래서 사람이 끌어 놓을 때와 같은 조건(응답 대기 · 보관함 움직임 · 연출 중이 아님)일 때만 보낸다.
+    /// </summary>
+    private static bool CanSend() =>
+        !TheBazaar.AppState.IsWaitingForServerResponse && global::BoardManager.Instance is { } board && board != null && board.AllowInteraction;
+
+    /// <summary>응답을 이만큼 기다려도 보낼 수 없으면(오류 창 · 전투 시작 · 연결 끊김) 그만둔다.</summary>
+    private const float SendWaitSeconds = 8f;
+
+    private readonly Queue<Action> _moves = new();
+    private float _movesNextAt, _movesGiveUpAt;
+
+    /// <summary>숫자 키 자리 바꾸기처럼 여러 번 옮기는 것: 한 번에 하나씩, 앞의 것이 서버에 반영된 뒤 보낸다.</summary>
+    private void Enqueue(params Action[] moves)
+    {
+        foreach (var move in moves)
+            _moves.Enqueue(move);
+        _movesGiveUpAt = Time.unscaledTime + SendWaitSeconds;
+    }
+
+    private void QueueTick()
+    {
+        if (_moves.Count == 0 || Time.unscaledTime < _movesNextAt)
+            return;
+        if (!CanSend())
+        {
+            if (Time.unscaledTime > _movesGiveUpAt)
+            {
+                _moves.Clear();
+                _warn("자리 바꾸기: 게임이 응답하지 않아 멈춤");
+            }
+            return;
+        }
+        var next = _moves.Dequeue();
+        _movesNextAt = Time.unscaledTime + 0.15f;
+        _movesGiveUpAt = Time.unscaledTime + SendWaitSeconds;
+        try
+        {
+            next();
+        }
+        catch
+        {
+            _moves.Clear(); // 앞의 것이 실패하면 뒤의 것은 자리가 맞지 않는다.
+            throw;
+        }
+    }
+
+    private float _arrangeBlockedAt = -1f, _sellBlockedAt = -1f;
+
+    private void ArrangeTick()
+    {
+        CloseStashTick();
+        if (_overlay?.TakeArrangeRequest() is { } request)
+        {
+            _arrangeTarget = request;
+            _arrangeMoves = 0;
+            _arrangeLast = null;
+            _arrangeNextAt = 0;
+            _arrangeBlockedAt = -1f;
+            _closeStashAt = -1f;
+            // 보관함과 주고받을 게 있으면(보드에서 빠지거나 보관함에서 올라올 아이템) 닫혀 있을 때 열고, 끝나면 다시 닫는다
+            // (사용자 "보관함 안 열려 있으면 열어서 배치 후 보관함 닫아, 열 필요 없으면 그냥").
+            var board = TheBazaar.Data.Run?.Player?.Hand is { } h ? Ordered(h).Select(c => c.InstanceId.Value).ToList() : new List<string>();
+            var needsStash = request.Any(id => !board.Contains(id)) || board.Any(id => !request.Contains(id));
+            if (needsStash && !TheBazaar.Data.IsStorageOpen)
+            {
+                OpenStashByPlugin();
+                _arrangeNextAt = Time.unscaledTime + 0.6f;
+            }
+        }
+        if (_overlay is not null)
+            _overlay.Arranging = _arrangeTarget is not null;
+        if (_arrangeTarget is null || Time.unscaledTime < _arrangeNextAt)
+            return;
+        void Stop(string why)
+        {
+            _warn("추천대로 배치: " + why);
+            _arrangeTarget = null;
+            if (_overlay is not null)
+                _overlay.Arranging = false;
+            CloseOpenedStash();
+        }
+        if (_moves.Count > 0 || !CanSend())
+        {
+            if (_arrangeBlockedAt < 0)
+                _arrangeBlockedAt = Time.unscaledTime;
+            else if (Time.unscaledTime - _arrangeBlockedAt > SendWaitSeconds)
+                Stop("게임이 응답하지 않아 멈춤");
+            return;
+        }
+        if (_arrangeBlockedAt >= 0)
+        {
+            // 응답이 막 왔다: 받은 보드가 화면에 반영될 틈을 주고, 반영 제한 시간도 이제부터 센다.
+            _arrangeBlockedAt = -1f;
+            _arrangeNextAt = Time.unscaledTime + 0.1f;
+            _arrangeDeadline = Time.unscaledTime + 2f;
+            return;
+        }
+        var player = TheBazaar.Data.Run?.Player;
+        var hand = player?.Hand;
+        var state = TheBazaar.AppState.CurrentState;
+        if (hand?.Container is not BazaarGameShared.Domain.Cards.SocketedContainer container || state == null)
+        {
+            Stop("보드를 찾지 못함");
+            return;
+        }
+        var items = Ordered(hand);
+        var stashItems = Ordered(player!.Stash);
+        var ids = items.Select(c => c.InstanceId.Value).ToList();
+        var signature = string.Join(",", ids) + "|" + string.Join(",", stashItems.Select(c => c.InstanceId.Value + "@" + (int)c.LeftSocketId!.Value)) +
+                        "|" + string.Join(",", items.Select(c => (int)c.LeftSocketId!.Value));
+        if (signature == _arrangeLast)
+        {
+            if (Time.unscaledTime > _arrangeDeadline)
+                Stop("옮긴 것이 게임에 반영되지 않아 멈춤");
+            return;
+        }
+        if (_arrangeMoves >= 30)
+        {
+            Stop("너무 많이 옮겨 멈춤");
+            return;
+        }
+        void Moved()
+        {
+            _arrangeLast = signature;
+            _arrangeDeadline = Time.unscaledTime + 2f;
+            _arrangeNextAt = Time.unscaledTime + 0.15f;
+            _arrangeMoves++;
+        }
+        static List<BazaarGameShared.Domain.Core.Types.EContainerSocketId> Sockets(int left, int size) =>
+            Enumerable.Range(left, size).Select(k => (BazaarGameShared.Domain.Core.Types.EContainerSocketId)k).ToList();
+        // 열린 칸에서 size 만큼 비어 있는 첫 자리(왼쪽부터). 없으면 -1.
+        static int FreeRun(BazaarGameShared.Domain.Cards.SocketedContainer c, int size)
+        {
+            var open = c.GetUnlockedSockets();
+            for (var left = 0; left + size <= c.Sockets.Length; left++)
+            {
+                var ok = true;
+                for (var k = left; k < left + size && ok; k++)
+                    ok = (open.Length <= k || open[k]) && c.Sockets[k] == null;
+                if (ok)
+                    return left;
+            }
+            return -1;
+        }
+        // 열린 첫 빈칸보다 오른쪽에 있는 첫 아이템을 그 빈칸으로 당긴다. 당길 게 없으면(이미 다 몰려 있음) null.
+        (BazaarGameClient.Domain.Models.Cards.ItemCard Card, int To)? Compact(BazaarGameShared.Domain.Cards.SocketedContainer c)
+        {
+            var open = c.GetUnlockedSockets();
+            bool Free(int k) => k < c.Sockets.Length && (open.Length <= k || open[k]) && c.Sockets[k] == null;
+            for (var f = 0; f < c.Sockets.Length; f++)
+            {
+                if (!Free(f))
+                    continue;
+                var next = items.FirstOrDefault(x => (int)x.LeftSocketId!.Value > f);
+                if (next is null)
+                    return null;
+                // 빈칸 f 부터 아이템 크기만큼(자기 자리와 겹치는 건 괜찮음) 비어 있어야 옮길 수 있다.
+                var left = (int)next.LeftSocketId!.Value;
+                var ok = true;
+                for (var k = f; k < f + (int)next.Size && ok; k++)
+                    ok = Free(k) || (k >= left && k < left + (int)next.Size);
+                return ok ? (next, f) : null;
+            }
+            return null;
+        }
+        // 1) 추천 보드에 없는 보드 아이템 → 보관함.
+        if (items.FirstOrDefault(c => !_arrangeTarget.Contains(c.InstanceId.Value)) is { } outgoing)
+        {
+            if (player.Stash?.Container is not BazaarGameShared.Domain.Cards.SocketedContainer stash || FreeRun(stash, (int)outgoing.Size) is var free && free < 0)
+            {
+                // 보관함이 꽉 찼으면 올라올 같은 크기 아이템을 그 자리에 놓아 맞바꾼다(게임이 한 번에 바꿈, 사용자 "칸이 같은 거 하나랑 자리를 바꾸면 되는데").
+                var swapIn = stashItems.FirstOrDefault(c => !ids.Contains(c.InstanceId.Value) && _arrangeTarget.Contains(c.InstanceId.Value) && c.Size == outgoing.Size);
+                if (swapIn is null)
+                {
+                    Stop("보관함에 빈자리가 없고 맞바꿀 같은 크기 아이템도 없어 멈춤");
+                    return;
+                }
+                state.MoveCardCommand(swapIn, Sockets((int)outgoing.LeftSocketId!.Value, (int)swapIn.Size), BazaarGameShared.Domain.Core.Types.EInventorySection.Hand);
+                Moved();
+                return;
+            }
+            state.MoveCardCommand(outgoing, Sockets(free, (int)outgoing.Size), BazaarGameShared.Domain.Core.Types.EInventorySection.Stash);
+            Moved();
+            return;
+        }
+        // 2) 보관함에서 올 아이템 → 보드의 빈자리(순서는 3 · 4 에서 맞춘다).
+        var stashIds = stashItems.Select(c => c.InstanceId.Value).ToList();
+        if (_arrangeTarget.FirstOrDefault(id => !ids.Contains(id) && stashIds.Contains(id)) is { } upId)
+        {
+            var incoming = stashItems[stashIds.IndexOf(upId)];
+            var spot = FreeRun(container, (int)incoming.Size);
+            if (spot < 0)
+            {
+                // 빈칸이 흩어져 있으면(시작 보드처럼 가운데만 열려 작은 아이템이 사이에 있음) 아이템을 왼쪽으로 밀어 빈칸을 오른쪽에 모은다
+                // (사용자 "아이템을 한쪽으로 몰면 빈 공간이 나오는데 넣을 수 있잖아"). 한 번에 하나씩, 반영되면 다시 본다.
+                if (Compact(container) is { } push)
+                {
+                    state.MoveCardCommand(push.Card, Sockets(push.To, (int)push.Card.Size), BazaarGameShared.Domain.Core.Types.EInventorySection.Hand);
+                    Moved();
+                    return;
+                }
+                Stop("보드에 빈자리가 없어 멈춤");
+                return;
+            }
+            state.MoveCardCommand(incoming, Sockets(spot, (int)incoming.Size), BazaarGameShared.Domain.Core.Types.EInventorySection.Hand);
+            Moved();
+            return;
+        }
+        var target = _arrangeTarget.Where(ids.Contains).ToList();
+        if (target.Count != ids.Count || target.Count != _arrangeTarget.Count)
+        {
+            Stop("보드 아이템이 추천과 달라 멈춤");
+            return;
+        }
+        // 3) 빈칸 메우기: 아이템 사이 빈칸이 있으면 그 오른쪽 첫 아이템을 빈칸 쪽으로 당긴다(끼워 넣기는 빈칸이 있으면 밀리는 방향이 달라짐).
+        for (var k = 0; k + 1 < items.Count; k++)
+        {
+            var end = (int)items[k].LeftSocketId!.Value + (int)items[k].Size;
+            var next = items[k + 1];
+            if ((int)next.LeftSocketId!.Value > end)
+            {
+                state.MoveCardCommand(next, Sockets(end, (int)next.Size), BazaarGameShared.Domain.Core.Types.EInventorySection.Hand);
+                Moved();
+                return;
+            }
+        }
+        var at = -1;
+        for (var k = 0; k < ids.Count; k++)
+        {
+            if (ids[k] != target[k])
+            {
+                at = k;
+                break;
+            }
+        }
+        if (at < 0)
+        {
+            _arrangeTarget = null; // 다 맞췄다.
+            if (_overlay is not null)
+                _overlay.Arranging = false;
+            CloseOpenedStash(always: true);
+            return;
+        }
+        var mover = items[ids.IndexOf(target[at])];
+        var place = items[at];
+        int left = (int)place.LeftSocketId!.Value, moverRight = (int)mover.LeftSocketId!.Value + (int)mover.Size - 1;
+        for (var k = left; k <= moverRight; k++)
+        {
+            if (container.Sockets[k] == null)
+            {
+                Stop("사이에 빈칸이 있어 멈춤 — 빈칸을 없앤 뒤 다시 눌러 주세요");
+                return;
+            }
+        }
+        var to = Enumerable.Range(left, (int)mover.Size).Select(k => (BazaarGameShared.Domain.Core.Types.EContainerSocketId)k).ToList();
+        state.MoveCardCommand(mover, to, BazaarGameShared.Domain.Core.Types.EInventorySection.Hand);
+        Moved();
+    }
+
+    private List<string>? _sellTarget; // [팔 카드, 맨 왼쪽에 둘 카드]
+    private float _sellNextAt, _sellDeadline;
+    private string? _sellLast;
+    private int _sellSteps;
+
+    /// <summary>
+    /// "팔기 추천" 실행(사용자 "누르면 팔기 추천처럼 인벤토리 열어서 팔기 진행"): 보관함을 열고, 대상이 보드 맨 왼쪽이 아니면 맨 왼쪽에 끼워 넣는다
+    /// (보관함에서 올릴 때 보드에 자리가 없으면 맨 오른쪽 아이템 하나를 보관함으로). 대상이 맨 왼쪽이면 팔 카드를 판다.
+    /// 한 단계씩, 게임에 반영된 것을 보고 다음 단계로. 2초 안에 반영되지 않으면 멈춘다.
+    /// </summary>
+    private void SellTick()
+    {
+        if (_overlay?.TakeSellRequest() is { } request)
+        {
+            _sellTarget = request;
+            _sellSteps = 0;
+            _sellLast = null;
+            _sellNextAt = 0;
+            _sellBlockedAt = -1f;
+        }
+        if (_overlay is not null)
+            _overlay.Selling = _sellTarget is not null;
+        if (_sellTarget is null || Time.unscaledTime < _sellNextAt)
+            return;
+        void Stop(string why)
+        {
+            _warn("팔기 추천 실행: " + why);
+            _sellTarget = null;
+            if (_overlay is not null)
+                _overlay.Selling = false;
+        }
+        if (_moves.Count > 0 || !CanSend())
+        {
+            if (_sellBlockedAt < 0)
+                _sellBlockedAt = Time.unscaledTime;
+            else if (Time.unscaledTime - _sellBlockedAt > SendWaitSeconds)
+                Stop("게임이 응답하지 않아 멈춤");
+            return;
+        }
+        if (_sellBlockedAt >= 0)
+        {
+            _sellBlockedAt = -1f;
+            _sellNextAt = Time.unscaledTime + 0.1f;
+            _sellDeadline = Time.unscaledTime + 2f;
+            return;
+        }
+        var player = TheBazaar.Data.Run?.Player;
+        var state = TheBazaar.AppState.CurrentState;
+        if (player?.Hand?.Container is not BazaarGameShared.Domain.Cards.SocketedContainer board || state == null)
+        {
+            Stop("보드를 찾지 못함");
+            return;
+        }
+        var items = Ordered(player.Hand);
+        var stashItems = Ordered(player.Stash);
+        var all = items.Concat(stashItems).ToList();
+        var signature = string.Join(",", items.Select(c => c.InstanceId.Value + "@" + (int)c.LeftSocketId!.Value)) + "|" +
+                        string.Join(",", stashItems.Select(c => c.InstanceId.Value)) + "|" + TheBazaar.Data.IsStorageOpen;
+        if (signature == _sellLast)
+        {
+            if (Time.unscaledTime > _sellDeadline)
+                Stop("게임에 반영되지 않아 멈춤");
+            return;
+        }
+        if (_sellSteps >= 8)
+        {
+            Stop("너무 많이 옮겨 멈춤");
+            return;
+        }
+        void Step()
+        {
+            _sellLast = signature;
+            _sellDeadline = Time.unscaledTime + 2f;
+            _sellNextAt = Time.unscaledTime + 0.2f;
+            _sellSteps++;
+        }
+        var seller = all.FirstOrDefault(c => c.InstanceId.Value == _sellTarget[0]);
+        var target = all.FirstOrDefault(c => c.InstanceId.Value == _sellTarget[1]);
+        if (seller is null)
+        {
+            Stop("팔 아이템이 없음(이미 팔았나 봄)");
+            return;
+        }
+        if (target is null)
+        {
+            Stop("맨 왼쪽에 둘 아이템을 찾지 못함");
+            return;
+        }
+        // 1) 보관함 열기(사용자가 보며 확인할 수 있게, 보관함 아이템을 옮길 때도 필요).
+        if (!TheBazaar.Data.IsStorageOpen)
+        {
+            OpenStashByPlugin();
+            Step();
+            return;
+        }
+        var size = (int)target.Size;
+        var toLeft = Enumerable.Range(0, size).Select(k => (BazaarGameShared.Domain.Core.Types.EContainerSocketId)k).ToList();
+        var hand = BazaarGameShared.Domain.Core.Types.EInventorySection.Hand;
+        // 2) 대상이 보관함에 있으면 보드 맨 왼쪽으로. 자리가 모자라면 맨 오른쪽 보드 아이템(팔 카드 · 대상 말고)을 보관함으로.
+        if (!items.Contains(target))
+        {
+            var used = items.Sum(c => (int)c.Size);
+            var open = board.GetUnlockedSockets().Count(x => x);
+            if (used + size > open)
+            {
+                // 보드가 꽉 찼으면 같은 크기 보드 아이템과 맞바꾼다(맨 왼쪽부터 — 맨 왼쪽이 같은 크기면 한 번에 끝).
+                // 팔 아이템은 되도록 빼지 않는다(보관함에서도 팔 수는 있다).
+                var same = items.FirstOrDefault(c => c.Size == target.Size && c != seller) ?? items.FirstOrDefault(c => c.Size == target.Size);
+                if (same is not null)
+                {
+                    state.MoveCardCommand(target, Enumerable.Range((int)same.LeftSocketId!.Value, size).Select(k => (BazaarGameShared.Domain.Core.Types.EContainerSocketId)k).ToList(), hand);
+                    Step();
+                    return;
+                }
+                var drop = items.LastOrDefault(c => c != seller);
+                var stash = player.Stash?.Container as BazaarGameShared.Domain.Cards.SocketedContainer;
+                var spot = drop is null || stash is null ? -1 : FreeSpot(stash, (int)drop.Size);
+                if (drop is null || spot < 0)
+                {
+                    Stop("보드에 자리가 없고 보관함도 꽉 차 멈춤");
+                    return;
+                }
+                state.MoveCardCommand(drop, Enumerable.Range(spot, (int)drop.Size).Select(k => (BazaarGameShared.Domain.Core.Types.EContainerSocketId)k).ToList(),
+                    BazaarGameShared.Domain.Core.Types.EInventorySection.Stash);
+                Step();
+                return;
+            }
+            state.MoveCardCommand(target, toLeft, hand);
+            Step();
+            return;
+        }
+        // 3) 보드에 있지만 맨 왼쪽이 아니면 맨 왼쪽으로 끼워 넣기.
+        if (items[0] != target)
+        {
+            state.MoveCardCommand(target, toLeft, hand);
+            Step();
+            return;
+        }
+        // 4) 팔기.
+        state.SellCardCommand(seller);
+        _warn("팔기 추천 실행: 팔기 보냄");
+        _sellTarget = null;
+        if (_overlay is not null)
+            _overlay.Selling = false;
+    }
+
+    private static int FreeSpot(BazaarGameShared.Domain.Cards.SocketedContainer c, int size)
+    {
+        var open = c.GetUnlockedSockets();
+        for (var left = 0; left + size <= c.Sockets.Length; left++)
+        {
+            var ok = true;
+            for (var k = left; k < left + size && ok; k++)
+                ok = (open.Length <= k || open[k]) && c.Sockets[k] == null;
+            if (ok)
+                return left;
+        }
+        return -1;
+    }
+
     private int? _pending;
     private float _pendingAt;
     private bool _pendingStash;
 
+    /// <summary>카드가 정말 그 줄에 있는지: 이동이 꼬이면 보드로 간 카드가 보관함 목록에도 남을 때가 있다(카드의 Section 이 맞는 쪽).</summary>
+    private static bool InSection(BazaarGameShared.Domain.Players.IPlayerInventory inventory, BazaarGameClient.Domain.Models.Cards.ItemCard card) =>
+        card.Section is not { } section || TheBazaar.Data.Run?.Player is not { } player ||
+        ReferenceEquals(inventory, section == BazaarGameShared.Domain.Core.Types.EInventorySection.Hand ? player.Hand : player.Stash);
+
     private static List<BazaarGameClient.Domain.Models.Cards.ItemCard> Ordered(BazaarGameShared.Domain.Players.IPlayerInventory? inventory) =>
         inventory?.GetItems().OfType<BazaarGameClient.Domain.Models.Cards.ItemCard>()
-            .Where(c => c.LeftSocketId.HasValue).OrderBy(c => (int)c.LeftSocketId!.Value).ToList()
+            .Where(c => c.LeftSocketId.HasValue && InSection(inventory, c)).OrderBy(c => (int)c.LeftSocketId!.Value).ToList()
         ?? new List<BazaarGameClient.Domain.Models.Cards.ItemCard>();
 
     /// <summary>
@@ -221,13 +934,14 @@ internal sealed class MenuHotkey
         var hand = BazaarGameShared.Domain.Core.Types.EInventorySection.Hand;
         if (!board.HasSpaceFor(incoming))
         {
-            state.MoveCardCommand(incoming, target, hand);
+            Enqueue(() => state.MoveCardCommand(incoming, target, hand));
             return;
         }
         var stashSockets = Enumerable.Range((int)incoming.LeftSocketId!.Value, (int)outgoing.Size)
             .Select(i => (BazaarGameShared.Domain.Core.Types.EContainerSocketId)i).ToList();
-        state.MoveCardCommand(outgoing, stashSockets, BazaarGameShared.Domain.Core.Types.EInventorySection.Stash);
-        state.MoveCardCommand(incoming, target, hand);
+        Enqueue(
+            () => state.MoveCardCommand(outgoing, stashSockets, BazaarGameShared.Domain.Core.Types.EInventorySection.Stash),
+            () => TheBazaar.AppState.CurrentState?.MoveCardCommand(incoming, target, hand));
     }
 
     private static int? PressedDigit(Keyboard k)
@@ -273,12 +987,12 @@ internal sealed class MenuHotkey
         if (state == null)
             return;
         var toA = Enumerable.Range(aLeft, bSize).Select(i => (BazaarGameShared.Domain.Core.Types.EContainerSocketId)i).ToList();
-        state.MoveCardCommand(b, toA, BazaarGameShared.Domain.Core.Types.EInventorySection.Hand);
+        Enqueue(() => state.MoveCardCommand(b, toA, BazaarGameShared.Domain.Core.Types.EInventorySection.Hand));
         // 사이 아이템이 없으면(붙어 있던 둘) 이미 B, A.
         if (bLeft == aLeft + aSize)
             return;
         var toEnd = Enumerable.Range(bRight - aSize + 1, aSize).Select(i => (BazaarGameShared.Domain.Core.Types.EContainerSocketId)i).ToList();
-        state.MoveCardCommand(a, toEnd, BazaarGameShared.Domain.Core.Types.EInventorySection.Hand);
+        Enqueue(() => TheBazaar.AppState.CurrentState?.MoveCardCommand(a, toEnd, BazaarGameShared.Domain.Core.Types.EInventorySection.Hand));
     }
 
     private static readonly MethodInfo s_exitCanInteract = typeof(TheBazaar.ExitButton)
@@ -287,6 +1001,28 @@ internal sealed class MenuHotkey
         .GetMethod("ButtonAction", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)!;
 
     /// <summary>전투가 끝난 뒤 "계속" 버튼이 보이면 누른다(사용자 "q 누르면 전투 끝나고 계속 누르게").</summary>
+    private static readonly MethodInfo? s_endOfRunContinue = typeof(TheBazaar.UI.EndOfRun.EndOfRunScreenController)
+        .GetMethod("OnContinueClick", BindingFlags.Instance | BindingFlags.NonPublic);
+    private static readonly FieldInfo? s_endOfRunButton = typeof(TheBazaar.UI.EndOfRun.EndOfRunScreenController)
+        .GetField("continueButton", BindingFlags.Instance | BindingFlags.NonPublic);
+
+    /// <summary>런이 끝난 화면(승리 · 패배 요약 · 보상)의 "계속"(사용자 "끝나고도 n 누르면 계속 눌러지게"). 게임의 버튼 처리를 그대로 부른다.</summary>
+    private static bool ContinueEndOfRun()
+    {
+        if (s_endOfRunContinue is null)
+            return false;
+        foreach (var screen in UnityEngine.Object.FindObjectsOfType<TheBazaar.UI.EndOfRun.EndOfRunScreenController>())
+        {
+            if (!screen.isActiveAndEnabled)
+                continue;
+            if (s_endOfRunButton?.GetValue(screen) is Component button && (button == null || !button.gameObject.activeInHierarchy))
+                continue;
+            s_endOfRunContinue.Invoke(screen, null);
+            return true;
+        }
+        return false;
+    }
+
     private static bool ContinueAfterCombat()
     {
         // 같은 컨트롤러가 여럿일 수 있어(보드마다) 계속 버튼이 보이는 것을 찾는다.

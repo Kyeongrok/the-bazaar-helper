@@ -2,8 +2,14 @@ using System.Diagnostics;
 
 namespace BazaarAdvisor.Main.Services;
 
-/// <summary>분석 단계 하나에 걸린 시간과 그동안 돌린 30초 시뮬레이션 수.</summary>
-public sealed record PhaseTiming(string Name, long Milliseconds, long Runs);
+/// <summary>
+/// 분석 단계 하나에 걸린 시간과 그동안 부른 시뮬레이션 수. Hits 는 그중 같은 입력이라 저장해 둔 결과를 꺼낸 수
+/// (새로 계산한 수 = Runs − Hits; 사용자 "시뮬레이션을 뭐 이리 많이 하냐").
+/// </summary>
+public sealed record PhaseTiming(string Name, long Milliseconds, long Runs, long Hits = 0)
+{
+    public long Fresh => Math.Max(0, Runs - Hits);
+}
 
 /// <summary>지금 도는 분석: 단계 경로(바깥 → 안), 그 단계에서 보는 것(아이템 · 선택지), 경과, 시뮬 수, 끝난 단계.</summary>
 public sealed record AnalysisStatus(IReadOnlyList<string> Path, string Note, double Seconds, long Runs, IReadOnlyList<PhaseTiming> Done);
@@ -79,6 +85,7 @@ public static class AnalysisTimer
         if (list is null)
             return work();
         var runs = BattleSimulator.RunCount;
+        var hits = BattleSimulator.CacheHits;
         var sw = Stopwatch.StartNew();
         lock (s_gate)
         {
@@ -93,7 +100,7 @@ public static class AnalysisTimer
         {
             lock (s_gate)
             {
-                list.Add(new PhaseTiming(name, sw.ElapsedMilliseconds, BattleSimulator.RunCount - runs));
+                list.Add(new PhaseTiming(name, sw.ElapsedMilliseconds, BattleSimulator.RunCount - runs, BattleSimulator.CacheHits - hits));
                 if (s_path.Count > 0)
                     s_path.RemoveAt(s_path.Count - 1);
                 s_note = "";

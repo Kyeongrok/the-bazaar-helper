@@ -471,6 +471,61 @@
                                 FontSize="13"
                                 Foreground="#CCCCCC" />
                         </Grid>
+                        <!--  배치 추천 창 테두리 두께 · 색  -->
+                        <Grid Margin="0,12,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="50" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock
+                                Margin="0,0,12,0"
+                                VerticalAlignment="Center"
+                                FontSize="13"
+                                Foreground="#CCCCCC"
+                                Text="배치 창 테두리 두께" />
+                            <Slider
+                                x:Name="OverlayBorderSlider"
+                                Grid.Column="1"
+                                VerticalAlignment="Center"
+                                IsSnapToTickEnabled="True"
+                                Maximum="10"
+                                Minimum="0"
+                                TickFrequency="1"
+                                ValueChanged="OnOverlayBorderChanged" />
+                            <TextBlock
+                                x:Name="OverlayBorderText"
+                                Grid.Column="2"
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Center"
+                                FontSize="13"
+                                Foreground="#CCCCCC" />
+                        </Grid>
+                        <StackPanel Margin="0,12,0,0" Orientation="Horizontal">
+                            <TextBlock
+                                Margin="0,0,8,0"
+                                VerticalAlignment="Center"
+                                FontSize="13"
+                                Foreground="#CCCCCC"
+                                Text="테두리 색 · 지금이 최선" />
+                            <Border x:Name="OverlayBorderBestSwatch" Width="18" Height="18" Margin="0,0,6,0" BorderBrush="#666666" BorderThickness="1" />
+                            <TextBox x:Name="OverlayBorderBestBox" Width="80" VerticalAlignment="Center" TextChanged="OnOverlayBorderColorChanged" />
+                            <TextBlock
+                                Margin="16,0,8,0"
+                                VerticalAlignment="Center"
+                                FontSize="13"
+                                Foreground="#CCCCCC"
+                                Text="다시 놓을 것 있음" />
+                            <Border x:Name="OverlayBorderChangeSwatch" Width="18" Height="18" Margin="0,0,6,0" BorderBrush="#666666" BorderThickness="1" />
+                            <TextBox x:Name="OverlayBorderChangeBox" Width="80" VerticalAlignment="Center" TextChanged="OnOverlayBorderColorChanged" />
+                        </StackPanel>
+                        <!--  창별 배경 불투명도(코드에서 창마다 슬라이더를 만든다)  -->
+                        <TextBlock
+                            Margin="0,16,0,0"
+                            FontSize="13"
+                            Foreground="#CCCCCC"
+                            Text="창별 배경 불투명도 (0% = 완전히 투명)" />
+                        <StackPanel x:Name="PanelOpacityPanel" Margin="0,4,0,0" />
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>

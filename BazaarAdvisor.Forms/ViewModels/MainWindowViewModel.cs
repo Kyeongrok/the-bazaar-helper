@@ -33,6 +33,11 @@ public partial class MainWindowViewModel : ObservableObject
         _watcher = watcher;
         _installer = installer;
         _settings = settings;
+        // 타이틀바 ▶/■: 게임이 켜져 있는지 1초마다 본다(켜져 있으면 끄기 버튼).
+        _gameTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        _gameTimer.Tick += (_, _) => GameRunning = System.Diagnostics.Process.GetProcessesByName("TheBazaar").Length > 0;
+        _gameTimer.Start();
+        GameRunning = System.Diagnostics.Process.GetProcessesByName("TheBazaar").Length > 0;
         _alwaysOnTop = settings.AlwaysOnTop;
         _advisor.ShowCardEffects = settings.ShowCardEffects;
         BattleSimulator.FullLength = settings.FullLengthFights;
@@ -50,6 +55,10 @@ public partial class MainWindowViewModel : ObservableObject
         _advisor.OverlayPosition = settings.OverlayPosition;
         _advisor.OverlayFontScale = settings.OverlayFontScale;
         _advisor.OverlayBoardScale = settings.OverlayBoardScale;
+        _advisor.OverlayBorderWidth = settings.OverlayBorderWidth;
+        _advisor.OverlayBorderBest = settings.OverlayBorderBest;
+        _advisor.OverlayBorderChange = settings.OverlayBorderChange;
+        _advisor.OverlayPanelOpacity = settings.OverlayPanelOpacity;
         _advisor.OverlayBadges = settings.OverlayBadges;
         _advisor.OverlayMoves = settings.OverlayMoves;
         _advisor.OverlayBottomLine = settings.OverlayBottomLine;
@@ -86,6 +95,17 @@ public partial class MainWindowViewModel : ObservableObject
 
     public bool IsAdvisorActive => ReferenceEquals(CurrentPage, _advisorPage);
     public bool IsGuideActive => ReferenceEquals(CurrentPage, _guidePage);
+
+    private readonly System.Windows.Threading.DispatcherTimer _gameTimer;
+
+    /// <summary>게임(TheBazaar.exe)이 켜져 있는지: 타이틀바 버튼이 실행(▶) 또는 끄기(■).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(GameButtonIcon))]
+    [NotifyPropertyChangedFor(nameof(GameButtonTip))]
+    private bool _gameRunning;
+
+    public string GameButtonIcon => GameRunning ? "\uE71A" : "\uE768";
+    public string GameButtonTip => GameRunning ? "게임 끄기" : "게임 실행 (Steam)";
 
     /// <summary>타이틀바 오른쪽 연결 상태.</summary>
     [ObservableProperty]
@@ -184,9 +204,29 @@ public partial class MainWindowViewModel : ObservableObject
     [RelayCommand]
     private void LaunchGame()
     {
-        if (System.Diagnostics.Process.GetProcessesByName("TheBazaar").Length > 0)
+        // 켜져 있으면 끈다(사용자 "게임 실행 버튼은 게임이 실행 중이면 끄는 버튼으로"): 창 닫기를 먼저 보내고, 3초 안에 안 꺼지면 강제로.
+        var running = System.Diagnostics.Process.GetProcessesByName("TheBazaar");
+        if (running.Length > 0)
         {
-            ConnectionText = "● 게임이 이미 실행 중입니다";
+            ConnectionText = "● 게임 끄는 중…";
+            ConnectionBrush = "#888888";
+            foreach (var p in running)
+            {
+                var proc = p;
+                _ = Task.Run(() =>
+                {
+                    try
+                    {
+                        proc.CloseMainWindow();
+                        if (!proc.WaitForExit(3000))
+                            proc.Kill();
+                    }
+                    catch
+                    {
+                        // 이미 꺼졌다.
+                    }
+                });
+            }
             return;
         }
         try
@@ -217,7 +257,7 @@ public partial class MainWindowViewModel : ObservableObject
     {
         var previousLanguage = _settings.Language;
         var dialog = new SettingsDialog(_settings, _installer, _watcher.StatePath,
-            value => OpacityPreview?.Invoke(value), value => FontSizePreview?.Invoke(value))
+            value => OpacityPreview?.Invoke(value), value => FontSizePreview?.Invoke(value), ApplyOverlaySettings)
         {
             Owner = Application.Current?.MainWindow,
         };
@@ -232,25 +272,7 @@ public partial class MainWindowViewModel : ObservableObject
             _settings.Save();
             _advisor.ShowCardEffects = _settings.ShowCardEffects;
             BattleSimulator.FullLength = _settings.FullLengthFights;
-            _advisor.ShowAppOpponent = _settings.ShowAppOpponent;
-            _advisor.ShowAppOptions = _settings.ShowAppOptions;
-            _advisor.ShowGameOverlay = _settings.ShowGameOverlay;
-            _advisor.OverlayOpacity = _settings.OverlayOpacity;
-            _advisor.OverlayPosition = _settings.OverlayPosition;
-            _advisor.OverlayFontScale = _settings.OverlayFontScale;
-            _advisor.OverlayBoardScale = _settings.OverlayBoardScale;
-            _advisor.OverlayBadges = _settings.OverlayBadges;
-            _advisor.OverlayMoves = _settings.OverlayMoves;
-            _advisor.OverlayBottomLine = _settings.OverlayBottomLine;
-            _advisor.OverlayOptionsPanel = _settings.OverlayOptionsPanel;
-            _advisor.GameHotkeys = _settings.GameHotkeys;
-            _advisor.HotkeyBindings = _settings.HotkeyBindings;
-            _advisor.Header.SetHidden(_settings.HiddenHeaderItems);
-            _advisor.OverlayPlacementPanel = _settings.OverlayPlacementPanel;
-            _advisor.OverlayOpponentPanel = _settings.OverlayOpponentPanel;
-            _advisor.OverlayBuildPanel = _settings.OverlayBuildPanel;
-            _advisor.OverlayReviewPanel = _settings.OverlayReviewPanel;
-            _advisor.RewriteOverlay();
+            ApplyOverlaySettings(_settings);
             CardTiles.ImageWidths = _settings.ImageWidths;
             CardTiles.ImageHeights = _settings.ImageHeights;
             CardTiles.ImageZooms = _settings.ImageZooms;
@@ -259,6 +281,9 @@ public partial class MainWindowViewModel : ObservableObject
             _advisor.Refresh();
             _guide.Rebuild();
         }
+
+        else
+            ApplyOverlaySettings(_settings); // 설정 창에서 미리 보인 것을 되돌린다.
 
         // 취소했으면 원래 투명도로, 확인했으면 새 값으로 창을 맞춘다.
         SettingsChanged?.Invoke();
@@ -270,5 +295,33 @@ public partial class MainWindowViewModel : ObservableObject
         }
         if (_installer.IsInstalled(_settings.GameDirectory))
             CheckPluginVersion();
+    }
+
+    /// <summary>오버레이 · 앱 표시 설정을 바로 반영한다. 설정 창에서 값을 바꾸는 동안에도 불린다(사용자 "설정에서 바꾸면 실시간으로 반영되게").</summary>
+    private void ApplyOverlaySettings(AppSettings s)
+    {
+        _advisor.ShowAppOpponent = s.ShowAppOpponent;
+        _advisor.ShowAppOptions = s.ShowAppOptions;
+        _advisor.ShowGameOverlay = s.ShowGameOverlay;
+        _advisor.OverlayOpacity = s.OverlayOpacity;
+        _advisor.OverlayPosition = s.OverlayPosition;
+        _advisor.OverlayFontScale = s.OverlayFontScale;
+        _advisor.OverlayBoardScale = s.OverlayBoardScale;
+        _advisor.OverlayBorderWidth = s.OverlayBorderWidth;
+        _advisor.OverlayBorderBest = s.OverlayBorderBest;
+        _advisor.OverlayBorderChange = s.OverlayBorderChange;
+        _advisor.OverlayPanelOpacity = s.OverlayPanelOpacity;
+        _advisor.OverlayBadges = s.OverlayBadges;
+        _advisor.OverlayMoves = s.OverlayMoves;
+        _advisor.OverlayBottomLine = s.OverlayBottomLine;
+        _advisor.OverlayOptionsPanel = s.OverlayOptionsPanel;
+        _advisor.GameHotkeys = s.GameHotkeys;
+        _advisor.HotkeyBindings = s.HotkeyBindings;
+        _advisor.Header.SetHidden(s.HiddenHeaderItems);
+        _advisor.OverlayPlacementPanel = s.OverlayPlacementPanel;
+        _advisor.OverlayOpponentPanel = s.OverlayOpponentPanel;
+        _advisor.OverlayBuildPanel = s.OverlayBuildPanel;
+        _advisor.OverlayReviewPanel = s.OverlayReviewPanel;
+        _advisor.RewriteOverlay();
     }
 }

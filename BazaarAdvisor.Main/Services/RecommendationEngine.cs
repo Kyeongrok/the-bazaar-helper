@@ -29,7 +29,11 @@ public sealed partial class RecommendationEngine
     public bool DeferSellTransform { get; set; }
 
     /// <summary>"팔아서 바꾸기" 메모만(Analyze 와 같은 칸 · 상대 설정으로).</summary>
-    public IReadOnlyList<string> SellTransformNotesFor(GameSnapshot snapshot, Func<string, string>? cardName = null)
+    public IReadOnlyList<string> SellTransformNotesFor(GameSnapshot snapshot, Func<string, string>? cardName = null) =>
+        SellTransformPlansFor(snapshot, cardName).Select(p => p.Note).ToList();
+
+    /// <summary>"팔아서 바꾸기" 메모 + 추천이면 팔 카드 · 맨 왼쪽에 둘 카드 id(게임 화면 "팔기" 버튼용).</summary>
+    public IReadOnlyList<SellPlan> SellTransformPlansFor(GameSnapshot snapshot, Func<string, string>? cardName = null)
     {
         var previous = t_boardSlots;
         var previousPlayer = BattleSimulator.AmbientPlayer;
@@ -41,16 +45,18 @@ public sealed partial class RecommendationEngine
         {
             var offset = snapshot.EffectiveSockets.Min();
             var shifted = offset > 0 ? Shifted(snapshot, offset) : snapshot;
+            BattleSimulator.AmbientStove = BattleSimulator.StoveSocket(shifted);
             if (_simulator is not null)
             {
                 _simulator.Calibrate(shifted.Board, shifted.Skills, shifted.Attributes);
                 foreach (var card in shifted.Stash.Where(c => c.IsItem))
                     _simulator.Calibrate(new[] { card }, shifted.Skills, shifted.Attributes);
             }
-            return SellTransformNotes(shifted, cardName ?? (n => n));
+            return SellTransformPlans(shifted, cardName ?? (n => n));
         }
         finally
         {
+            BattleSimulator.AmbientStove = null;
             BattleSimulator.AmbientPlayer = previousPlayer;
             BattleSimulator.AmbientDay = previousDay;
             t_boardSlots = previous;
@@ -66,15 +72,18 @@ public sealed partial class RecommendationEngine
         AnalysisTimer.Begin();
         var total = System.Diagnostics.Stopwatch.StartNew();
         var totalRuns = BattleSimulator.RunCount;
+        var totalHits = BattleSimulator.CacheHits;
         // 날짜를 먼저: 받을 피해도 이 날짜의 전투 길이(9일차부터 20초)로 잰다.
         BattleSimulator.AmbientDay = snapshot.Day;
         BattleSimulator.AmbientPlayer = AnalysisTimer.Measure("받을 피해(상대 보드)", () => WithExpectedIncoming(snapshot));
         try
         {
             var offset = snapshot.EffectiveSockets.Min();
-            var result = AnalyzeCore(offset > 0 ? Shifted(snapshot, offset) : snapshot, catalog, cardName);
+            var shiftedSnapshot = offset > 0 ? Shifted(snapshot, offset) : snapshot;
+            BattleSimulator.AmbientStove = BattleSimulator.StoveSocket(shiftedSnapshot);
+            var result = AnalyzeCore(shiftedSnapshot, catalog, cardName);
             var timings = AnalysisTimer.End().ToList();
-            timings.Insert(0, new PhaseTiming("전체", total.ElapsedMilliseconds, BattleSimulator.RunCount - totalRuns));
+            timings.Insert(0, new PhaseTiming("전체", total.ElapsedMilliseconds, BattleSimulator.RunCount - totalRuns, BattleSimulator.CacheHits - totalHits));
             if (!ReferenceEquals(result, AdvisorResult.Empty))
                 result.Timings = timings;
             return result;
@@ -82,6 +91,7 @@ public sealed partial class RecommendationEngine
         finally
         {
             AnalysisTimer.End();
+            BattleSimulator.AmbientStove = null;
             BattleSimulator.AmbientPlayer = previousPlayer;
             BattleSimulator.AmbientDay = previousDay;
             t_boardSlots = previous;
@@ -146,6 +156,37 @@ public sealed partial class RecommendationEngine
         var probability = buildScores.ToDictionary(b => b.Guide.Id, b => b.Probability);
 
         var scored = AnalysisTimer.Measure("선택지 점수", () => ScoreOptions(snapshot, catalog, index, ownedKeys, probability, cardName));
+        // 이벤트 · 상인에서 나올 아이템의 빌드 맞춤(사용자 "빙결이나 물약 빌드를 가려면 미텔로 가야 하는데 추천은 다른 데"):
+        // 이름 → 빌드 가능성으로 가중한 가이드 역할 가치(핵심 · 초반 …), 가장 크게 기여한 빌드.
+        _buildFit = name =>
+        {
+            var info = new CardInfo { Name = name, Type = "Item" };
+            double sum = 0, best = 0;
+            string? bestBuild = null;
+            foreach (var b in catalog.Builds)
+            {
+                var v = probability[b.Id] * index.RoleWeight(b, info);
+                sum += v;
+                if (v > best)
+                {
+                    best = v;
+                    bestBuild = b.DisplayName;
+                }
+            }
+            return (sum, bestBuild);
+        };
+        // 목표 빌드로 끌어당기는 힘(사용자 "목표 빌드가 있잖니, 10일차는 결국 그쪽으로 가야"):
+        // 4일차부터 커져 9일차에 다 찬다(4일 ⅙ · 5일 ⅓ · 6일 ½ · 7일 ⅔ · 8일 ⅚). 목표 빌드에서의 역할(핵심 10 · 지원 …) × 가능성.
+        // 예전엔 6일차부터라 5일차 자가 독 빌드 핵심(빠른 주입 시스템)이 "사지 마세요"로 나왔다(사용자 지적).
+        // 지금 보드를 약하게 해도 보관함에 모아 두면 손해가 없으니, 이 값이 있으면 "사지 마세요"로 막지 않는다.
+        var ramp = Math.Clamp((snapshot.Day - 3) / 6.0, 0, 1);
+        _targetPull = card =>
+        {
+            if (target is null || ramp <= 0 || !card.IsItem)
+                return (0, null);
+            var weight = index.RoleWeight(target.Guide, card);
+            return (ramp * weight * 0.4 * (0.5 + target.Probability), target.Guide.DisplayName);
+        };
         var options = AnalysisTimer.Measure("선택지 전투 예측", () => AddCombat(snapshot, scored, cardName));
         if (options.Count == 0)
             options = PedestalOptions(snapshot, cardName);
@@ -159,6 +200,11 @@ public sealed partial class RecommendationEngine
         {
             BattleSimulator.PositionFreeRandom = false;
         }
+        // 살 아이템 점수를 배치 추천과 맞춘다(사용자 "사라고 추천하는 거 배치도 안 할 건데 왜 추천하지"):
+        // 사서 보관함에 넣었다고 치고 배치 추천을 다시 돌려, 그 아이템이 보드에 안 들어가면 사지 말라고 하고
+        // 들어가면 배치 추천이 실제로 할 교체와 전투력 차이로 설명 · 점수를 바꾼다.
+        if (_simulator is not null && snapshot.Board.Count > 0 && options.Count > 0)
+            AnalysisTimer.Measure("선택지 · 산 뒤 배치", () => CheckBuyPlacement(snapshot, catalog, index, probability, target, cardName, options, placement));
         var questKeep = AnalysisTimer.Measure("퀘스트 전망", () => QuestOutlook(snapshot)).Where(q => q.Gain > 0).Select(q => (object)q.Card).ToHashSet(ReferenceEqualityComparer.Instance);
         // 원정 입장권(추락 지점 티켓 "6일째에 추락 지점 원정에 갈 수 있음" — 조우를 고르면 사라짐)은 전투력이 0 이어도 팔지 않는다:
         // 팔면 원정(무료로 고르는 전설 보상)을 잃는다. 예전엔 "팔아도 되는 것"에 올라갔다(사용자 지적).
@@ -193,9 +239,53 @@ public sealed partial class RecommendationEngine
             Placement = placement,
             Reroll = AnalysisTimer.Measure("리롤 평가", () => AdviseReroll(snapshot, options)),
             Notes = AnalysisTimer.Measure("메모(빌드 · 퀘스트)", () => MakeNotes(snapshot, target, options, cardName)
-                .Concat(QuestNotes(snapshot, cardName)).ToList())
+                .Concat(QuestNotes(snapshot, cardName)).Concat(CurveNote(snapshot)).Concat(SellHereNote(snapshot, ownedAdvice, cardName)).ToList())
                 .Concat(DeferSellTransform ? new List<string>() : AnalysisTimer.Measure("팔아서 바꾸기 메모", () => SellTransformNotes(snapshot, cardName).ToList())).ToList(),
         };
+    }
+
+    /// <summary>지금 들어와 있는 상인이 비싸게 사 주는 것 중 팔아도 되는 카드.</summary>
+    private IEnumerable<string> SellHereNote(GameSnapshot snapshot, IReadOnlyList<OwnedAdvice> owned, Func<string, string> cardName)
+    {
+        var merchant = _simulator?.Database.FindById(snapshot.EncounterId);
+        var here = owned.Where(o => o.SellCandidate).Select(o => (o.Card, Bonus: MerchantTrade.SellBonus(merchant, o.Card))).Where(x => x.Bonus > 0).ToList();
+        if (here.Count > 0)
+            yield return $"이 상인은 비싸게 사 줍니다 — 지금 팔기: {string.Join(", ", here.Select(x => $"{cardName(x.Card.DisplayName)}(+{x.Bonus}G)"))}";
+    }
+
+    /// <summary>
+    /// 성장 곡선 메모: 지금 보드 전투력(혼자 돌린 시뮬)을 지난 기록의 같은 날 · 다음 날 중앙값과 견준다
+    /// (사용자 "5일차까지는 좋았는데 7일차에 너무 약한데 … 이런 것도 피드백").
+    /// </summary>
+    private IEnumerable<string> CurveNote(GameSnapshot snapshot)
+    {
+        if (_simulator is null || !snapshot.InRun || PowerCurve.Day(snapshot.Day) is not { } today)
+            yield break;
+        var board = snapshot.Board.Where(c => c.IsItem).OrderBy(c => c.Socket ?? 99).ToList();
+        if (board.Count == 0)
+            yield break;
+        double power;
+        var previousDay = BattleSimulator.AmbientDay;
+        var previousPlayer = BattleSimulator.AmbientPlayer;
+        try
+        {
+            BattleSimulator.AmbientDay = snapshot.Day;
+            BattleSimulator.AmbientPlayer = snapshot.Attributes;
+            _simulator.Calibrate(board, snapshot.Skills, snapshot.Attributes);
+            power = _simulator.Run(board, snapshot.Skills).Power;
+        }
+        finally
+        {
+            BattleSimulator.AmbientDay = previousDay;
+            BattleSimulator.AmbientPlayer = previousPlayer;
+        }
+        var ratio = today.Mine > 0 ? power / today.Mine : 1;
+        var next = PowerCurve.Day(snapshot.Day + 1);
+        var text = $"성장 곡선: 지금 전투력 {power:N0} — 지난 기록 {snapshot.Day}일차 내 보드 중앙값 {today.Mine:N0}의 {ratio:P0}" +
+                   $", 상대 중앙값 {today.Theirs:N0}" + (next is { } n ? $" · {snapshot.Day + 1}일차 상대 중앙값 {n.Theirs:N0}" : "");
+        if (ratio < 0.7)
+            text += " — 뒤처짐: 이번 상점 · 이벤트는 지금 전투력을 크게 올리는 쪽(강화 · 큰 아이템)을 우선";
+        yield return text;
     }
 
     // ───────────────────────── 빌드 점수 ─────────────────────────
@@ -204,7 +294,7 @@ public sealed partial class RecommendationEngine
         GameSnapshot snapshot, BuildCatalog catalog, CatalogIndex index,
         List<OwnedCard> owned, HashSet<string> ownedKeys)
     {
-        var raw = new List<(BuildGuide Guide, double Score, int CoreOwned, List<string> Contributors)>();
+        var raw = new List<(BuildGuide Guide, double Score, int CoreOwned, List<string> Contributors, List<string> CoreHave)>();
         foreach (var build in catalog.Builds)
         {
             double score = 0;
@@ -229,8 +319,8 @@ public sealed partial class RecommendationEngine
                     score += catalog.Weights.Synergy;
             }
 
-            var coreOwned = build.Core.Count(n => ownedKeys.Contains(index.Key(n)));
-            raw.Add((build, score, coreOwned, contributors));
+            var coreHave = build.Core.Where(n => ownedKeys.Contains(index.Key(n))).ToList();
+            raw.Add((build, score, coreHave.Count, contributors, coreHave));
         }
 
         var probabilities = Softmax(raw.Select(r => r.Score).ToArray(), Temperature(snapshot.Day, raw.Max(r => r.Score)));
@@ -242,6 +332,7 @@ public sealed partial class RecommendationEngine
                 Probability = probabilities[i],
                 CoreOwned = r.CoreOwned,
                 CoreTotal = r.Guide.Core.Count,
+                CoreHave = r.CoreHave,
                 Contributors = r.Contributors,
             })
             .OrderByDescending(b => b.Probability)
@@ -494,7 +585,9 @@ public sealed partial class RecommendationEngine
         {
             notes.Add("아직 빌드 근거가 없습니다. 아래 추천은 모든 빌드를 같은 비중으로 본 결과입니다.");
         }
-        else
+        // 빌드 근거(그 빌드의 핵심 아이템을 하나라도 가짐)가 없으면 결정 시점 안내를 띄우지 않는다
+        // (사용자 "빌드 근거 없을 때는 안 나오게" — 2일차 핵심 0개인데 "마법 융단에 집중하세요").
+        else if (target.CoreOwned > 0)
         {
             var commit = target.Guide.CommitByDay;
             if (snapshot.Day >= commit)
@@ -624,5 +717,72 @@ public sealed partial class RecommendationEngine
             Role.SkillOk => _weights.SkillOk,
             _ => 0,
         };
+    }
+
+    private void CheckBuyPlacement(GameSnapshot snapshot, BuildCatalog catalog, CatalogIndex index,
+        Dictionary<string, double> probability, BuildScore? target, Func<string, string> cardName,
+        List<OptionAdvice> options, PlacementPlan placement)
+    {
+        var before = (placement.Planned ?? placement.Current)?.Power;
+        if (before is null)
+            return;
+        var changed = false;
+        foreach (var o in options.Where(o => o.Card.IsItem && o.Fight is null && o.PowerGain is > 0).OrderByDescending(o => o.Score).Take(3).ToList())
+        {
+            PlacementPlan plan;
+            snapshot.Stash.Add(o.Card);
+            BattleSimulator.PositionFreeRandom = true;
+            try
+            {
+                plan = PlanPlacement(snapshot, catalog, index, probability, target, cardName, _simulator);
+            }
+            finally
+            {
+                BattleSimulator.PositionFreeRandom = false;
+                snapshot.Stash.RemoveAt(snapshot.Stash.Count - 1);
+            }
+            var oldGain = o.PowerGain ?? 0;
+            var extra = o.Score - oldGain / PowerPerPoint; // 과거 상대 승수 같은 덧점은 그대로 둔다.
+            if (!plan.Board.Any(p => ReferenceEquals(p.Card, o.Card)) && o.TargetPull >= 0.5)
+            {
+                // 목표 빌드 재료면 배치엔 아직 안 들어가도 모아 둘 가치가 있다(사용자 "10일차는 결국 그쪽으로").
+                o.PowerGain = 0;
+                o.Score = Math.Round(o.TargetPull, 1);
+                o.Reasons = new[] { $"배치엔 아직 안 들어가지만 목표 빌드 재료 — 보관함에 모아 두기 (+{o.TargetPull:0.0})" }.Concat(o.Reasons).ToList();
+                changed = true;
+                continue;
+            }
+            if (!plan.Board.Any(p => ReferenceEquals(p.Card, o.Card)))
+            {
+                o.PowerGain = 0;
+                o.Score = Math.Round(Math.Min(0, extra), 1);
+                o.Reasons = new[] { "사도 배치 추천이 보드에 안 넣음 — 지금 보드(다른 조합)가 더 셈 · 사지 마세요" }.Concat(o.Reasons).ToList();
+                changed = true;
+                continue;
+            }
+            var after = (plan.Planned ?? plan.Current)?.Power ?? before.Value;
+            var gain = after - before.Value;
+            var outs = plan.ToStash.Where(c => !ReferenceEquals(c, o.Card)).Select(c => cardName(c.DisplayName)).ToList();
+            var ins = plan.FromStash.Where(c => !ReferenceEquals(c, o.Card)).Select(c => cardName(c.DisplayName)).ToList();
+            if (Math.Abs(gain - oldGain) < 1 && outs.Count == 0 && ins.Count == 0)
+                continue;
+            var how = (outs.Count > 0 ? $"{string.Join(", ", outs)} 빼고 " : "") + (ins.Count > 0 ? $"{string.Join(", ", ins)}와 함께 " : "") + "넣음";
+            o.PowerGain = gain;
+            o.Score = Math.Round(gain / PowerPerPoint + extra, 1);
+            o.Reasons = new[] { $"사면 배치 추천: {how} → 전투력 {(gain >= 0 ? "+" : "−")}{Math.Abs(gain):0}" }.Concat(o.Reasons).ToList();
+            changed = true;
+        }
+        if (!changed)
+            return;
+        var ranked = options.OrderByDescending(o => o.Score).ToList();
+        options.Clear();
+        options.AddRange(ranked);
+        for (var i = 0; i < options.Count; i++)
+        {
+            var o = options[i];
+            o.Rank = i + 1;
+            if (o.Card.IsItem && o.Fight is null && o.PowerGain is not null)
+                o.Verdict = o.Score <= 0.5 ? OptionVerdict.Low : i == 0 ? OptionVerdict.Best : OptionVerdict.Good;
+        }
     }
 }

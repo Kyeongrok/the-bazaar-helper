@@ -11,14 +11,14 @@
 
     <Style BasedOn="{StaticResource {x:Type support:BazaarWindow}}" TargetType="{x:Type views:MainWindow}">
         <Setter Property="Title" Value="Bazaar Advisor" />
-        <Setter Property="Width" Value="980" />
+        <Setter Property="Width" Value="784" />
         <Setter Property="Height" Value="780" />
-        <Setter Property="MinWidth" Value="640" />
+        <Setter Property="MinWidth" Value="512" />
         <Setter Property="MinHeight" Value="480" />
         <Setter Property="WindowStyle" Value="None" />
         <Setter Property="ShowTitleText" Value="True" />
 
-        <!--  타이틀바 맨 왼쪽: 설정(게임 폴더, 플러그인 설치, 투명도), 게임 실행, 플러그인 설치  -->
+        <!--  타이틀바 맨 왼쪽: 설정. 게임 실행 · 플러그인 설치는 오른쪽 세로 바(사용자 "youtube mp3처럼 오른쪽 바")  -->
         <Setter Property="TitleBarLeftContent">
             <Setter.Value>
                 <StackPanel VerticalAlignment="Center" Orientation="Horizontal">
@@ -30,28 +30,6 @@
                         Content="⚙"
                         Style="{StaticResource SecondaryButtonStyle}"
                         ToolTip="설정"
-                        WindowChrome.IsHitTestVisibleInChrome="True" />
-                    <Button
-                        Width="30"
-                        Height="26"
-                        Margin="4,0,0,0"
-                        Command="{Binding LaunchGameCommand}"
-                        Content="&#xE768;"
-                        FontFamily="Segoe MDL2 Assets"
-                        FontSize="{DynamicResource Font13}"
-                        Style="{StaticResource SecondaryButtonStyle}"
-                        ToolTip="게임 실행 (Steam)"
-                        WindowChrome.IsHitTestVisibleInChrome="True" />
-                    <Button
-                        Width="30"
-                        Height="26"
-                        Margin="4,0,0,0"
-                        Command="{Binding InstallPluginCommand}"
-                        Content="&#xE896;"
-                        FontFamily="Segoe MDL2 Assets"
-                        FontSize="{DynamicResource Font13}"
-                        Style="{StaticResource SecondaryButtonStyle}"
-                        ToolTip="플러그인 설치 (게임을 끈 상태에서)"
                         WindowChrome.IsHitTestVisibleInChrome="True" />
                 </StackPanel>
             </Setter.Value>
@@ -139,10 +117,59 @@
         <!--  본문: LazyRegion으로 추천/가이드 화면을 애니메이션 전환  -->
         <Setter Property="Content">
             <Setter.Value>
-                <lr:LazyRegion
-                    Margin="16"
-                    Content="{Binding CurrentPage}"
-                    TransitionAnimation="Fade" />
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <lr:LazyRegion
+                        Margin="16,16,8,16"
+                        Content="{Binding CurrentPage}"
+                        TransitionAnimation="Fade" />
+                    <!--  오른쪽 세로 바: 게임 실행/끄기, 플러그인 설치(업데이트)  -->
+                    <StackPanel Grid.Column="1" Margin="0,24,10,0" Orientation="Vertical">
+                        <StackPanel.Resources>
+                            <Style x:Key="SideBarButton" TargetType="Button">
+                                <Setter Property="Width" Value="40" />
+                                <Setter Property="Height" Value="40" />
+                                <Setter Property="Margin" Value="0,0,0,12" />
+                                <Setter Property="Cursor" Value="Hand" />
+                                <Setter Property="FontFamily" Value="Segoe MDL2 Assets" />
+                                <Setter Property="Foreground" Value="#3AA0F3" />
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="Button">
+                                            <Border x:Name="Bd" Background="Transparent" CornerRadius="6">
+                                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="Bd" Property="Background" Value="#2D2D30" />
+                                                    <Setter Property="Foreground" Value="#6CC0FF" />
+                                                </Trigger>
+                                                <Trigger Property="IsPressed" Value="True">
+                                                    <Setter TargetName="Bd" Property="Background" Value="#3A3A3E" />
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                        </StackPanel.Resources>
+                        <Button
+                            Command="{Binding LaunchGameCommand}"
+                            Content="{Binding GameButtonIcon}"
+                            FontSize="22"
+                            Style="{StaticResource SideBarButton}"
+                            ToolTip="{Binding GameButtonTip}" />
+                        <Button
+                            Command="{Binding InstallPluginCommand}"
+                            Content="&#xE896;"
+                            FontSize="20"
+                            Style="{StaticResource SideBarButton}"
+                            ToolTip="플러그인 설치 · 업데이트 (게임을 끈 상태에서)" />
+                    </StackPanel>
+                </Grid>
             </Setter.Value>
         </Setter>
     </Style>

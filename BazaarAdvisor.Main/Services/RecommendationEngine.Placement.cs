@@ -151,7 +151,10 @@ public sealed partial class RecommendationEngine
                 var keepWins = planWins is null ? null : AnalysisTimer.Measure("배치 · 과거 상대와 붙여 보기", () => GauntletWins(simulator, snapshot, keep.Slots.OrderBy(x => x.Socket).Select(x => x.Item.Card).ToList(), "지금 아이템"));
                 if (planWins is { } pw && keepWins is { } kw)
                 {
-                    if (pw.Wins <= kw.Wins)
+                    // 승수가 같으면(초반 상대는 약해 둘 다 거의 다 이김) 전투력이 5% 넘게 오를 때만 바꾼다
+                    // (사용자 "주입기 빌드는 왜 추천 안 해줘" — 36승 = 36승이라 +200(10%) 교체를 막았다).
+                    var tieButStronger = pw.Wins == kw.Wins && layout.Power > keep.Power * 1.05;
+                    if (pw.Wins < kw.Wins || (pw.Wins == kw.Wins && !tieButStronger))
                     {
                         layout = keep;
                         // 순서만 바꾸는 것도 지금 자리보다 세지 않으면 그대로 둔다.
@@ -164,7 +167,8 @@ public sealed partial class RecommendationEngine
                         gauntletNote = $"아이템 교체는 권하지 않음: 비슷한 날짜 상대 {kw.Count}명과 붙이면 지금 아이템 {kw.Wins}승, 바꾸면 {pw.Wins}승";
                     }
                     else
-                        gauntletNote = $"비슷한 날짜 상대 {pw.Count}명과 붙이면 지금 아이템 {kw.Wins}승 → 바꾸면 {pw.Wins}승";
+                        gauntletNote = $"비슷한 날짜 상대 {pw.Count}명과 붙이면 지금 아이템 {kw.Wins}승 → 바꾸면 {pw.Wins}승" +
+                                       (pw.Wins == kw.Wins ? $" (승수는 같지만 전투력 +{(layout.Power / Math.Max(1, keep.Power) - 1) * 100:0}%)" : "");
                 }
             }
         }

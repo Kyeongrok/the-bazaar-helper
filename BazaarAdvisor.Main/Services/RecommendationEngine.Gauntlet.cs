@@ -15,14 +15,14 @@ public sealed partial class RecommendationEngine
     private const int GauntletMin = 8;
 
     private static readonly object s_gauntletLock = new();
-    private static (string Path, DateTime Stamp, List<(int Day, OpponentInfo Opponent)> List)? s_gauntletCache;
+    private static (string Path, DateTime Stamp, List<(int Day, OpponentInfo Opponent, bool Player)> List)? s_gauntletCache;
 
     /// <summary>테스트 · 다른 기록 파일용. null 이면 %LocalAppData%\BazaarAdvisor\battles.jsonl.</summary>
     internal static string? GauntletPath { get; set; }
 
     private static readonly JsonSerializerOptions s_gauntletJson = new() { PropertyNameCaseInsensitive = true };
 
-    private static List<(int Day, OpponentInfo Opponent)> GauntletOpponents(BattleSimulator simulator)
+    private static List<(int Day, OpponentInfo Opponent, bool Player)> GauntletOpponents(BattleSimulator simulator)
     {
         var path = GauntletPath ?? Path.Combine(GamePaths.AdvisorData, "battles.jsonl");
         try
@@ -34,7 +34,7 @@ public sealed partial class RecommendationEngine
             {
                 if (s_gauntletCache is { } c && c.Path == path && c.Stamp == stamp)
                     return c.List;
-                var list = new List<(int, OpponentInfo)>();
+                var list = new List<(int, OpponentInfo, bool)>();
                 using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
                 using var reader = new StreamReader(stream);
                 while (reader.ReadLine() is { } line)
@@ -66,7 +66,7 @@ public sealed partial class RecommendationEngine
                             continue;
                         // 상대 카드의 런 중 강화를 한 번만 맞춰 둔다(나중엔 calibrate 없이 여러 보드와 붙인다).
                         simulator.Calibrate(opp.Board.Where(x => x.IsItem).ToList(), opp.Skills, opp.Attributes);
-                        list.Add((day, opp));
+                        list.Add((day, opp, j.TryGetProperty("kind", out var kd) && kd.GetString() == "pvp"));
                     }
                     catch (JsonException)
                     {
@@ -85,12 +85,16 @@ public sealed partial class RecommendationEngine
     /// <summary>
     /// 이 보드(자리 순서대로)로 비슷한 날짜의 과거 상대들과 붙여 이긴 수. 상대가 너무 적으면 null(판단하지 않음).
     /// </summary>
-    internal static (int Wins, int Count)? GauntletWins(BattleSimulator simulator, GameSnapshot snapshot, IReadOnlyList<CardInfo> board, string? label = null)
+    internal static (int Wins, int Count)? GauntletWins(BattleSimulator simulator, GameSnapshot snapshot, IReadOnlyList<CardInfo> board, string? label = null) =>
+        Gauntlet(simulator, snapshot, board, snapshot.Skills, label) is { } fights ? (fights.Count(f => f?.Win == true), fights.Length) : null;
+
+    /// <summary>비슷한 날짜의 과거 상대마다 붙여 본 예측. 상대가 너무 적으면 null.</summary>
+    private static FightForecast?[]? Gauntlet(BattleSimulator simulator, GameSnapshot snapshot, IReadOnlyList<CardInfo> board, IReadOnlyList<CardInfo> skills, string? label, bool playersOnly = false)
     {
         if (snapshot.Day <= 0 || board.Count == 0)
             return null;
         var opponents = GauntletOpponents(simulator)
-            .Where(o => Math.Abs(o.Day - snapshot.Day) <= GauntletDayWindow)
+            .Where(o => Math.Abs(o.Day - snapshot.Day) <= GauntletDayWindow && (o.Player || !playersOnly))
             .Select(o => o.Opponent)
             .Reverse()
             .Take(GauntletMax)
@@ -103,7 +107,7 @@ public sealed partial class RecommendationEngine
             Day = snapshot.Day,
             State = "PVPCombat",
             Board = cards,
-            Skills = snapshot.Skills,
+            Skills = skills.ToList(),
             Attributes = new Dictionary<string, int>(snapshot.Attributes),
         };
         if (probe.HealthMax > 0)
@@ -112,13 +116,12 @@ public sealed partial class RecommendationEngine
         var fought = 0;
         var names = string.Join(" · ", board.Select(c => c.DisplayName ?? "?"));
         AnalysisTimer.Note($"{label ?? "보드"} ({names}) · 상대 0/{opponents.Count}명");
-        var wins = BattleSimulator.Map(opponents, o =>
+        return BattleSimulator.Map(opponents, o =>
         {
-            var win = FightForecast.Predict(simulator, probe, o, calibrate: false)?.Win == true ? 1 : 0;
+            var win = FightForecast.Predict(simulator, probe, o, calibrate: false, winOnly: true);
             AnalysisTimer.Note($"{label ?? "보드"} ({names}) · 상대 {Interlocked.Increment(ref fought)}/{opponents.Count}명");
             return win;
         });
-        return (wins.Sum(), opponents.Count);
     }
 
     /// <summary>자리 i 의 복사본(런 중 강화 LiveBonus 는 그대로). 보관함 카드의 socket 은 보관함 칸이라 다시 매긴다.</summary>

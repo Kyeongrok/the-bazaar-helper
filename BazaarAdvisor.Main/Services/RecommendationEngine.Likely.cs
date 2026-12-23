@@ -97,6 +97,7 @@ public sealed partial class RecommendationEngine
             // 후보가 많아 스레드마다 시뮬레이터를 따로 두고 나눠 센다(시뮬레이터는 스레드에 안전하지 않음).
             var player = BattleSimulator.AmbientPlayer;
             var day = BattleSimulator.AmbientDay;
+            var stove = BattleSimulator.AmbientStove;
             var db = _simulator.Database;
             var result = new System.Collections.Concurrent.ConcurrentBag<LikelyItem>();
             Parallel.ForEach(candidates, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount - 1) },
@@ -105,6 +106,7 @@ public sealed partial class RecommendationEngine
                 {
                     BattleSimulator.AmbientPlayer = player;
                     BattleSimulator.AmbientDay = day;
+                    BattleSimulator.AmbientStove = stove;
                     var card = new CardInfo { TemplateId = x.Entry.Id, Name = x.Entry.Name, InternalName = x.Entry.Name, Type = "Item", Tier = x.Tier, Size = x.Entry.Size };
                     var width = Width(x.Entry.Size);
                     double? gain = null;

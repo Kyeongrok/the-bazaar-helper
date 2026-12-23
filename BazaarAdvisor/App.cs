@@ -60,6 +60,7 @@ public class App : Application
         services.AddSingleton<ICardDatabase, CardDatabase>();
         services.AddSingleton<BattleSimulator>();
         services.AddSingleton<BattleLog>();
+        services.AddSingleton<ChoiceLog>();
         services.AddSingleton<IImageStore>(_ =>
         {
             var store = new ImageStore();

@@ -12,12 +12,22 @@ public partial class SettingsDialog : Window
     private readonly IPluginInstaller _installer;
     private readonly Action<double>? _previewOpacity;
     private readonly Action<double>? _previewFontSize;
+    private readonly Action<AppSettings>? _previewSettings;
+    private readonly System.Windows.Threading.DispatcherTimer _previewTimer;
+    private bool _ready;
 
     /// <param name="previewOpacity">슬라이더를 움직이는 동안 창에 바로 반영(취소하면 호출한 쪽이 원래 값으로 되돌림).</param>
     public SettingsDialog(AppSettings settings, IPluginInstaller installer, string statePath, Action<double>? previewOpacity = null,
-        Action<double>? previewFontSize = null)
+        Action<double>? previewFontSize = null, Action<AppSettings>? previewSettings = null)
     {
+        _previewTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
+        _previewTimer.Tick += (_, _) =>
+        {
+            _previewTimer.Stop();
+            Preview();
+        };
         InitializeComponent();
+        _previewSettings = previewSettings;
         _settings = settings;
         _installer = installer;
         _previewOpacity = previewOpacity;
@@ -54,6 +64,11 @@ public partial class SettingsDialog : Window
         OverlayFontText.Text = $"{OverlayFontSlider.Value:P0}";
         OverlayBoardSlider.Value = Math.Clamp(settings.OverlayBoardScale, 1, 3);
         OverlayBoardText.Text = $"{OverlayBoardSlider.Value:P0}";
+        OverlayBorderSlider.Value = Math.Clamp(settings.OverlayBorderWidth, 0, 10);
+        OverlayBorderText.Text = $"{OverlayBorderSlider.Value:0}px";
+        OverlayBorderBestBox.Text = settings.OverlayBorderBest;
+        OverlayBorderChangeBox.Text = settings.OverlayBorderChange;
+        BuildPanelOpacityRows(settings);
         OverlayOpacitySlider.Value = Math.Clamp(settings.OverlayOpacity, 0.1, 1);
         OverlayOpacityText.Text = $"{OverlayOpacitySlider.Value:P0}";
         foreach (System.Windows.Controls.ComboBoxItem item in OverlayPositionCombo.Items)
@@ -72,6 +87,33 @@ public partial class SettingsDialog : Window
             ?? LanguageComboBox.Items[0];
         StatePathText.Text = $"상태 파일: {statePath}";
         RefreshPluginStatus();
+        // 무엇이든 바꾸면 잠시 뒤 오버레이에 바로 반영한다(확인 전 미리 보기, 취소하면 호출한 쪽이 되돌린다).
+        void Changed(object? _, RoutedEventArgs __)
+        {
+            if (!_ready)
+                return;
+            _previewTimer.Stop();
+            _previewTimer.Start();
+        }
+        AddHandler(System.Windows.Controls.Primitives.RangeBase.ValueChangedEvent, new RoutedPropertyChangedEventHandler<double>((o, e) => Changed(o, e)));
+        AddHandler(System.Windows.Controls.Primitives.TextBoxBase.TextChangedEvent, new System.Windows.Controls.TextChangedEventHandler((o, e) => Changed(o, e)));
+        AddHandler(System.Windows.Controls.Primitives.ToggleButton.CheckedEvent, new RoutedEventHandler(Changed));
+        AddHandler(System.Windows.Controls.Primitives.ToggleButton.UncheckedEvent, new RoutedEventHandler(Changed));
+        AddHandler(System.Windows.Controls.Primitives.Selector.SelectionChangedEvent, new System.Windows.Controls.SelectionChangedEventHandler((o, e) => Changed(o, e)));
+        Closed += (_, _) => _previewTimer.Stop();
+        _ready = true;
+    }
+
+    private void Preview()
+    {
+        if (_previewSettings is null)
+            return;
+        // 원래 설정은 그대로 두고 사본에 지금 값을 담아 보낸다(배열까지 따로 복사되게 JSON 으로).
+        var copy = System.Text.Json.JsonSerializer.Deserialize<AppSettings>(System.Text.Json.JsonSerializer.Serialize(_settings));
+        if (copy is null)
+            return;
+        ReadInto(copy);
+        _previewSettings(copy);
     }
 
     private void RefreshPluginStatus()
@@ -168,6 +210,14 @@ public partial class SettingsDialog : Window
 
     private void OnOkClick(object sender, RoutedEventArgs e)
     {
+        _previewTimer.Stop();
+        ReadInto(_settings);
+        DialogResult = true;
+    }
+
+    /// <summary>창의 값들을 설정에 담는다(확인 · 미리 보기).</summary>
+    private void ReadInto(AppSettings _settings)
+    {
         var dir = GameDirectoryTextBox.Text.Trim();
         _settings.GameDirectory = string.IsNullOrEmpty(dir) ? PluginInstaller.DefaultGameDirectory : dir;
         _settings.BackgroundOpacity = Math.Clamp(OpacitySlider.Value, AppSettings.MinimumBackgroundOpacity, 1.0);
@@ -191,6 +241,12 @@ public partial class SettingsDialog : Window
         _settings.OverlayOpacity = Math.Clamp(OverlayOpacitySlider.Value, 0.1, 1);
         _settings.OverlayFontScale = Math.Clamp(OverlayFontSlider.Value, 0.6, 2);
         _settings.OverlayBoardScale = Math.Clamp(OverlayBoardSlider.Value, 1, 3);
+        _settings.OverlayBorderWidth = Math.Clamp(OverlayBorderSlider.Value, 0, 10);
+        _settings.OverlayPanelOpacity = _panelOpacitySliders.ToDictionary(kv => kv.Key, kv => Math.Clamp(kv.Value.Value, 0, 1));
+        if (ParseColor(OverlayBorderBestBox.Text) is not null)
+            _settings.OverlayBorderBest = OverlayBorderBestBox.Text.Trim();
+        if (ParseColor(OverlayBorderChangeBox.Text) is not null)
+            _settings.OverlayBorderChange = OverlayBorderChangeBox.Text.Trim();
         _settings.OverlayPosition = (OverlayPositionCombo.SelectedItem as System.Windows.Controls.ComboBoxItem)?.Tag as string ?? "top";
         var tileW = new[] { TileW0, TileW1, TileW2 };
         var tileH = new[] { TileH0, TileH1, TileH2 };
@@ -216,12 +272,83 @@ public partial class SettingsDialog : Window
             _settings.WindowLeft = _settings.WindowTop = null;
         _settings.FontSizeOffset = Math.Clamp(FontSizeSlider.Value, AppSettings.MinimumFontSizeOffset, AppSettings.MaximumFontSizeOffset);
         _settings.Language = (LanguageComboBox.SelectedItem as System.Windows.Controls.ComboBoxItem)?.Tag as string ?? "ko-KR";
-        DialogResult = true;
     }
 
     private void OnCancelClick(object sender, RoutedEventArgs e)
     {
+        _previewTimer.Stop();
         DialogResult = false;
+    }
+
+    private static readonly (string Key, string Label)[] s_opacityPanels =
+    {
+        ("options", "선택지 추천"), ("placement", "배치 추천"), ("opponent", "상대 · 전투 예측"),
+        ("build", "목표 빌드"), ("review", "복기"), ("sell", "팔기 추천"),
+    };
+
+    private readonly Dictionary<string, System.Windows.Controls.Slider> _panelOpacitySliders = new();
+
+    /// <summary>창마다 배경 불투명도 슬라이더(사용자 "오버레이별로 배경 투명도 지정할 수 있게"). 처음 값은 공통 불투명도.</summary>
+    private void BuildPanelOpacityRows(AppSettings settings)
+    {
+        var gray = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0xCC, 0xCC, 0xCC));
+        foreach (var (key, label) in s_opacityPanels)
+        {
+            var grid = new System.Windows.Controls.Grid { Margin = new Thickness(0, 6, 0, 0) };
+            grid.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = new GridLength(130) });
+            grid.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = new GridLength(50) });
+            var name = new System.Windows.Controls.TextBlock { Text = label, FontSize = 13, Foreground = gray, VerticalAlignment = VerticalAlignment.Center };
+            var value = settings.OverlayPanelOpacity.TryGetValue(key, out var v) ? v : settings.OverlayOpacity;
+            var slider = new System.Windows.Controls.Slider
+            {
+                Minimum = 0, Maximum = 1, TickFrequency = 0.05, IsSnapToTickEnabled = true,
+                Value = Math.Clamp(value, 0, 1), VerticalAlignment = VerticalAlignment.Center,
+            };
+            var text = new System.Windows.Controls.TextBlock
+            {
+                Text = $"{slider.Value:P0}", FontSize = 13, Foreground = gray,
+                HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center,
+            };
+            slider.ValueChanged += (_, e) => text.Text = $"{e.NewValue:P0}";
+            System.Windows.Controls.Grid.SetColumn(slider, 1);
+            System.Windows.Controls.Grid.SetColumn(text, 2);
+            grid.Children.Add(name);
+            grid.Children.Add(slider);
+            grid.Children.Add(text);
+            PanelOpacityPanel.Children.Add(grid);
+            _panelOpacitySliders[key] = slider;
+        }
+    }
+
+    private void OnOverlayBorderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (OverlayBorderText is not null)
+            OverlayBorderText.Text = $"{e.NewValue:0}px";
+    }
+
+    /// <summary>"#RRGGBB" 색 글자를 읽는다(틀리면 null).</summary>
+    private static System.Windows.Media.Color? ParseColor(string? text)
+    {
+        try
+        {
+            return text is { Length: > 0 } t && t.Trim().StartsWith('#')
+                ? (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(t.Trim())
+                : null;
+        }
+        catch (FormatException)
+        {
+            return null;
+        }
+    }
+
+    private void OnOverlayBorderColorChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)
+    {
+        if (OverlayBorderBestSwatch is null || OverlayBorderChangeSwatch is null)
+            return;
+        foreach (var (box, swatch) in new[] { (OverlayBorderBestBox, OverlayBorderBestSwatch), (OverlayBorderChangeBox, OverlayBorderChangeSwatch) })
+            if (box is not null)
+                swatch.Background = ParseColor(box.Text) is { } c ? new System.Windows.Media.SolidColorBrush(c) : System.Windows.Media.Brushes.Transparent;
     }
 
     private void OnOverlayBoardChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -313,6 +440,27 @@ public partial class SettingsDialog : Window
             {
                 box.Tag = name;
                 box.Text = BazaarAdvisor.Forms.GameHotkeys.Display(name);
+                // 다른 동작에 이미 쓰던 키면 거기서는 푼다(사용자 "보조 단축키는 지정하면 기존 단축키는 풀리게, 알림만").
+                // 메인 메뉴의 재개는 다른 화면이라 겹쳐도 된다.
+                var mine = _hotkeyBoxes.FirstOrDefault(b => b.Value.Primary == box || b.Value.Secondary == box).Key;
+                var freed = new List<string>();
+                foreach (var (id, (pBox, sBox)) in _hotkeyBoxes)
+                {
+                    if (id == "resume" || mine == "resume")
+                        continue;
+                    foreach (var other in new[] { pBox, sBox })
+                    {
+                        if (other == box || (string)other.Tag != name)
+                            continue;
+                        other.Tag = "";
+                        other.Text = "";
+                        freed.Add(BazaarAdvisor.Forms.GameHotkeys.All.FirstOrDefault(a => a.Id == id)?.Label ?? id);
+                    }
+                }
+                UpdateHotkeyConflicts();
+                if (freed.Count > 0)
+                    HotkeyConflictText.Text = $"{BazaarAdvisor.Forms.GameHotkeys.Display(name)} 키를 '{string.Join("', '", freed)}'에서 풀었습니다";
+                return;
             }
             UpdateHotkeyConflicts();
         };

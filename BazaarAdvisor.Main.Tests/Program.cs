@@ -345,6 +345,18 @@ File.WriteAllText(simTmp, """
       "Prerequisites":[{"$type":"TPrerequisiteRun","Conditions":{"$type":"TRunConditionalCurrentDay","CurrentDay":1,"ComparisonOperator":"GreaterThanOrEqual"}}]},
     "3":{"Action":{"$type":"TAuraActionCardModifyAttribute","AttributeType":"DamageAmount","Operation":"Add","Value":{"$type":"TFixedValue","Value":10},"Target":{"$type":"TTargetCardSelf"}},
       "Prerequisites":[{"$type":"TPrerequisiteRun","Conditions":{"$type":"TRunConditionalCurrentDay","CurrentDay":3,"ComparisonOperator":"GreaterThanOrEqual"}}]}}},
+ {"Id":"underdog","Type":"Item","InternalName":"Underdog","StartingTier":"Bronze","Size":"Small","Localization":{"Title":{"Text":"Underdog"}},
+  "Tiers":{"Bronze":{"Attributes":{"CooldownMax":5000,"DamageAmount":10,"Multicast":1}}},
+  "Abilities":{"0":{"Trigger":{"$type":"TTriggerOnCardFired"},"Action":{"$type":"TActionPlayerDamage","Target":{"$type":"TTargetPlayerRelative","TargetMode":"Opponent"}}}},
+  "Auras":{"1":{"Action":{"$type":"TAuraActionCardModifyAttribute","AttributeType":"DamageAmount","Operation":"Add","Value":{"$type":"TFixedValue","Value":10},"Target":{"$type":"TTargetCardSelf"}},
+      "Prerequisites":[{"$type":"TPrerequisitePlayer","Subject":{"$type":"TTargetPlayerRelative","TargetMode":"Self","Conditions":{"$type":"TPlayerConditionalAttribute","Attribute":"Health","ComparisonOperator":"LessThan",
+        "ComparisonValue":{"$type":"TReferenceValuePlayerAttribute","AttributeType":"Health","Target":{"$type":"TTargetPlayerRelative","TargetMode":"Opponent"}}}}}]}}},
+ {"Id":"swell","Type":"Item","InternalName":"Swell","StartingTier":"Bronze","Size":"Small","Localization":{"Title":{"Text":"Swell"}},
+  "Tiers":{"Bronze":{"Attributes":{"CooldownMax":2000,"DamageAmount":0,"Multicast":1}}},
+  "Abilities":{"0":{"Trigger":{"$type":"TTriggerOnCardFired"},"Action":{"$type":"TActionPlayerDamage","Target":{"$type":"TTargetPlayerRelative","TargetMode":"Opponent"}}},
+    "1":{"Priority":"Low","Trigger":{"$type":"TTriggerOnCardFired"},"Action":{"$type":"TActionCardModifyAttribute","AttributeType":"FlatCooldownReduction","Operation":"Subtract","Value":{"$type":"TFixedValue","Value":2000},"Target":{"$type":"TTargetCardSelf"}}}},
+  "Auras":{"1":{"Action":{"$type":"TAuraActionCardModifyAttribute","AttributeType":"DamageAmount","Operation":"Add",
+    "Value":{"$type":"TReferenceValueCardAttribute","AttributeType":"CooldownMax","Target":{"$type":"TTargetCardSelf"},"Modifier":{"ModifyMode":"Divide","Value":{"$type":"TFixedValue","Value":100}}},"Target":{"$type":"TTargetCardSelf"}}}}},
  {"Id":"slow","Type":"Item","InternalName":"Slow Gun","StartingTier":"Bronze","Size":"Small","Localization":{"Title":{"Text":"Slow Gun"}},
   "Tiers":{"Bronze":{"Attributes":{"CooldownMax":4000,"DamageAmount":10,"Multicast":1}}},
   "Abilities":{"0":{"Trigger":{"$type":"TTriggerOnCardFired"},"Action":{"$type":"TActionPlayerDamage","Target":{"$type":"TTargetPlayerRelative","TargetMode":"Opponent"}}}}}
@@ -381,6 +393,17 @@ BattleSimulator.AmbientDay = 2;
 var dailyRun = gameSim.Run(new[] { Piece("daily", "Daily", 0) }, Array.Empty<CardInfo>(), 10);
 BattleSimulator.AmbientDay = dayBefore;
 Check("날짜 조건 오라는 그날까지만", Math.Abs(dailyRun.TotalDamage - 20) < 0.5, $"{dailyRun.TotalDamage}");
+// "내 체력이 상대보다 적은 동안 +10"(필사적인 타격 꼴), 10초 2회: 모르는 상대 · 내가 더 많으면 꺼짐, 적으면 켜짐, 전투 중 뒤집히면 그때부터.
+double Underdog(int? foe, double[]? mine = null) => gameSim.Run(new[] { Piece("underdog", "Underdog", 0) }, Array.Empty<CardInfo>(), 10,
+    player: new Dictionary<string, int> { ["HealthMax"] = 1000 }, opponent: foe is { } f ? new Dictionary<string, int> { ["HealthMax"] = f } : null, selfHealth: mine).TotalDamage;
+Check("체력 비교 조건: 상대를 모르면 꺼짐", Math.Abs(Underdog(null) - 20) < 0.5, $"{Underdog(null)}");
+Check("체력 비교 조건: 내가 더 많으면 꺼짐", Math.Abs(Underdog(900) - 20) < 0.5, $"{Underdog(900)}");
+Check("체력 비교 조건: 내가 더 적으면 켜짐", Math.Abs(Underdog(1100) - 40) < 0.5, $"{Underdog(1100)}");
+var flip = new[] { 1, 1, 1, 1, 1, 1, 1, 0.5, 0.5, 0.5, 0.5 };
+Check("체력 비교 조건: 전투 중 뒤집히면 그때부터", Math.Abs(Underdog(900, flip) - 30) < 0.5, $"{Underdog(900, flip)}");
+// "대기 1초마다 10, 쓸 때마다 대기 +2초"(용의 혀 꼴): 2초 20 · 4초 40 · 8초 60.
+var swellRun = gameSim.Run(new[] { Piece("swell", "Swell", 0) }, Array.Empty<CardInfo>(), 10);
+Check("늘어난 대기만큼 효과도 커짐(20 + 40 + 60)", Math.Abs(swellRun.TotalDamage - 120) < 0.5, $"{swellRun.TotalDamage}");
 File.Delete(simTmp);
 
 // 게임 모래폭풍 규칙(30초 시작, 틱 250ms → 150ms, 바닥부터 피해 +2): 누적 피해.
@@ -391,6 +414,96 @@ Check("모래폭풍은 계속 세짐", FightForecast.SandstormBySecond[60] > Fig
 var hugeRun = gameSim.Run(new[] { Piece("huge", "Huge", 0) }, Array.Empty<CardInfo>(), 10,
     player: new Dictionary<string, int> { ["HealthMax"] = 1000 }, opponent: new Dictionary<string, int> { ["HealthMax"] = 3000 });
 Check("한 타 피해는 상대 최대 체력까지(10초 2회 × 3000)", Math.Abs(hugeRun.TotalDamage - 6000) < 1, hugeRun.TotalDamage.ToString());
+
+Console.WriteLine("리롤 셈");
+var shelf = new (double Value, int Price, int Width)[] { (900, 16, 1), (300, 4, 1), (200, 4, 1), (-50, 2, 1) };
+Check("골드가 되면 좋은 것부터", ShopMath.Buy(shelf, 24, 3, 10) is { Value: 1400, Count: 3, Missed: false });
+Check("골드가 모자라면 싼 것만", ShopMath.Buy(shelf, 5, 3, 10) is { Value: 300, Count: 1, Missed: true });
+Check("한 푼도 없으면 못 산다", ShopMath.Buy(shelf, 0, 3, 10) is { Value: 0, Count: 0, Missed: true });
+Check("칸이 꽉 차면 둘째부터 깎는다", Math.Abs(ShopMath.Buy(shelf, 24, 3, 0).Value - (900 + 180 + 70)) < 1e-9);
+// 반반으로 0 · 100: 한 번 50, 리롤 한 번이면 0 일 때만 돌려 75. 리롤 값 30 이면 (100 + 20) / 2 = 60.
+var coinRng = new Random(1);
+double Coin(int money) => money < 4 ? 0 : coinRng.Next(2) * 100;
+Check("나쁠 때만 돌린다", Math.Abs(ShopMath.Expected(Coin, 20, 1, 2, 0, 20000) - 75) < 2);
+Check("리롤 값을 뺀다", Math.Abs(ShopMath.Expected(Coin, 20, 1, 2, 30, 20000) - 60) < 2);
+Check("돌리면 못 사면 안 돌린다", Math.Abs(ShopMath.Expected(Coin, 5, 1, 2, 0, 20000) - 50) < 2);
+
+Console.WriteLine("상인 거래");
+System.Text.Json.JsonElement J(string s) => System.Text.Json.JsonDocument.Parse(s).RootElement.Clone();
+var quixel = new CardEntry("Quixel", "EventEncounter", null, null, null) { Auras = J("""{"3":{"Action":{"AttributeType":"SellPrice","Operation":"Add","Value":{"$type":"TFixedValue","Value":3},"Target":{"Conditions":{"$type":"TCardConditionalSize","Sizes":["Large"],"IsNot":false}}}}}""") };
+var valpak = new CardEntry("Valpak", "EventEncounter", null, null, null) { Abilities = J("""{"0":{"Action":{"AttributeType":"BuyPrice","Operation":"Subtract","Value":{"$type":"TFixedValue","Value":1},"Target":{"$type":"TTargetCardSection","TargetSection":"SelectionSet","Conditions":{"$type":"TCardConditionalAttribute","Attribute":"BuyPrice","ComparisonOperator":"LessThanOrEqual","ComparisonValue":{"Value":3}}}}},"1":{"Action":{"AttributeType":"BuyPrice","Operation":"Multiply","Value":{"$type":"TFixedValue","Value":0.75},"Target":{"$type":"TTargetCardSection","TargetSection":"SelectionSet","Conditions":{"$type":"TCardConditionalAttribute","Attribute":"BuyPrice","ComparisonOperator":"GreaterThan","ComparisonValue":{"Value":3}}}}}}""") };
+Check("퀵셀은 대형만 +3G", MerchantTrade.SellBonus(quixel, new CardInfo { Size = "Large" }) == 3 && MerchantTrade.SellBonus(quixel, new CardInfo { Size = "Small" }) == 0);
+Check("발파크 할인(2→1, 4→3, 16→12)", MerchantTrade.Price(valpak, 2) == 1 && MerchantTrade.Price(valpak, 4) == 3 && MerchantTrade.Price(valpak, 16) == 12);
+Check("할인 없는 상인", MerchantTrade.Price(quixel, 16) == 16);
+
+Console.WriteLine("선택지 기록");
+var offerPath = Path.Combine(Path.GetTempPath(), $"offers-{Guid.NewGuid():N}.jsonl");
+CardInfo Card(string id, string type = "Item", int price = 4, string tier = "Bronze") =>
+    new() { Id = id, TemplateId = "t-" + id, Name = id, Type = type, Tier = tier, BuyPrice = price };
+GameSnapshot Screen(int hour, int gold, string state, string? at, int? rerolls, CardInfo[] shown, params CardInfo[] board)
+{
+    var s = Run(2, gold);
+    s.Hour = hour; s.State = state; s.EncounterId = at; s.RerollsRemaining = rerolls;
+    s.Selection.AddRange(shown); s.Board.AddRange(board);
+    return s;
+}
+List<OfferRecord> Offers() => File.ReadAllLines(offerPath).Select(l => System.Text.Json.JsonSerializer.Deserialize<OfferRecord>(l)!).ToList();
+CardInfo own = Card("own"), sa = Card("a"), sb = Card("b"), sc = Card("c"), sd = Card("d"), dup = Card("dup", price: 5);
+dup.TemplateId = own.TemplateId;
+CardInfo shop = Card("shop", "EventEncounter"), fightCard = Card("wolf", "CombatEncounter"), sk1 = Card("s1", "Skill"), sk2 = Card("s2", "Skill");
+using (var log = new ChoiceLog(offerPath, null))
+{
+    log.Observe(Screen(1, 20, "Choice", null, null, new[] { shop }, own));
+    log.Observe(Screen(1, 20, "Choice", null, null, new[] { shop, fightCard }, own));                          // 늦게 들어온 카드
+    log.Score(new AdvisorResult { Options = new[] { new OptionAdvice { Card = shop, Score = 7, Rank = 1 }, new OptionAdvice { Card = fightCard, Score = 3, Rank = 2 } } });
+    log.Observe(Screen(1, 20, "Encounter", "t-shop", 2, new[] { sa, sb, dup }, own));                          // 상인으로 들어감
+    log.Observe(Screen(1, 16, "Encounter", "t-shop", 2, new[] { sb, dup }, own, sa));                          // a 를 삼
+    log.Observe(Screen(1, 11, "Encounter", "t-shop", 2, new[] { sb }, own, sa));                               // dup 을 사서 own 과 합침(골드만 줆)
+    log.Observe(Screen(1, 9, "Encounter", "t-shop", 1, new[] { sc, sd }, own, sa));                            // 리롤
+    log.Observe(Screen(2, 9, "LevelUp", null, null, new[] { sk1, sk2 }, own, sa));                             // 안 사고 나감 → 레벨업
+    var learned = Screen(2, 9, "Choice", null, null, new[] { fightCard }, own, sa);
+    learned.Skills.Add(sk2);
+    log.Observe(learned);
+    var fighting = Screen(2, 9, "Combat", "t-wolf", null, Array.Empty<CardInfo>(), own, sa);
+    fighting.InCombat = true;
+    log.Observe(fighting);
+    log.Observe(Screen(3, 9, "Encounter", "t-shop", 1, new[] { sc, sd }, own, sa));
+}
+var offers = Offers();
+Check("화면마다 한 줄", offers.Count == 6, $"{offers.Count}");
+Check("늦게 온 카드도 같은 화면", offers[0].Cards.Count == 2);
+Check("고른 상인", offers[0].Cards[0].Picked == 1 && offers[0].Cards[1].Picked is null);
+Check("추천 점수", offers[0].Cards[0].Score == 7 && offers[0].Cards[1].Rank == 2);
+Check("그때 가진 카드", offers[0].Board.Single().Id == "own");
+Check("산 순서(합친 것 포함)", offers[1].Cards.Select(c => c.Picked).SequenceEqual(new int?[] { 1, null, 2 }), string.Join(",", offers[1].Cards.Select(c => c.Picked)));
+Check("리롤로 끝남 · 다음 묶음은 리롤 1", offers[1].End == "reroll" && offers[2].Reroll == 1);
+Check("리롤 뒤 안 산 것", offers[2].Cards.All(c => c.Picked is null) && offers[2].End == "next");
+Check("고른 스킬", offers[3].Cards[0].Picked is null && offers[3].Cards[1].Picked == 1);
+Check("고른 전투", offers[4].Cards[0].Picked == 1 && offers[4].End == "combat");
+Check("앱 끌 때 열린 화면", offers[5].End == "appExit");
+using (var again = new ChoiceLog(offerPath, null))
+{
+    again.Observe(Screen(3, 9, "Encounter", "t-shop", 1, new[] { sc, sd }, own, sa));
+    again.Observe(new GameSnapshot { InRun = false });
+}
+offers = Offers();
+Check("앱을 다시 켜면 같은 런 · 이어진 화면 표시", offers.Count == 7 && offers[6].Resumed && offers[6].Run == offers[0].Run && offers[6].End == "runEnd");
+File.Delete(offerPath);
+// ── 10승 확률 ──
+var sure = TenWinOdds.For(10, 9, 20, false, 0.98);
+var last = TenWinOdds.For(12, 9, 1, true, 0.5);
+Check("10승: 한 판 남고 지면 끝이면 그 판 승률", Math.Abs(last.Chance - 0.5) < 0.01 && last.LossesLeft == 1, $"{last.Chance:0.000}");
+Check("10승: 폭이 값을 감싼다", last.Low < last.Chance && last.Chance < last.High && sure.Chance > 0.95);
+Check("10승: 덱 승률이 높을수록 · 프레스티지가 많을수록 높다",
+    TenWinOdds.For(6, 4, 15, false, 0.7).Chance > TenWinOdds.For(6, 4, 15, false, 0.4).Chance
+    && TenWinOdds.For(6, 4, 15, false, 0.6).Chance > TenWinOdds.For(6, 4, 5, false, 0.6).Chance);
+Check("10승: 버티기가 남으면 패배 한 번 더", TenWinOdds.For(12, 9, 1, false, 0.5) is { LossesLeft: 2 } spare && spare.Chance > last.Chance);
+GameSnapshot RunAt(int day, int w, int l, int prestige) => new() { InRun = true, Hero = "Mak", Day = day, Victories = w, Losses = l, Attributes = new() { ["Prestige"] = prestige } };
+BattleRecord Fought(int day, bool win, int prestige) => new() { Hero = "Mak", Day = day, Win = win, Kind = "pvp", Attributes = new() { ["Prestige"] = prestige } };
+Check("10승: 오늘 이미 싸웠으면 다음은 내일", TenWinOdds.For(RunAt(5, 3, 2, 12), 0.6, false) == TenWinOdds.For(6, 3, 12, false, 0.6));
+Check("10승: 프레스티지를 모르면 안 낸다", TenWinOdds.For(RunAt(5, 3, 1, 0), 0.6, false) is null);
+Check("버티기 씀(9 − 11일차)", TenWinOdds.LastStandUsed(RunAt(12, 9, 2, 1), new[] { Fought(11, false, 9), Fought(10, true, 9), Fought(8, false, 17), Fought(14, false, 1) }));
+Check("버티기 남음(정확히 1)", !TenWinOdds.LastStandUsed(RunAt(11, 7, 3, 1), new[] { Fought(10, false, 11), Fought(9, true, 11), Fought(8, false, 19), Fought(1, false, 20), Fought(13, false, 1) }));
 Console.WriteLine($"{passed} passed, {failures} failed");
 return failures == 0 ? 0 : 1;
 

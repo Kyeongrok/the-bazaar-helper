@@ -80,6 +80,10 @@ public sealed record CardEntry(string Name, string Type, string? ArtKey, string?
     /// <summary>전투 조우 카드면 그 상대(몬스터) 데이터 Id.</summary>
     public string? MonsterId { get; init; }
 
+    /// <summary>NPC 전투 조우의 보상(RewardCombatGold · RewardCombatXp): 다이아몬드 5G · 경험치 4, 브론즈 2G · 경험치 3 …</summary>
+    public int RewardGold { get; init; }
+    public int RewardXp { get; init; }
+
     /// <summary>"ability.0" / "aura.2" → 그 능력이 쓰는 수치와 발동 조건.</summary>
     public IReadOnlyDictionary<string, CardEffect> Effects { get; init; } = new Dictionary<string, CardEffect>();
 }
@@ -254,6 +258,8 @@ public sealed partial class CardDatabase : ICardDatabase
                 MonsterId = card.TryGetProperty("CombatantType", out var ct) && ct.ValueKind == JsonValueKind.Object
                     ? String(ct, "MonsterTemplateId")
                     : null,
+                RewardGold = card.TryGetProperty("RewardCombatGold", out var rg) && rg.ValueKind == JsonValueKind.Number ? rg.GetInt32() : 0,
+                RewardXp = card.TryGetProperty("RewardCombatXp", out var rx) && rx.ValueKind == JsonValueKind.Number ? rx.GetInt32() : 0,
             };
             if (entry.Id is not null)
                 _byId[entry.Id] = entry;

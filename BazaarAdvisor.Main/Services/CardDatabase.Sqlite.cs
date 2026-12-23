@@ -7,7 +7,8 @@ public sealed partial class CardDatabase
     /// <summary>GameData.db의 cards 표: 카드마다 JSON 한 줄. 게임이 켜져 있어도 읽도록 임시 복사본을 연다.</summary>
     partial void LoadDatabase(string path, ref bool loaded)
     {
-        var copy = Path.Combine(Path.GetTempPath(), "BazaarAdvisor-GameData.db");
+        // 이름을 매번 다르게: 같은 이름을 쓰면 두 프로그램이 겹쳐 읽을 때 한쪽이 실패해 옛 카드 데이터(cards.json)로 조용히 넘어갔다.
+        var copy = Path.Combine(Path.GetTempPath(), $"BazaarAdvisor-GameData-{Guid.NewGuid():N}.db");
         File.Copy(path, copy, overwrite: true);
         using (var connection = new Microsoft.Data.Sqlite.SqliteConnection(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
                {

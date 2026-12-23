@@ -69,7 +69,7 @@ internal static class StateSerializer
             w.EndObject();
 
             w.Key("board");
-            WriteCards(w, player.Hand?.GetItems());
+            WriteCards(w, player.Hand?.GetItems(), BazaarGameShared.Domain.Core.Types.EInventorySection.Hand);
 
             // 레벨에 따라 열린 보드 칸. 게임은 칸마다 열림 여부(0/1) 10개를 준다(Lv2 = [0,0,1,1,1,1,1,1,0,0]).
             w.Key("unlockedSockets");
@@ -89,7 +89,7 @@ internal static class StateSerializer
             w.EndArray();
 
             w.Key("stash");
-            WriteCards(w, player.Stash?.GetItems());
+            WriteCards(w, player.Stash?.GetItems(), BazaarGameShared.Domain.Core.Types.EInventorySection.Stash);
 
             w.Key("skills");
             w.BeginArray();
@@ -183,13 +183,17 @@ internal static class StateSerializer
         return w.ToString();
     }
 
-    private static void WriteCards(JsonWriter w, IEnumerable<BazaarGameShared.Domain.Cards.ICard>? cards)
+    /// <param name="section">내 보드 · 보관함이면 그 줄. 이동이 꼬여 다른 줄로 간 카드가 목록에 남아 있으면 뺀다(같은 카드가 두 번 나와 추천이 틀어진다).</param>
+    private static void WriteCards(JsonWriter w, IEnumerable<BazaarGameShared.Domain.Cards.ICard>? cards,
+        BazaarGameShared.Domain.Core.Types.EInventorySection? section = null)
     {
         w.BeginArray();
         if (cards != null)
         {
             foreach (var c in cards)
             {
+                if (section is not null && c is BazaarGameClient.Domain.Models.Cards.ItemCard { Section: { } actual } && actual != section)
+                    continue;
                 if (c is ClientCard card)
                     WriteCard(w, card);
             }

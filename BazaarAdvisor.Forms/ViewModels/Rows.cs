@@ -94,6 +94,11 @@ public sealed class OptionRow
         Image = presenter.Image(card.ArtKey, card.DisplayName);
         HasImage = Image is not null;
         Initial = HasImage || Name.Length == 0 ? "" : Name[..1];
+        // 스킬은 게임처럼 둥근 그림(사용자 "스킬 이름 대신 아이콘으로, 동그라미로 감싼").
+        IsSkill = card.IsSkill;
+        TileCorner = new System.Windows.CornerRadius(IsSkill ? 32 : 6);
+        ShowSquareImage = HasImage && !IsSkill;
+        ShowRoundImage = HasImage && IsSkill;
         TypeText = TypeLabel(card.Type);
         TierText = presenter.Term(card.Tier);
         TierBrush = TierColor(card.Tier);
@@ -116,8 +121,9 @@ public sealed class OptionRow
             LootImage = presenter.Image(loot.ArtKey, loot.DisplayName);
             LootName = presenter.Name(loot.DisplayName);
             LootInitial = LootImage is null && LootName.Length > 0 ? LootName[..1] : "";
-            LootText = $"+{advice.LootValue:0} (무작위 {advice.LootKinds}가지 중 1, 기대 +{advice.LootExpected:0})";
+            LootText = $"+{advice.LootValue:0} (나올 확률 {advice.LootChance:P0}, 기대 +{advice.LootExpected:0})";
             LootBrush = TierColor(loot.Tier);
+            LootCorner = new System.Windows.CornerRadius(loot.IsSkill ? 14 : 3);
             HasLoot = true;
         }
         Warning = !advice.Affordable ? "골드 부족" : advice.IsGuess ? "이름으로 추정" : "";
@@ -129,6 +135,11 @@ public sealed class OptionRow
     }
 
     public string RankText { get; }
+    public bool IsSkill { get; }
+    public System.Windows.CornerRadius TileCorner { get; }
+    public bool ShowSquareImage { get; }
+    public bool ShowRoundImage { get; }
+    public System.Windows.CornerRadius LootCorner { get; } = new(3);
 
     /// <summary>선택지가 하나뿐: 고를 수밖에 없으니 100%. 점수 대신 "100%", 이유 맨 앞에 한 줄.</summary>
     public void MarkOnlyChoice()
@@ -395,7 +406,7 @@ public sealed record GuideSection(string Title, IReadOnlyList<GuideItem> Items, 
 /// <summary>전투 기록 한 줄.</summary>
 public sealed class BattleRow
 {
-    public BattleRow(BattleRecord r, Func<string, string> name)
+    public BattleRow(BattleRecord r, Func<string, string> name, CardPresenter? presenter = null)
     {
         Record = r;
         string Names(IEnumerable<BattleCard> cards) => string.Join(", ", cards.Select(c => name(c.Name ?? "?")));
@@ -413,8 +424,17 @@ public sealed class BattleRow
             : $"{r.Day}일차 {r.Hour}시 · {who} · {r.Record}{predicted}";
         TimeText = r.Time.ToString("MM-dd HH:mm");
         MineText = (r.Recovered ? "내 보드(앱이 꺼져 있던 동안의 전투 · 그 뒤 보드): " : "내 보드: ") + Names(r.Board);
+        // 상대 스킬은 이름 대신 둥근 아이콘(사용자 "스킬 이름 대신 아이콘으로, 동그라미로 감싼").
+        OpponentSkillIcons = presenter is null || r.Opponent is null
+            ? Array.Empty<BuildCard>()
+            : r.Opponent.Skills.Select(k => new BuildCard(k.Name ?? "?", true, true, presenter)
+            {
+                BorderBrush = OptionRow.TierColor(k.Tier),
+                ToolTip = name(k.Name ?? "?"),
+            }).ToList();
+        HasOpponentSkillIcons = OpponentSkillIcons.Count > 0;
         TheirsText = r.Opponent is null ? "" : "상대 보드: " + Names(r.Opponent.Board) +
-                     (r.Opponent.Skills.Count > 0 ? " · 스킬: " + Names(r.Opponent.Skills) : "");
+                     (r.Opponent.Skills.Count > 0 && !HasOpponentSkillIcons ? " · 스킬: " + Names(r.Opponent.Skills) : "");
         PredictionText = r.Predicted is { } p ? $"30초 피해 예측: 나 {p.MyDamage30:0} / 상대 {p.TheirDamage30:0}" : "";
         if (r.Actual is { Seconds: > 0 } a)
         {
@@ -437,6 +457,8 @@ public sealed class BattleRow
 
     /// <summary>원래 기록(누르면 다시 보기 창).</summary>
     public BattleRecord Record { get; }
+    public IReadOnlyList<BuildCard> OpponentSkillIcons { get; }
+    public bool HasOpponentSkillIcons { get; }
 
     public string ActualText { get; } = "";
     public bool HasActual => ActualText.Length > 0;

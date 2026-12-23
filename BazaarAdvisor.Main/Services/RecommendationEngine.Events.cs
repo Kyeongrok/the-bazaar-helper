@@ -32,6 +32,8 @@ public sealed partial class RecommendationEngine
         public HashSet<string>? Exclude { get; set; }
 
         private bool _captureOffers;
+        private bool _freeShop;
+        private CardEntry? _merchant;
 
         public EventValuer(BattleSimulator sim, GameSnapshot snapshot, List<CardInfo> board, List<CardInfo> skills, BattleResult baseline)
         {
@@ -64,10 +66,22 @@ public sealed partial class RecommendationEngine
                 }
             }
             // 사야 하는 곳(상인)이면 지금 가진 골드로 살 수 있는 것만 친다. 리롤도 골드가 든다.
-            var budget = paid && depth == 0 ? _snapshot.Gold : (int?)null;
+            // 안쪽 단계(공예의 모래언덕 → "더 나은 장인 찾기")도 돈이 들면 가격을 친다.
+            var budget = paid ? _snapshot.Gold : (int?)null;
             if (budget is { } g && rerollCost > 0)
                 rerolls = Math.Min(rerolls, Math.Max(0, g - 1) / rerollCost);
-            var result = EvaluateSpawn(spawn, tier, depth, multi, rerolls, budget);
+            // 이 상인의 할인을 값에 넣는다(안쪽 상인 평가가 끝나면 되돌린다).
+            var outer = _merchant;
+            _merchant = entry;
+            (double Expected, List<(CardEntry Entry, double Value)> Best, int PoolSize, int Pick)? result;
+            try
+            {
+                result = EvaluateSpawn(spawn, tier, depth, multi, rerolls, budget, rerollCost);
+            }
+            finally
+            {
+                _merchant = outer;
+            }
             if (depth == 0)
                 LastRules = (multi, rerolls); // 안쪽 평가가 덮어쓰지 않게 끝난 뒤에 둔다.
             return result;
@@ -80,7 +94,7 @@ public sealed partial class RecommendationEngine
         /// 지금 상인에서 리롤하면 새로 보일 묶음의 기대 전투력(남은 골드 · 남은 리롤 반영). 상인이 아니면 null.
         /// LastOffers · LastRules 는 바꾸지 않는다(선택지 그림이 리롤 계산에 덮이지 않게).
         /// </summary>
-        public double? RerollExpected(CardEntry merchant, string? tier, int budget, int rerollsAfter)
+        public double? RerollExpected(CardEntry merchant, string? tier, int budget, int rerollsAfter, int rerollCost = 0, bool free = false)
         {
             if (merchant.SelectionContext is not { } context || !context.TryGetProperty("SpawnContext", out var spawn))
                 return null;
@@ -91,15 +105,19 @@ public sealed partial class RecommendationEngine
             // 리롤 뒤 묶음은 depth 1 로 평가하지만(안쪽 이벤트 값 재귀 방지) 그 후보 목록은 받아 둔다:
             // 예전엔 depth 0 일 때만 LastOffers 를 채워서 리롤 후보 그림 줄이 늘 비어 있었다.
             _captureOffers = true;
+            _freeShop = free;
+            _merchant = merchant;
             LastOffers = new();
             (double Expected, List<(CardEntry Entry, double Value)> Best, int PoolSize, int Pick)? result;
             try
             {
-                result = EvaluateSpawn(spawn, tier, 1, multi, Math.Clamp(rerollsAfter, 0, 2), Math.Max(0, budget));
+                result = EvaluateSpawn(spawn, tier, 1, multi, Math.Clamp(rerollsAfter, 0, 2), Math.Max(0, budget), Math.Max(0, rerollCost));
             }
             finally
             {
                 _captureOffers = false;
+                _freeShop = false;
+                _merchant = null;
             }
             RerollOffers = LastOffers;
             LastOffers = offers;
@@ -134,7 +152,7 @@ public sealed partial class RecommendationEngine
         }
 
         private (double Expected, List<(CardEntry Entry, double Value)> Best, int PoolSize, int Pick)? EvaluateSpawn(
-            JsonElement spawn, string? tier, int depth, bool multi = false, int rerolls = 0, int? budget = null)
+            JsonElement spawn, string? tier, int depth, bool multi = false, int rerolls = 0, int? budget = null, int rerollCost = 0)
         {
             if (!spawn.TryGetProperty("Groups", out var groups) || groups.ValueKind != JsonValueKind.Array)
                 return null;
@@ -174,15 +192,22 @@ public sealed partial class RecommendationEngine
                     // 이미 가진 아이템이 나오면 내 아이템 등급으로 나오고(게임 TierDuplicateCardHandling), 사서 합치면 한 단계 업그레이드된다.
                     if (DuplicateUpgrade(e) is { } dup)
                     {
-                        weighted.Add((e, dup.Gain, weight * rep / reps, budget is null ? 0 : BuyPrice(e, dup.Tier)));
+                        weighted.Add((e, dup.Gain, weight * rep / reps, budget is null || _freeShop ? 0 : MerchantTrade.Price(_merchant, BuyPrice(e, dup.Tier))));
                         continue;
                     }
                     weighted.Add((e, Value(e, allowedTier, depth), weight * rep / reps,
-                        budget is null ? 0 : BuyPrice(e, TierFor(e, allowedTier) ?? e.StartingTier ?? "Bronze")));
+                        budget is null || _freeShop ? 0 : MerchantTrade.Price(_merchant, BuyPrice(e, TierFor(e, allowedTier) ?? e.StartingTier ?? "Bronze"))));
                 }
             }
             if (weighted.Count == 0)
                 return null;
+            // 돈을 내는 곳: 값에서 낸 골드의 전투력을 뺀다(못 사는 건 MerchantExpected 가 거른다).
+            // 상인(여러 개 · 리롤)에서는 골드를 쓰는 게 본래 용도라 반만, 돈 내고 한 번 고르는 곳은 다 친다.
+            if (budget is not null)
+            {
+                var costShare = multi || rerolls > 0 ? MerchantCostShare : 1.0;
+                weighted = weighted.Select(x => (x.Entry, x.Value - x.Price * GoldPower * costShare, x.P, x.Price)).ToList();
+            }
 
             // 고정 선택지(Sequential, 정글 폐허 …): 무작위가 아니라 순서대로 최대 Limit 개를 다 보여 준다 → 그중 가장 좋은 것.
             if (Str(spawn, "SelectionMethod") == "Sequential" && groups.EnumerateArray().All(g => Str(g, "SelectionMethod") == "Sequential"))
@@ -201,7 +226,30 @@ public sealed partial class RecommendationEngine
                     .Select(g => (g.First().Entry, TierFor(g.First().Entry, allowedTier), g.First().Value,
                         Chance: 1 - Math.Pow(1 - Math.Min(1, g.Sum(x => x.P) / Math.Max(1e-9, total)), k)))
                     .ToList();
-            var sorted = weighted.OrderBy(x => x.Value).ToList();
+            // 드문 대박에 끌려가지 않게(사용자 "나올 확률 1%인 걸 너무 높게"): 기대값은 확률 질량 상위 15%를 그 경계값으로 눌러 계산한다.
+            // 후보가 많은 무작위 한 개 뽑기(보물 궤짝)에서만 — 보이는 것 중 고르는 상인은 그대로. 그림 · "나오면 좋은 것"은 원래 값.
+            // 공짜로 받는 아이템은 보드에 안 맞아도 보관 · 팔기가 되니 0 아래로 치지 않는다.
+            var capped = weighted;
+            if (weighted.Count >= 10 && k == 1)
+            {
+                var byValue = weighted.OrderBy(x => x.Value).ToList();
+                var mass = byValue.Sum(x => x.P);
+                double run = 0;
+                var cap = byValue[^1].Value;
+                foreach (var x in byValue)
+                {
+                    run += x.P / mass;
+                    if (run >= 0.85)
+                    {
+                        cap = x.Value;
+                        break;
+                    }
+                }
+                capped = weighted.Select(x => (x.Entry, Math.Min(x.Value, cap), x.P, x.Price)).ToList();
+                if (budget is null)
+                    capped = capped.Select(x => (x.Entry, x.Entry.Type == "Item" ? Math.Max(0, x.Value) : x.Value, x.P, x.Price)).ToList();
+            }
+            var sorted = capped.OrderBy(x => x.Value).ToList();
             double cdf = 0, expected = 0;
             foreach (var x in sorted)
             {
@@ -210,7 +258,7 @@ public sealed partial class RecommendationEngine
                 expected += x.Value * (Math.Pow(Math.Min(1, cdf), k) - before);
             }
             if (multi || rerolls > 0 || budget is not null)
-                expected = MerchantExpected(weighted, k, multi, rerolls, budget);
+                expected = MerchantExpected(capped, k, multi, rerolls, budget, rerollCost);
             var best = weighted
                 .GroupBy(x => x.Entry.Id)
                 .Select(g => (g.First().Entry, g.First().Value))
@@ -220,17 +268,16 @@ public sealed partial class RecommendationEngine
             return (expected, best, poolSize, k);
         }
         /// <summary>
-        /// 상인 기대값(몬테카를로, 고정 시드): k개를 보여 주고 리롤이 있으면 더 나은 묶음을 고른다.
+        /// 상인 기대값(몬테카를로, 고정 시드): k개를 보여 주고, 리롤이 있으면 돌리는 게 나을 때만 돌린다(ShopMath.Expected).
         /// 여러 개를 살 수 있으면 골드로 살 수 있는 만큼(대략 5골드에 1개, 최대 3개) 좋은 것부터 사되
         /// 보드 칸을 나눠 쓰므로 두 번째는 0.6, 세 번째는 0.35 만 친다.
         /// </summary>
-        private double MerchantExpected(List<(CardEntry Entry, double Value, double P, int Price)> weighted, int k, bool multi, int rerolls, int? budget)
+        private double MerchantExpected(List<(CardEntry Entry, double Value, double P, int Price)> weighted, int k, bool multi, int rerolls, int? budget, int rerollCost = 0)
         {
             var buys = multi ? 3 : 1;
-            double[] share = { 1.0, 0.6, 0.35 };
             // 보드에 빈칸이 있으면 산 아이템이 칸을 나눠 쓰지 않는다: 런 처음(빈 보드)엔 여러 개 사는 값을 다 친다.
             // 예전엔 둘째 0.6 · 셋째 0.35 로 깎아 1일차 상인(15골드로 여럿)이 무료 아이템 하나 주는 이벤트보다 낮게 나왔다.
-            var freeSlots = Math.Max(0, BoardSlots - _board.Sum(c => Width(c.Size)));
+            var freeSlots = FreeSlots;
             var widthOf = weighted.Select(x => Width(x.Entry.Size)).ToArray();
             var total = weighted.Sum(x => x.P);
             var cdf = new double[weighted.Count];
@@ -245,44 +292,50 @@ public sealed partial class RecommendationEngine
                 var x = weighted[i];
                 return (x.Value, x.Price, widthOf[i]);
             }
-            double Batch()
-            {
-                // 좋은 것부터, 남은 골드로 살 수 있으면 산다(골드가 없으면 아무것도 못 산다).
-                var money = budget ?? int.MaxValue;
-                var free = freeSlots;
-                double sum = 0;
-                var crowded = 0;
-                var count = 0;
-                foreach (var (value, price, width) in Enumerable.Range(0, k).Select(_ => Draw()).Where(x => x.Value > 0).OrderByDescending(x => x.Value))
-                {
-                    if (count >= buys)
-                        break;
-                    if (price > money)
-                        continue;
-                    money -= price;
-                    count++;
-                    if (width <= free)
-                    {
-                        free -= width;
-                        sum += value;
-                    }
-                    else
-                        sum += value * share[Math.Min(share.Length - 1, crowded++)];
-                }
-                return sum;
-            }
+            (double Value, int Count, bool Missed) Batch(int money) =>
+                ShopMath.Buy(Enumerable.Range(0, k).Select(_ => Draw()).ToList(), money, buys, freeSlots);
             const int samples = 600;
-            double sum = 0;
-            for (var s = 0; s < samples; s++)
+            // 리롤할 때마다 리롤 비용만큼 살 돈이 준다: 돈이 얼마 안 남으면 리롤해도 못 사는 것을 친다(사용자 지적). 리롤에 쓴 골드의 값도 뺀다.
+            var expected = ShopMath.Expected(m => Batch(m).Value, budget, rerolls, rerollCost, budget is null ? 0 : rerollCost * GoldPower * MerchantCostShare, samples);
+            if (_captureOffers && budget is { } purse)
             {
-                var value = Batch();
-                // 리롤: 지금 묶음이 별로면(기대 이하) 새로 본다. 단순화해 "더 나은 쪽"을 취한다.
-                for (var r = 0; r < rerolls; r++)
-                    value = Math.Max(value, Batch());
-                sum += value;
+                int bought = 0, missed = 0;
+                for (var i = 0; i < samples; i++)
+                {
+                    var one = Batch(purse);
+                    bought += one.Count > 0 ? 1 : 0;
+                    missed += one.Missed ? 1 : 0;
+                }
+                RerollOdds = (bought / (double)samples, missed / (double)samples);
             }
-            return sum / samples;
+            return expected;
         }
+
+        private int FreeSlots => Math.Max(0, BoardSlots - _board.Sum(c => Width(c.Size)));
+
+        /// <summary>상인에서 쓰는 골드는 값의 반만 친다(골드를 쓰는 게 본래 용도).</summary>
+        private const double MerchantCostShare = 0.5;
+
+        /// <summary>RerollExpected 가 센 확률: 리롤 뒤 쓸 만한 것을 하나라도 살 확률, 가장 좋은 것이 떠도 골드가 모자랄 확률.</summary>
+        public (double Buy, double Missed) RerollOdds { get; private set; }
+
+        /// <summary>지금 보이는 것을 리롤 뒤 묶음과 같은 셈으로(가격의 값을 빼고, 골드가 되는 만큼 여러 개): 하나만 세면 리롤이 늘 좋아 보인다.</summary>
+        public double ShownValue(IEnumerable<(CardInfo Card, double Gain)> shown, int gold, bool multi, bool free) =>
+            ShopMath.Buy(shown.Select(x =>
+            {
+                var price = free ? 0 : x.Card.BuyPrice ?? 0;
+                return (x.Gain - price * GoldPower * MerchantCostShare, price, Width(x.Card.Size));
+            }).ToList(), gold, multi ? 3 : 1, FreeSlots).Value;
+
+        /// <summary>리롤에 쓰는 골드의 전투력.</summary>
+        public double RerollPrice(int cost) => cost * GoldPower * MerchantCostShare;
+
+        /// <summary>상점에서 이 카드를 사는 값(가진 카드면 내 등급으로 나온다).</summary>
+        public int ShopPrice(CardEntry merchant, CardEntry entry, string? tier) =>
+            MerchantTrade.Price(merchant, BuyPrice(entry, DuplicateUpgrade(entry)?.Tier ?? tier ?? entry.StartingTier ?? "Bronze"));
+
+        /// <summary>골드의 전투력 값.</summary>
+        public double GoldValue(int gold) => gold * GoldPower;
 
         /// <summary>전리품(이긴 상대의 아이템·스킬) 각각의 값, 좋은 순.</summary>
         public List<(CardInfo Card, double Value)> Loot(IEnumerable<CardInfo> cards) =>
@@ -292,6 +345,15 @@ public sealed partial class RecommendationEngine
                 .Select(x => (x.Card, Value: Value(x.Entry!, x.Card.Tier, 1)))
                 .OrderByDescending(x => x.Value)
                 .ToList();
+
+        /// <summary>
+        /// 능력 · 오라가 하나도 없는 표시용 카드(레벨업 "쥴스에게서 영감: 아이스박스"가 같이 주는 스킬 등).
+        /// 예전엔 스킬이면 기본 가치 +150 을 줘서 아이템(+0)보다 그 빈 스킬 덕에 추천됐다(사용자 지적).
+        /// </summary>
+        internal static bool Inert(CardEntry entry) =>
+            entry.Abilities is not { ValueKind: JsonValueKind.Object } ab || !ab.EnumerateObject().Any()
+                ? entry.Auras is not { ValueKind: JsonValueKind.Object } au || !au.EnumerateObject().Any()
+                : false;
 
         private double Value(CardEntry entry, string? tier, int depth)
         {
@@ -310,10 +372,10 @@ public sealed partial class RecommendationEngine
                 if (entry.Type == "Item")
                     value = Math.Max(ItemGain(card), SellBuff(entry, card.Tier)?.Gain ?? double.MinValue);
                 else if (entry.Type == "Skill")
-                    value = SkillFloor + Math.Max(0, _sim.Run(_board, _skills.Append(card)).Power - _baseline.Power);
+                    value = (Inert(entry) ? 0 : SkillFloor) + Math.Max(0, _sim.Run(_board, _skills.Append(card)).Power - _baseline.Power);
                 else if (entry.Type == "CombatEncounter" &&
                          FightForecast.Predict(_sim, _db, _snapshot, card) is { } fight)
-                    value = fight.Win switch { true => 600, false => -600, _ => 0 };
+                    value = fight.Win is null ? 0 : 1200 * fight.WinChance - 600;
                 else if (_sim.IsUpgrade(card))
                     value = _sim.Run(_board, _skills, upgrade: card).Power - _baseline.Power;
                 else if (StatChange(entry) is { } stat)
@@ -336,9 +398,26 @@ public sealed partial class RecommendationEngine
         }
 
         // 전투 밖 능력치의 전투력 환산(어림): 골드 1 ≈ 30, 수입 +1 ≈ 남은 날 × 30, 경험치 1 ≈ 40, 최대 체력 1 ≈ 0.5(버티기와 같게).
-        private const double GoldPower = 30;
+        // 골드 1의 전투력 값: 지금 보드가 들인 골드에 비해 내는 전투력의 ¼(쓴 돈 대비 얼마나 버는지, 날마다 커진다).
+        // 예전엔 고정 30이라 후반엔 골드를 거의 공짜로 봤다(사용자 "쓰는 돈에 비해서 가중치를 너무 많이").
+        private double GoldPower => _goldPower ??= ComputeGoldPower();
+        private double? _goldPower;
+
+        private double ComputeGoldPower()
+        {
+            var spent = _board.Sum(c => c.BuyPrice ?? (c.Attributes.TryGetValue("BuyPrice", out var b) ? b : 0));
+            return Math.Clamp(0.25 * _baseline.Power / Math.Max(8, spent), 15, 300);
+        }
         private const double ExperiencePower = 40;
         private const double HealthMaxPower = 0.5;
+
+        /// <summary>NPC 전투를 이기면 받는 골드 · 경험치의 전투력(사용자 "경험치 4 주는 걸 고려 안 하는 것 같아 npc 말야").
+        /// 이 경험치로 바로 레벨업하면(최대 체력 · 레벨업 보상을 지금 받음) 조금 더 얹는다.</summary>
+        internal double CombatRewardPower(int gold, int xp, int currentXp) =>
+            gold * GoldPower + xp * ExperiencePower +
+            (xp > 0 && currentXp % ExperiencePerLevel + xp >= ExperiencePerLevel ? LevelUpNowPower : 0);
+
+        private const double LevelUpNowPower = 150;
 
         /// <summary>
         /// 고르면 내 능력치가 바뀌는 선택지(재생 팅크: 레벨×3 재생, 개인 트레이너: 최대 체력, 대출: 골드 …).

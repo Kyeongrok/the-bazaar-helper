@@ -34,6 +34,12 @@ public sealed class AdvisorResult
     /// <summary>상점 리롤 평가(리롤할 수 있는 상인에서만). 없으면 null.</summary>
     public RerollAdvice? Reroll { get; init; }
 
+    /// <summary>지금 보드의 승률(과거 상대들과 붙여 본 평균, 0~1). 추천을 보인 뒤 따로 채운다.</summary>
+    public double? WinNow { get; set; }
+
+    /// <summary>이 런이 10승으로 끝날 확률 어림. 승률과 같이 뒤에 채운다.</summary>
+    public BazaarAdvisor.Main.Services.TenWin? TenWin { get; set; }
+
     /// <summary>분석 단계별 시간(메인 창 "연산 시간").</summary>
     public IReadOnlyList<PhaseTiming> Timings { get; set; } = Array.Empty<PhaseTiming>();
 
@@ -53,6 +59,9 @@ public sealed class BuildScore
 
     public int CoreOwned { get; init; }
     public int CoreTotal { get; init; }
+
+    /// <summary>핵심 아이템 중 가진 것(가이드 이름).</summary>
+    public IReadOnlyList<string> CoreHave { get; init; } = Array.Empty<string>();
 
     /// <summary>핵심 아이템 보유 비율(0~1).</summary>
     public double CoreProgress => CoreTotal == 0 ? 0 : (double)CoreOwned / CoreTotal;
@@ -78,9 +87,12 @@ public enum OptionVerdict
 public sealed class OptionAdvice
 {
     public required CardInfo Card { get; init; }
-    public double Score { get; init; }
-    public int Rank { get; init; }
-    public OptionVerdict Verdict { get; init; }
+
+    /// <summary>전투 선택지(몬스터)면 예상 전투(양쪽 체력 곡선 포함). 게임 화면 "몬스터별 예상 전투" 그래프.</summary>
+    public BazaarAdvisor.Main.Services.FightForecast? Fight { get; init; }
+    public double Score { get; set; }
+    public int Rank { get; set; }
+    public OptionVerdict Verdict { get; set; }
 
     /// <summary>점수가 가장 많이 나온 빌드 이름(없으면 null).</summary>
     public string? BestBuild { get; init; }
@@ -90,10 +102,22 @@ public sealed class OptionAdvice
     /// <summary>이름으로만 추정한 점수인지(상인/이벤트 선택지).</summary>
     public bool IsGuess { get; init; }
 
-    public IReadOnlyList<string> Reasons { get; init; } = Array.Empty<string>();
+    public IReadOnlyList<string> Reasons { get; set; } = Array.Empty<string>();
 
     /// <summary>이 카드를 가졌을 때 30초 전투력이 얼마나 바뀌는지(시뮬레이션). 계산 안 했으면 null.</summary>
-    public double? PowerGain { get; init; }
+    public double? PowerGain { get; set; }
+
+    /// <summary>골랐을 때의 승률(0~1). 계산 안 했으면 null.</summary>
+    public double? WinChance { get; set; }
+
+    /// <summary>골랐을 때 이 런의 10승 확률(0~1).</summary>
+    public double? TenWinChance { get; set; }
+
+    /// <summary>이벤트 선택지의 보정 전 기대 전투력(실제와 비교해 피드백할 때 씀).</summary>
+    public double? PredictedRaw { get; init; }
+
+    /// <summary>목표 빌드 재료 가산점(6일차부터 커짐). 배치에 바로 안 들어가도 보관함에 모아 둘 이유.</summary>
+    public double TargetPull { get; init; }
 
     /// <summary>마우스를 올리면 보일 자세한 내용(예: 전투 예측의 상대 HP·피해·보드). 없으면 빈 문자열.</summary>
     public string Details { get; init; } = "";
@@ -114,6 +138,9 @@ public sealed class OptionAdvice
 
     /// <summary>무작위로 나오는 전리품 하나의 기대 전투력(나쁜 것은 팔면 되므로 0으로).</summary>
     public double LootExpected { get; init; }
+
+    /// <summary>Loot 이 나올 확률(상대가 가진 장수 ÷ 전체 장수).</summary>
+    public double LootChance { get; init; }
 
     /// <summary>나올 수 있는 전리품 가짓수.</summary>
     public int LootKinds { get; init; }
@@ -197,7 +224,7 @@ public sealed class PlacedCard
 public sealed record LikelyItem(string Name, string? ArtKey, string Size, string Tier, double Gain, double Chance);
 
 /// <summary>
-/// 리롤 평가: Expected = 리롤 뒤 새 묶음에서 살 것의 기대 전투력(리롤 비용을 뺀 골드로), Current = 지금 보이는 것 중 살 수 있는 가장 좋은 것.
+/// 리롤 평가: Expected = 리롤 뒤 새 묶음에서 남은 골드로 살 것의 기대 전투력 − 리롤 골드의 값, Current = 지금 보이는 것을 같은 셈으로 산 값.
 /// Gain = Expected − Current. 양수면 리롤이 낫다.
 /// </summary>
 public sealed record RerollAdvice(int Cost, int? Left, double Expected, double Current)
@@ -206,6 +233,15 @@ public sealed record RerollAdvice(int Cost, int? Left, double Expected, double C
 
     /// <summary>리롤하면 나올 수 있는 것(볼 확률 순, 최대 8개).</summary>
     public IReadOnlyList<LikelyItem> Offers { get; init; } = Array.Empty<LikelyItem>();
+
+    /// <summary>리롤하고 남는 골드.</summary>
+    public int GoldAfter { get; init; }
+
+    /// <summary>리롤 뒤 쓸 만한 것을 하나라도 살 수 있을 확률.</summary>
+    public double BuyChance { get; init; }
+
+    /// <summary>리롤 뒤 가장 좋은 것이 떠도 골드가 모자라 못 살 확률.</summary>
+    public double MissChance { get; init; }
 
     /// <summary>리롤 후보 전체 수.</summary>
     public int PoolSize { get; init; }

@@ -27,6 +27,9 @@ public sealed class LossReviewResult
     public bool PredictedWin { get; init; }
     public string Headline { get; init; } = "";
     public List<string> Lines { get; init; } = new();
+    /// <summary>그때 보드와 찾은 보드(추천 가중치 맞추기용).</summary>
+    public List<CardInfo> Board { get; init; } = new();
+    public List<CardInfo> Better { get; init; } = new();
 }
 
 /// <summary>
@@ -83,7 +86,7 @@ public static class LossReview
             double Score(FightForecast? f) =>
                 f is null ? double.NegativeInfinity : (f.TheirKill ?? 200) - (f.MyKill ?? 200);
             FightForecast? Eval(IReadOnlyList<CardInfo> cards) =>
-                FightForecast.Predict(simulator, With(start, cards), opponent, calibrate: false);
+                FightForecast.Predict(simulator, With(start, cards), opponent, calibrate: false, winOnly: true);
 
             var baseline = Eval(board);
             var best = board;
@@ -110,7 +113,7 @@ public static class LossReview
             static string Sec(double? s) => s is { } v ? $"{v:0.#}초" : "못 잡음";
             if (baseline is not null)
                 lines.Add($"그때 보드 예측: 내가 {Sec(baseline.MyKill)} · 상대가 {Sec(baseline.TheirKill)}" +
-                          (baseline.Win == true ? " (이긴다고 봤음 — 운 · 시뮬 오차)" : ""));
+                          (baseline.Close ? $" (접전 — 이길 확률 약 {baseline.WinChance * 100:0}%)" : baseline.Win == true ? " (이긴다고 봤음 — 운 · 시뮬 오차)" : ""));
             var added = best.Where(c => !board.Contains(c)).ToList();
             var removed = board.Where(c => !best.Contains(c)).ToList();
             var found = bestForecast?.Win == true && baseline?.Win != true;
@@ -147,6 +150,8 @@ public static class LossReview
                 PredictedWin = baseline?.Win == true,
                 Headline = headline,
                 Lines = lines,
+                Board = board,
+                Better = best.ToList(),
             };
         }
         finally

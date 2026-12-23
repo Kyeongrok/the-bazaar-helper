@@ -452,6 +452,44 @@
                                                         Text="{Binding TheirsText}"
                                                         TextWrapping="Wrap"
                                                         Visibility="{Binding HasTheirs, Converter={StaticResource BoolToVisibility}}" />
+                                                    <!--  상대 스킬: 둥근 아이콘(마우스를 올리면 이름)  -->
+                                                    <ItemsControl
+                                                        Margin="0,2,0,0"
+                                                        ItemsSource="{Binding OpponentSkillIcons}"
+                                                        Visibility="{Binding HasOpponentSkillIcons, Converter={StaticResource BoolToVisibility}}">
+                                                        <ItemsControl.ItemsPanel>
+                                                            <ItemsPanelTemplate>
+                                                                <WrapPanel />
+                                                            </ItemsPanelTemplate>
+                                                        </ItemsControl.ItemsPanel>
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate>
+                                                                <Border
+                                                                    Width="28"
+                                                                    Height="28"
+                                                                    Margin="0,0,3,0"
+                                                                    Background="#2A2A2A"
+                                                                    BorderBrush="{Binding BorderBrush}"
+                                                                    BorderThickness="2"
+                                                                    CornerRadius="14"
+                                                                    ToolTip="{Binding ToolTip}">
+                                                                    <Grid>
+                                                                        <TextBlock
+                                                                            HorizontalAlignment="Center"
+                                                                            VerticalAlignment="Center"
+                                                                            FontSize="{DynamicResource Font11}"
+                                                                            Foreground="#888888"
+                                                                            Text="{Binding Initial}" />
+                                                                        <Ellipse Visibility="{Binding HasImage, Converter={StaticResource BoolToVisibility}}">
+                                                                            <Ellipse.Fill>
+                                                                                <ImageBrush ImageSource="{Binding Image}" Stretch="UniformToFill" />
+                                                                            </Ellipse.Fill>
+                                                                        </Ellipse>
+                                                                    </Grid>
+                                                                </Border>
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
                                                     <TextBlock
                                                         FontSize="{DynamicResource Font11}"
                                                         Foreground="#888888"
@@ -961,7 +999,7 @@
                                                     Background="#333333"
                                                     BorderBrush="{Binding TierBrush}"
                                                     BorderThickness="2"
-                                                    CornerRadius="6">
+                                                    CornerRadius="{Binding TileCorner}">
                                                     <Grid>
                                                         <TextBlock
                                                             HorizontalAlignment="Center"
@@ -974,7 +1012,13 @@
                                                             RenderOptions.BitmapScalingMode="HighQuality"
                                                             Source="{Binding Image}"
                                                             Stretch="UniformToFill"
-                                                            Visibility="{Binding HasImage, Converter={StaticResource BoolToVisibility}}" />
+                                                            Visibility="{Binding ShowSquareImage, Converter={StaticResource BoolToVisibility}}" />
+                                                        <!--  스킬: 둥근 그림  -->
+                                                        <Ellipse Margin="1" Visibility="{Binding ShowRoundImage, Converter={StaticResource BoolToVisibility}}">
+                                                            <Ellipse.Fill>
+                                                                <ImageBrush ImageSource="{Binding Image}" RenderOptions.BitmapScalingMode="HighQuality" Stretch="UniformToFill" />
+                                                            </Ellipse.Fill>
+                                                        </Ellipse>
                                                     </Grid>
                                                 </Border>
                                                 <Border
@@ -1070,11 +1114,11 @@
                                                         Height="28"
                                                         BorderBrush="{Binding LootBrush}"
                                                         BorderThickness="1"
-                                                        CornerRadius="3"
+                                                        CornerRadius="{Binding LootCorner}"
                                                         ClipToBounds="True">
                                                         <Grid>
                                                             <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="#888888" Text="{Binding LootInitial}" />
-                                                            <Border>
+                                                            <Border CornerRadius="{Binding LootCorner}">
                                                                 <Border.Background>
                                                                     <ImageBrush AlignmentX="Center" AlignmentY="Center" ImageSource="{Binding LootImage}" Stretch="UniformToFill" />
                                                                 </Border.Background>
