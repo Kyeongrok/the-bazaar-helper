@@ -156,7 +156,7 @@ public sealed partial class RecommendationEngine
         var target = buildScores[0].RawScore > 0 ? buildScores[0] : null;
         var probability = buildScores.ToDictionary(b => b.Guide.Id, b => b.Probability);
 
-        var scored = AnalysisTimer.Measure("선택지 점수", () => ScoreOptions(snapshot, catalog, index, ownedKeys, probability, cardName, leanings));
+        var scored = AnalysisTimer.Measure("선택지 점수", () => ScoreOptions(snapshot, catalog, index, ownedKeys, probability, cardName, leanings, c => _simulator?.Database.FindById(c.TemplateId) is not null));
         // 이벤트 · 상인에서 나올 아이템의 빌드 맞춤(사용자 "빙결이나 물약 빌드를 가려면 미텔로 가야 하는데 추천은 다른 데"):
         // 이름 → 빌드 가능성으로 가중한 가이드 역할 가치(핵심 · 초반 …), 가장 크게 기여한 빌드.
         _buildFit = name =>
@@ -183,14 +183,23 @@ public sealed partial class RecommendationEngine
         // 지금 보드를 약하게 해도 보관함에 모아 두면 손해가 없으니, 이 값이 있으면 "사지 마세요"로 막지 않는다.
         // 1순위 빌드에 핵심이 하나도 없어도, 핵심을 이미 모으고 있는 유력한 빌드가 있으면 그쪽 핵심도 모은다.
         var collecting = Collecting(buildScores);
+        var hasWeapon = snapshot.Board.Concat(snapshot.Stash).Any(c => c.IsItem && _simulator?.Database is { } wdb && (wdb.FindById(c.TemplateId) ?? wdb.Find(c.DisplayName))?.AllTags.Contains("Weapon") == true);
         (double, string?) Pull(BuildScore? build, CardInfo card)
         {
             if (build is null || !card.IsItem)
                 return (0, null);
             var ramp = CollectRamp(snapshot.Day, build.CoreOwned, build.CoreTotal);
+            // 무기에만 듣는 카드(룬 물약 "무기 하나에 흡혈")는 가진 무기가 없으면 재료로 거의 안 친다(사용자 "룬물약 무기 없는데 왜 추천하냐고").
+            if (!hasWeapon && _simulator?.OnlyForWeapons(card) == true)
+                ramp *= 0.2;
             return ramp <= 0 ? (0, null) : (ramp * index.RoleWeight(build.Guide, card) * 0.4 * (0.5 + build.Probability), build.Guide.DisplayName);
         }
         _coreReserve = CoreReserve(collecting, ownedKeys, index, snapshot.Day);
+        _planNames = owned.Select(o => o.Card.DisplayName).Concat(target is null ? Enumerable.Empty<string>()
+            : target.Guide.Core.Concat(target.Guide.Mid).Concat(target.Guide.Late)).Select(index.Key).ToHashSet();
+        _planKey = index.Key;
+        _planChance = target?.Probability ?? 0;
+        _planCard = target is { Probability: >= 0.6 } && snapshot.Day >= CoreDay ? card => index.RoleWeight(target.Guide, card) > 0 : null;
         _targetCore = card => target is not null && index.GetRole(target.Guide, card) == Role.Core;
         _targetPull = card =>
         {
@@ -217,7 +226,7 @@ public sealed partial class RecommendationEngine
         if (_simulator is not null && snapshot.Board.Count > 0 && options.Count > 0)
             AnalysisTimer.Measure("선택지 · 산 뒤 배치", () => CheckBuyPlacement(snapshot, catalog, index, probability, target, cardName, options, placement));
         KeepGoldForCore(snapshot, collecting, target, ownedKeys, index, options);
-        var questKeep = AnalysisTimer.Measure("퀘스트 전망", () => QuestOutlook(snapshot)).Where(q => q.Gain > 0).Select(q => (object)q.Card).ToHashSet(ReferenceEqualityComparer.Instance);
+        var questKeep = AnalysisTimer.Measure("퀘스트 전망", () => QuestOutlook(snapshot)).Where(q => q.Gain > 0 || GrowingQuest(snapshot.Day, q.Card, q.Quest)).Select(q => (object)q.Card).ToHashSet(ReferenceEqualityComparer.Instance);
         // 원정 입장권(추락 지점 티켓 "6일째에 추락 지점 원정에 갈 수 있음" — 조우를 고르면 사라짐)은 전투력이 0 이어도 팔지 않는다:
         // 팔면 원정(무료로 고르는 전설 보상)을 잃는다. 예전엔 "팔아도 되는 것"에 올라갔다(사용자 지적).
         if (_simulator is not null)
@@ -304,6 +313,9 @@ public sealed partial class RecommendationEngine
 
     // ───────────────────────── 빌드 점수 ─────────────────────────
 
+    /// <summary>빌드를 정하는 카드를 가졌을 때 빌드 점수에 더하는 값(핵심 한 장이 10 안팎).</summary>
+    private const double AnchorBonus = 25;
+
     private static List<BuildScore> ScoreBuilds(
         GameSnapshot snapshot, BuildCatalog catalog, CatalogIndex index,
         List<OwnedCard> owned, HashSet<string> ownedKeys, BuildLeanings leanings)
@@ -332,6 +344,10 @@ public sealed partial class RecommendationEngine
                 if (ownedKeys.Contains(index.Key(pair[0])) && ownedKeys.Contains(index.Key(pair[1])))
                     score += catalog.Weights.Synergy;
             }
+
+            // 빌드를 정하는 카드(물약 증류소)를 가졌으면 그쪽으로(사용자 "물약증류소 집었는데 이거 쓰면 물약빌드로 가면 좋은데").
+            if (build.Anchor.Any(n => ownedKeys.Contains(index.Key(n))))
+                score += AnchorBonus;
 
             // 가이드에 이름이 없는 스킬도 성향(독 · 화상 · 감속 …)이 맞으면 그 빌드 쪽으로.
             foreach (var skill in snapshot.Skills.Where(k => index.GetRole(build, k) is null).DistinctBy(k => index.Key(k.DisplayName)))
@@ -386,7 +402,7 @@ public sealed partial class RecommendationEngine
 
     private static List<OptionAdvice> ScoreOptions(
         GameSnapshot snapshot, BuildCatalog catalog, CatalogIndex index,
-        HashSet<string> ownedKeys, Dictionary<string, double> probability, Func<string, string> cardName, BuildLeanings leanings)
+        HashSet<string> ownedKeys, Dictionary<string, double> probability, Func<string, string> cardName, BuildLeanings leanings, Func<CardInfo, bool> known)
     {
         var scored = new List<(CardInfo Card, double Score, string? BestBuild, bool Guess, List<string> Reasons)>();
         foreach (var card in snapshot.Selection)
@@ -415,7 +431,7 @@ public sealed partial class RecommendationEngine
                 else
                 {
                     guess = true;
-                    (value, why) = EncounterValue(build, card);
+                    (value, why) = EncounterValue(build, card, known(card));
                 }
 
                 if (value <= 0)
@@ -519,9 +535,14 @@ public sealed partial class RecommendationEngine
         return (value, reasons);
     }
 
-    /// <summary>상인·이벤트·전투 선택지. 내용물을 알 수 없어 이름의 키워드로만 추정한다.</summary>
-    private static (double Value, List<string> Reasons) EncounterValue(BuildGuide build, CardInfo card)
+    /// <summary>
+    /// 상인·이벤트·전투 선택지. 게임 자료에 있어 효과를 셀 수 있는 것은 이름으로 추정하지 않는다: 재생 팅크(재생 +레벨 × 3)가
+    /// 이름에 'Regen' 이 있다고 자가 독 (재생) 빌드 몫을 약 2점 더 받아(견습생 Apprentice · Officer 는 'Ice' 로 빙결 몫까지) 초반에도 1순위였다(사용자 "초반에 덱 완성도 안됐는데 재생팅크 자꾸 가면 뒷심 부족한데").
+    /// </summary>
+    internal static (double Value, List<string> Reasons) EncounterValue(BuildGuide build, CardInfo card, bool known)
     {
+        if (known)
+            return (0, new List<string>());
         var name = card.DisplayName;
         var hit = build.Keywords.FirstOrDefault(k => name.Contains(k, StringComparison.OrdinalIgnoreCase));
         if (hit is null)
@@ -780,7 +801,8 @@ public sealed partial class RecommendationEngine
         }
         foreach (var o in options.Where(o => o.Card.IsSkill && o.Fight is null && o.PowerGain is > 0).OrderByDescending(o => o.Score).Take(3).ToList())
         {
-            var gain = Blend(o, o.PowerGain!.Value, boardNow, skillsNow.Append(o.Card).ToList());
+            // 며칠 뒤 몫은 지금 승률에 안 나타나니 섞지 않고 그대로 더한다.
+            var gain = Blend(o, o.PowerGain!.Value - o.LaterGain, boardNow, WithSkill(skillsNow, o.Card)) + o.LaterGain;
             o.Score = Math.Round(o.Score + (gain - o.PowerGain.Value) / PowerPerPoint, 1);
             o.PowerGain = gain;
             changed = true;
@@ -788,7 +810,16 @@ public sealed partial class RecommendationEngine
         foreach (var o in options.Where(o => o.Card.IsItem && !o.ForTransform && o.Fight is null && o.PowerGain is > 0).OrderByDescending(o => o.Score).Take(3).ToList())
         {
             PlacementPlan plan;
-            snapshot.Stash.Add(o.Card);
+            // 가진 것과 합쳐지면 새 한 장이 아니라 등급이 오른 그 카드로 배치해 본다: 예전엔 꽉 찬 보드에 한 장 더 넣는 셈이라 "보드에 안 넣음"이 돼
+            // 1~6일차에 합칠 수 있는 카드를 43번 안 샀고 그중 41번이 전투력 +0 이었다(독사 지팡이 골드 +621 을 0점으로, 12-24 셀프 점검).
+            var merge = MergeResult(snapshot.Board.Where(c => c.IsItem), snapshot.Stash.Where(c => c.IsItem), o.Card);
+            var bought = merge?.Merged ?? o.Card;
+            var home = merge is { } m && snapshot.Board.Contains(m.Owned) ? snapshot.Board : snapshot.Stash;
+            var at = merge is { } mm ? home.IndexOf(mm.Owned) : -1;
+            if (at >= 0)
+                home[at] = bought;
+            else
+                snapshot.Stash.Add(bought);
             BattleSimulator.PositionFreeRandom = true;
             try
             {
@@ -797,11 +828,14 @@ public sealed partial class RecommendationEngine
             finally
             {
                 BattleSimulator.PositionFreeRandom = false;
-                snapshot.Stash.RemoveAt(snapshot.Stash.Count - 1);
+                if (at >= 0)
+                    home[at] = merge!.Value.Owned;
+                else
+                    snapshot.Stash.RemoveAt(snapshot.Stash.Count - 1);
             }
             var oldGain = o.PowerGain ?? 0;
             var extra = o.Score - oldGain / PowerPerPoint; // 과거 상대 승수 같은 덧점은 그대로 둔다.
-            if (!plan.Board.Any(p => ReferenceEquals(p.Card, o.Card)) && o.TargetPull >= 0.5)
+            if (!plan.Board.Any(p => ReferenceEquals(p.Card, bought)) && o.TargetPull >= 0.5)
             {
                 // 목표 빌드 재료면 배치엔 아직 안 들어가도 모아 둘 가치가 있다(사용자 "10일차는 결국 그쪽으로").
                 o.PowerGain = 0;
@@ -810,7 +844,7 @@ public sealed partial class RecommendationEngine
                 changed = true;
                 continue;
             }
-            if (!plan.Board.Any(p => ReferenceEquals(p.Card, o.Card)) && o.FreeWorth > 0)
+            if (!plan.Board.Any(p => ReferenceEquals(p.Card, bought)) && o.FreeWorth > 0)
             {
                 o.PowerGain = o.FreeWorth;
                 o.Score = Math.Round(o.FreeWorth / PowerPerPoint, 1);
@@ -818,7 +852,15 @@ public sealed partial class RecommendationEngine
                 changed = true;
                 continue;
             }
-            if (!plan.Board.Any(p => ReferenceEquals(p.Card, o.Card)))
+            if (!plan.Board.Any(p => ReferenceEquals(p.Card, bought)) && o.StashWorth > 0)
+            {
+                o.PowerGain = o.StashWorth;
+                o.Score = Math.Round(o.StashWorth / PowerPerPoint, 1);
+                o.Reasons = new[] { $"보관함에 두고 촉매 · 납을 받음 → 기대 전투력 +{o.StashWorth:0}" }.Concat(o.Reasons).ToList();
+                changed = true;
+                continue;
+            }
+            if (!plan.Board.Any(p => ReferenceEquals(p.Card, bought)))
             {
                 o.PowerGain = 0;
                 o.Score = Math.Round(Math.Min(0, extra), 1);
@@ -828,9 +870,10 @@ public sealed partial class RecommendationEngine
             }
             var after = (plan.Planned ?? plan.Current)?.Power ?? before.Value;
             var gain = Blend(o, after - before.Value, plan.Board.Select(p => p.Card).ToList(), skillsNow);
-            var outs = plan.ToStash.Where(c => !ReferenceEquals(c, o.Card)).Select(c => cardName(c.DisplayName)).ToList();
-            var ins = plan.FromStash.Where(c => !ReferenceEquals(c, o.Card)).Select(c => cardName(c.DisplayName)).ToList();
-            o.Partners = plan.FromStash.Where(c => !ReferenceEquals(c, o.Card) && c.Id is not null).Select(c => c.Id!).ToList();
+            var outs = plan.ToStash.Where(c => !ReferenceEquals(c, bought)).Select(c => cardName(c.DisplayName)).ToList();
+            var ins = plan.FromStash.Where(c => !ReferenceEquals(c, bought)).Select(c => cardName(c.DisplayName)).ToList();
+            o.Displaced = plan.ToStash.Where(c => !ReferenceEquals(c, bought) && c.Id is not null).Select(c => c.Id!).ToList();
+            o.Partners = plan.FromStash.Where(c => !ReferenceEquals(c, bought) && c.Id is not null).Select(c => c.Id!).ToList();
             if (Math.Abs(gain - oldGain) < 1 && outs.Count == 0 && ins.Count == 0)
                 continue;
             var how = (outs.Count > 0 ? $"{string.Join(", ", outs)} 빼고 " : "") + (ins.Count > 0 ? $"{string.Join(", ", ins)}와 함께 " : "") + "넣음";

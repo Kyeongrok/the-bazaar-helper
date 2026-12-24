@@ -493,6 +493,10 @@ public sealed class BattleLog
                 {
                     int Stat(string key) => card.Value.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetInt32() : 0;
                     var isMine = mine.TryGetValue(card.Name, out var myName);
+                    // 전투 중 변신으로 생긴 카드는 어느 보드에도 없는 id 다: 변신 카드를 가진 쪽 것으로 본다.
+                    // 예전엔 모두 상대 것으로 적어, 내 재활용 쓰레기통이 만든 물약 9병(피해 281 · 501 …)이 상대 피해가 됐다(12-23).
+                    if (!isMine && !theirs.ContainsKey(card.Name) && Transforms(record.Board) && !Transforms(record.Opponent?.Board))
+                        (isMine, myName) = (true, card.Name);
                     actual.Cards.Add(new BattleActualCard
                     {
                         Name = isMine ? myName : theirs.GetValueOrDefault(card.Name) ?? card.Name,
@@ -509,6 +513,10 @@ public sealed class BattleLog
             return null;
         }
     }
+
+    /// <summary>전투 중 아이템을 다른 아이템으로 바꾸는 카드가 보드에 있는지.</summary>
+    private bool Transforms(IEnumerable<BattleCard>? board) =>
+        board is not null && _simulator is not null && board.Any(c => c.Name is not null && _simulator.TransformsInCombat(c.Name));
 
     private void Write(BattleRecord record)
     {

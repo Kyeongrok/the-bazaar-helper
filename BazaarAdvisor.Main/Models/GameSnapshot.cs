@@ -114,6 +114,12 @@ public sealed class CardInfo
     /// </summary>
     [JsonIgnore] public Dictionary<string, double>? LiveBonus { get; set; }
 
+    /// <summary>
+    /// 이 카드에 새로 붙여 보는 종류(셀카 · 신비한 수정 …). 솥처럼 보드의 종류를 베끼는 카드는 Tags 에 남의 종류가 섞여 있어
+    /// 시뮬이 Tags 를 버리므로, 제 몫으로 붙은 것은 따로 알려 준다.
+    /// </summary>
+    [JsonIgnore] public List<string>? AddedTypes { get; set; }
+
     /// <summary>화면에 보여 줄 이름. 로컬라이즈 제목이 없으면 내부 이름.</summary>
     [JsonIgnore]
     public string DisplayName => !string.IsNullOrWhiteSpace(Name) ? Name! : InternalName ?? "(이름 없음)";

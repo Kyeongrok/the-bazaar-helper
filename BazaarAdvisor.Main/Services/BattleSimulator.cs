@@ -205,6 +205,9 @@ public sealed class BattleResult
     /// 무작위로 갈리는 전투 몇 개의 평균(기대값). 합계 · 초별 곡선 · 카드별 값은 평균, 사건 목록(사용 시각 · 제어 …)은
     /// 평균 전투력에 가장 가까운 한 판 것을 쓴다.
     /// </summary>
+    /// <summary>이 보드가 모래폭풍을 여는 시각(초). 여는 카드가 없으면 30.</summary>
+    public double StormAt { get; init; } = BattleSimulator.SandstormStart;
+
     public static BattleResult Average(IReadOnlyList<BattleResult> runs)
     {
         if (runs.Count == 1)
@@ -257,6 +260,7 @@ public sealed class BattleResult
             ReactsToEnemy = runs.Any(r => r.ReactsToEnemy),
             ReactsToHits = runs.Any(r => r.ReactsToHits),
             HitTimes = rep.HitTimes,
+            StormAt = runs.Average(r => r.StormAt),
             ReactsToHealth = runs.Any(r => r.ReactsToHealth),
             UseTimes = rep.UseTimes,
             UseFastest = rep.UseFastest,
@@ -348,6 +352,9 @@ public sealed class BattleSimulator
 {
     public const double Seconds = 30;
 
+    /// <summary>독 · 화상 극대화를 얼마나 칠지(0 안 침, 1 게임 그대로 2배).</summary>
+    internal static double StatusCrit = 0;
+
     /// <summary>플레이어 능력치에 넣는 가상 키: 이번 전투에서 받을 것으로 보는 피해(버티기 상한 계산용). 게임 속성이 아니다.</summary>
     public const string ExpectedIncomingKey = "ExpectedIncomingDamage";
 
@@ -382,9 +389,34 @@ public sealed class BattleSimulator
         return Convert.ToHexString(bytes, 0, 16);
     }
 
-    private static string CacheKey(List<CardInfo> board, List<CardInfo> skills, double seconds, CardInfo? upgrade,
-        IReadOnlyDictionary<string, int>? player, IReadOnlyDictionary<string, int>? opponent)
+    /// <summary>화면마다 바뀌지만 전투에는 거의 안 쓰이는 플레이어 수치. 이걸 읽는 카드가 있을 때만 저장된 결과를 나눈다.</summary>
+    private static readonly string[] s_idleStats = { "Gold", "Income", "Experience", "Prestige" };
+
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string[]> _readsStats = new();
+
+    /// <summary>이 카드들이 읽는 골드 · 수입 · 경험치 · 명성. 예전엔 늘 이름표에 넣어, 골드가 1만 바뀌어도
+    /// 같은 보드의 시뮬 1,600번을 처음부터 다시 돌았다(사용자 "연산을 왜이리 매번 많이하지", 12-24).</summary>
+    private HashSet<string> StatsRead(IEnumerable<CardInfo> cards)
     {
+        var read = new HashSet<string>();
+        foreach (var c in cards)
+            read.UnionWith(_readsStats.GetOrAdd((c.TemplateId ?? c.DisplayName ?? "") + "/" + c.Enchantment, _ =>
+            {
+                if ((_db.FindById(c.TemplateId) ?? _db.Find(c.DisplayName) ?? _db.Find(c.InternalName)) is not { } entry)
+                    return s_idleStats;
+                var data = FastJson.Of(entry);
+                var raw = string.Concat(new[] { data.Abilities, data.Auras, data.Enchantments }
+                    .Select(x => x is { ValueKind: not JsonValueKind.Undefined } e ? e.GetRawText() : ""));
+                // 등급 이름 "Gold" 와 섞이지 않게 능력치 자리만 본다.
+                return s_idleStats.Where(s => System.Text.RegularExpressions.Regex.IsMatch(raw, $"\"AttributeType\"\\s*:\\s*\"{s}\"")).ToArray();
+            }));
+        return read;
+    }
+
+    private string CacheKey(List<CardInfo> board, List<CardInfo> skills, double seconds, CardInfo? upgrade,
+        IReadOnlyDictionary<string, int>? player, IReadOnlyDictionary<string, int>? opponent, IReadOnlyList<CardInfo>? enemyCards = null)
+    {
+        var read = StatsRead(board.Concat(skills).Concat(upgrade is null ? Enumerable.Empty<CardInfo>() : new[] { upgrade }).Concat(enemyCards ?? Enumerable.Empty<CardInfo>()));
         var sb = new System.Text.StringBuilder();
         // 배율이 바뀌면(기록으로 다시 맞춤) 예전 결과를 쓰지 않는다.
         sb.Append(SimTuning.IncomingSlow).Append(',').Append(SimTuning.IncomingFreeze).Append(',').Append(SimTuning.OpponentItems).Append('|');
@@ -392,7 +424,7 @@ public sealed class BattleSimulator
         {
             sb.Append(c.TemplateId).Append('/').Append(c.Name).Append('/').Append(c.Tier).Append('/').Append(c.Enchantment)
               .Append('/').Append(c.Socket).Append('/').Append(c.Size).Append('/').Append(c.Type).Append('/').Append(c.InternalName)
-              .Append('/').Append(c.SellPrice).Append('/').Append(string.Join(",", c.Tags));
+              .Append('/').Append(c.SellPrice).Append('/').Append(string.Join(",", c.Tags)).Append('+').Append(string.Join(",", c.AddedTypes ?? new()));
             if (c.Attributes is { } a)
                 foreach (var (k, v) in a.OrderBy(x => x.Key, StringComparer.Ordinal))
                     sb.Append(k).Append('=').Append(v).Append(',');
@@ -411,7 +443,8 @@ public sealed class BattleSimulator
             sb.Append('|');
             if (d is not null)
                 foreach (var (k, v) in d.OrderBy(x => x.Key, StringComparer.Ordinal))
-                    sb.Append(k).Append('=').Append(v).Append(',');
+                    if (!s_idleStats.Contains(k) || read.Contains(k))
+                        sb.Append(k).Append('=').Append(v).Append(',');
         }
         return sb.ToString();
     }
@@ -499,6 +532,9 @@ public sealed class BattleSimulator
 
     [ThreadStatic] private static int? t_stove;
 
+    /// <summary>모래폭풍 시작(게임 모드 Base: 20초 + 카운트다운 10초).</summary>
+    internal const double SandstormStart = 30;
+
     /// <summary>화로 스킬이 있으면 지금 가열된 보드 아이템의 칸(왼쪽 칸). 화로가 비어 있거나 스킬이 없으면 null.</summary>
     public static int? StoveSocket(GameSnapshot snapshot)
     {
@@ -539,7 +575,7 @@ public sealed class BattleSimulator
         {
             var boardList = board.ToList();
             var skillList = skills.ToList();
-            var raw = new System.Text.StringBuilder(CacheKey(boardList, skillList, seconds, upgrade, player ?? t_player, opponent));
+            var raw = new System.Text.StringBuilder(CacheKey(boardList, skillList, seconds, upgrade, player ?? t_player, opponent, enemyCards));
             // 배치 비교 중엔 무작위 대상을 다르게(자리 무관 · 기대값) 계산한다: 같은 보드라도 다른 결과라 키를 나눈다.
             // 예전엔 이게 빠져, 선택지 예측(보통 방식)에서 저장한 "지금 보드"를 배치 비교가 그대로 써서
             // 지금 배치만 다른 방식으로 계산 → 자리만 바꿔도 "+353" 같은 가짜 이득(수술칼 ↔ 바실리스크 송곳니).
@@ -576,16 +612,20 @@ public sealed class BattleSimulator
         {
             var items = board.Where(c => c.IsItem || c.Type is null).ToList();
             var skillCards = skills.ToList();
-            Simulation Make(int variant) => new(_db, items, skillCards, upgrade, player ?? t_player, opponent)
+            Simulation Make(int variant, int spawn) => new(_db, items, skillCards, upgrade, player ?? t_player, opponent)
             {
                 Incoming = incoming, EnemyUses = enemyUses, EnemyFastest = enemyFastest, EnemyUseTags = enemyUseTags,
                 SelfHealth = selfHealth, EnemyHealth = enemyHealth, EnemyCards = enemyCards, EnemyHastes = enemyHastes, EnemyHits = enemyHits,
                 EnchantVariant = variant,
+                SpawnVariant = spawn,
             };
-            var first = Make(0);
+            // 상대와 붙여 볼 때는 상대마다 다른 순서 하나만: 상대 40명을 평균하면 고르게 섞이고, 네 번씩 돌리면 분석이 네 배로 느려진다.
+            var fight = enemyCards is { Count: > 0 };
+            var first = Make(0, fight ? (enemyCards!.Count + (opponent?.GetValueOrDefault("HealthMax") ?? 0) / 10) % 4 : 0);
             // 전투 시작 무작위 인챈트(네온사인): 붙을 수 있는 인챈트를 차례로 돌려 본 결과의 평균(기대값).
             // 예전엔 "인챈트가 붙었다"만 세고 효과(흑요석 피해 · 가열 화상 …)는 빼서 네온사인이 낮게 나왔다(사용자 요청).
-            var variants = first.RandomEnchantVariants;
+            var (enchants, spawns) = (first.RandomEnchantVariants, fight ? 1 : first.SpawnVariants);
+            var variants = Math.Max(enchants, spawns);
             BattleResult result;
             if (variants <= 1)
                 result = first.Execute(seconds);
@@ -593,7 +633,7 @@ public sealed class BattleSimulator
             {
                 var runs = new List<BattleResult> { first.Execute(seconds) };
                 for (var v = 1; v < variants; v++)
-                    runs.Add(Make(v).Execute(seconds));
+                    runs.Add(Make(enchants > 1 ? v % enchants : 0, spawns > 1 ? v % spawns : first.SpawnVariant).Execute(seconds));
                 result = BattleResult.Average(runs);
             }
             {
@@ -634,6 +674,20 @@ public sealed class BattleSimulator
         }
     }
 
+    /// <summary>무기가 아닌데 하는 일이 모두 무기(흡혈 무기 포함)에만 듣는 카드인지.</summary>
+    public bool OnlyForWeapons(CardInfo card) =>
+        (_db.FindById(card.TemplateId) ?? _db.Find(card.DisplayName)) is { } entry && !entry.AllTags.Contains("Weapon") &&
+        FastJson.Of(entry).Abilities is { ValueKind: JsonValueKind.Object } abilities && abilities.EnumerateObject().Any() &&
+        abilities.EnumerateObject().All(p => p.Value.GetRawText() is var raw && (raw.Contains("\"Weapon\"") || raw.Contains("\"Lifesteal\"")));
+
+    /// <summary>테스트용: 변신 후보 순서.</summary>
+    internal static int SpawnIndex(int turn, int count, int variant) => Simulation.SpawnIndex(turn, count, variant);
+
+    /// <summary>전투 중 아이템을 무작위로 바꾸는 카드인지(물약 물약 · 재활용 쓰레기통).</summary>
+    public bool TransformsInCombat(string name) =>
+        _db.Find(name) is { } entry && FastJson.Of(entry).Abilities is { ValueKind: JsonValueKind.Object } abilities &&
+        abilities.EnumerateObject().Any(p => Simulation.IsCombatTransform(p.Value));
+
     /// <summary>고르면 아이템을 영구 강화하는 이벤트 선택지인지(예: "방어막 아이템 +20 방어막").</summary>
     public bool IsUpgrade(CardInfo card)
     {
@@ -664,7 +718,7 @@ public sealed class BattleSimulator
         public HashSet<string> Tags { get; } = new(StringComparer.OrdinalIgnoreCase);
         /// <summary>전투에 보이는 종류(무기 · 기술 · 음식 …): 데이터 + 게임이 보낸 카드 태그(런 중 얻은 종류) + 오라로 얻은 종류.</summary>
         public HashSet<string> ExtraTypes { get; } = new();
-        public IEnumerable<string> Types => (CopiesBoardTypes ? Entry.Tags : Entry.Tags.Concat(Info.Tags)).Concat(ExtraTypes).Distinct();
+        public IEnumerable<string> Types => (CopiesBoardTypes ? Entry.Tags : Entry.Tags.Concat(Info.Tags)).Concat(Info.AddedTypes ?? Enumerable.Empty<string>()).Concat(ExtraTypes).Distinct();
 
         /// <summary>
         /// 보드 아이템의 종류를 얻는 카드(사냥꾼의 썰매 "내 아이템들의 종류를 가짐"): 게임이 보낸 태그엔 지금 보드에서 복사한 종류가 이미 들어 있어
@@ -1078,6 +1132,7 @@ public sealed class BattleSimulator
                     var alive = _board.Where(u => !u.Disabled && u.Attr("DestroyImmunity") <= 0 && (sizes is null || sizes.Contains(u.Info.Size ?? u.Entry.Size))).ToList();
                     foreach (var u in alive.Skip(turn % Math.Max(1, alive.Count)).Concat(alive).Distinct().Take(Math.Max(1, e.Count)).ToList())
                     {
+                        FireTrigger("TTriggerOnBeforeCardDestroyed", u, 0);
                         u.Disabled = true;
                         FireTrigger("TTriggerOnCardDestroyed", u, 0);
                     }
@@ -1193,20 +1248,39 @@ public sealed class BattleSimulator
         }
         private int _spawnTurn;
 
+        /// <summary>몇 번째 변신 순서로 돌릴지(Run 이 0 … SpawnVariants-1 을 돌려 평균).</summary>
+        public int SpawnVariant { get; init; }
+
+        private static readonly int SpawnVariantCount = int.TryParse(Environment.GetEnvironmentVariable("SPAWNV"), out var sv) ? sv : 4;
+
+        /// <summary>전투 중 무작위 아이템으로 바뀌는 카드(물약 물약 · 재활용 쓰레기통)가 있으면 여러 순서를 평균한다.</summary>
+        public int SpawnVariants => _all.Any(u => u.Abilities.Any(IsCombatTransform)) ? SpawnVariantCount : 1;
+
+        internal static bool IsCombatTransform(JsonElement ability) =>
+            ability.TryProp("Action", out var act) && act.ValueKind == JsonValueKind.Object && Str(act, "$type") == "TActionCardTransform" &&
+            TriggerType(ability) is "TTriggerOnCardFired" or "TTriggerOnItemUsed" or "TTriggerOnFightStarted";
+
         /// <summary>
-        /// 전투 중 변신(포션 포션 "물약 N개로 바뀐다"): 이 아이템을 끄고 그 자리에 조건에 맞는 아이템 N개를 넣는다.
-        /// 무엇이 나올지는 무작위라 후보를 차례로 돌려 고른다(같은 입력엔 같은 결과).
+        /// turn 번째로 나올 후보. 간격은 후보 수와 서로소라 한 바퀴에 모든 후보가 한 번씩 나온다. 예전엔 늘 7칸씩 건너
+        /// 물약 21개 가운데 3개만 되풀이했다(재활용 쓰레기통 보드가 약한 물약만 돌려 써 전투력이 낮게 나옴, 12-23).
         /// </summary>
-        private void TransformInCombat(JsonElement action, Unit owner, Unit source)
+        internal static int SpawnIndex(int turn, int count, int variant)
         {
-            if (owner.IsSkill || owner.Index < 0 || owner.Disabled ||
-                !action.TryProp("SpawnContext", out var spawn) || spawn.ValueKind != JsonValueKind.Object ||
-                !spawn.TryProp("Groups", out var groups) || groups.ValueKind != JsonValueKind.Array)
-                return;
-            var count = spawn.TryProp("Limit", out var lim) && lim.ValueKind == JsonValueKind.Object
-                ? (int)Math.Round(Resolve(lim, owner, source)) : 1;
-            if (count <= 0)
-                return;
+            static int Gcd(int a, int b) => b == 0 ? a : Gcd(b, a % b);
+            var step = 7;
+            while (Gcd(step, count) != 1)
+                step++;
+            return (int)(((long)turn * step + (long)variant * count / SpawnVariantCount) % count);
+        }
+
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ICardDatabase, System.Collections.Concurrent.ConcurrentDictionary<string, List<CardEntry>>> s_spawnPools = new();
+
+        /// <summary>변신으로 나올 수 있는 카드들. 물약이 바뀔 때마다 카드 전체를 훑으면 물약 보드 분석이 20초를 넘어(12-23) 조건마다 한 번만 찾는다.</summary>
+        private static List<CardEntry> SpawnPool(ICardDatabase db, JsonElement groups) =>
+            s_spawnPools.GetOrCreateValue(db).GetOrAdd(groups.GetRawText(), _ => FindSpawnPool(db, groups));
+
+        private static List<CardEntry> FindSpawnPool(ICardDatabase db, JsonElement groups)
+        {
             var constraints = groups.EnumerateArray().FirstOrDefault().GetRawText();
             var sizes = new[] { "Small", "Medium", "Large" }.Where(z => constraints.Contains($"\"{z}\"")).ToList();
             var tags = new List<string>();
@@ -1232,13 +1306,31 @@ public sealed class BattleSimulator
             var ids = groups.EnumerateArray().Where(g => g.ValueKind == JsonValueKind.Object).SelectMany(g => Items(g, "Filters"))
                 .Where(f => f.ValueKind == JsonValueKind.Object).SelectMany(f => Items(f, "Ids")).Select(x => x.GetString()).ToHashSet();
             var pool = ids.Count > 0
-                ? _sdb.All.Where(e => e.Type == "Item" && ids.Contains(e.Id)).ToList()
-                : _sdb.All
+                ? db.All.Where(e => e.Type == "Item" && ids.Contains(e.Id)).ToList()
+                : db.All
                 .Where(e => e.Type == "Item" && e.StartingTier != "Legendary" && (sizes.Count == 0 || sizes.Contains(e.Size ?? "")) &&
-                            tags.All(t => e.AllTags.Contains(t)) && !notTags.Any(t => e.AllTags.Contains(t)) && e.Id != owner.Entry.Id)
+                            tags.All(t => e.AllTags.Contains(t)) && !notTags.Any(t => e.AllTags.Contains(t)))
                 .OrderBy(e => e.Id)
                 .ToList();
-            if (pool.Count == 0)
+            return pool;
+        }
+
+        /// <summary>
+        /// 전투 중 변신(포션 포션 "물약 N개로 바뀐다"): 이 아이템을 끄고 그 자리에 조건에 맞는 아이템 N개를 넣는다.
+        /// 무엇이 나올지는 무작위라 후보를 차례로 돌려 고른다(같은 입력엔 같은 결과).
+        /// </summary>
+        private void TransformInCombat(JsonElement action, Unit owner, Unit source)
+        {
+            if (owner.IsSkill || owner.Index < 0 || owner.Disabled ||
+                !action.TryProp("SpawnContext", out var spawn) || spawn.ValueKind != JsonValueKind.Object ||
+                !spawn.TryProp("Groups", out var groups) || groups.ValueKind != JsonValueKind.Array)
+                return;
+            var count = spawn.TryProp("Limit", out var lim) && lim.ValueKind == JsonValueKind.Object
+                ? (int)Math.Round(Resolve(lim, owner, source)) : 1;
+            if (count <= 0)
+                return;
+            var pool = SpawnPool(_sdb, groups);
+            if (pool.Count == 0 || pool.Count == 1 && pool[0].Id == owner.Entry.Id)
                 return;
             owner.Disabled = true;
             var at = _board.IndexOf(owner);
@@ -1247,7 +1339,12 @@ public sealed class BattleSimulator
             var arrived = new List<Unit>();
             for (var i = 0; i < count; i++)
             {
-                var e = pool[(_spawnTurn++ * 7 + i) % pool.Count];
+                // 자기 자신은 안 나온다: 후보에서 미리 빼면 처음 물약이 무엇이냐에 따라 뒤의 순서가 통째로 달라져,
+                // 효과가 없는 룬 물약(무기 없음)이 수면 물약보다 전투력 +967 로 나왔다(12-23). 걸리면 그 한 번만 다른 것으로 바꾸고 뒤 순서는 그대로 둔다.
+                var turn = _spawnTurn++;
+                var e = pool[SpawnIndex(turn, pool.Count, SpawnVariant)];
+                if (e.Id == owner.Entry.Id)
+                    e = pool[SpawnIndex(turn + pool.Count / 2, pool.Count, SpawnVariant)];
                 // 바뀐 것은 원래 등급을 따르되 그 카드에 없는 등급이면 가장 가까운 아래 등급(물약은 실버부터인 것도 있다).
                 var tier = owner.Info.Tier ?? "Bronze";
                 var ti = Array.IndexOf(CardEntry.TierOrder, tier);
@@ -1270,7 +1367,11 @@ public sealed class BattleSimulator
                 _board[k].Index = k;
             _damagedReactions = _selfLoss = _enemyLoss = null; // 새 카드의 반응도 보게.
             foreach (var unit in arrived)
+            {
                 ApplyAurasOnArrival(unit);
+                // 최대 탄약을 늘리는 스킬(포수 · 비축)까지 붙인 뒤 채운다. 예전엔 붙이기 전 값으로 채워 "물약 물약"에서 나온 물약은 늘 한 번만 썼다.
+                SetAmmo(unit, unit.Attr("AmmoMax"));
+            }
             RefreshDynamicAuras();
             RefreshFlyingAuras();
         }
@@ -1366,6 +1467,8 @@ public sealed class BattleSimulator
                 !(Str(src, "TargetSection") ?? "").Contains("Stash"));
             if (!unit.CopiesBoardTypes)
                 unit.Tags.UnionWith(card.Tags);
+            if (card.AddedTypes is { } added)
+                unit.Tags.UnionWith(added);
             unit.Tags.UnionWith(entry.AllTags);
             // 가치(판매가)는 게임 값으로 시작한다: 런 중에 쌓인 가치(주판 · 가보 · 협찬 의류 · 광고판처럼 가치만큼 보호막)를 기본값으로 두면
             // 보호막이 크게 모자람(08:51 Kwispyboi 실제 96,564 vs 시뮬 34,765). 오라 전에 넣어야 "가치 × k" 오라와 "가장 낮은 가치" 대상이
@@ -1496,6 +1599,11 @@ public sealed class BattleSimulator
             double nextPoison = 1, nextBurn = 0.5, nextSample = 1;
             _end = seconds;
             var sandstorm = false;
+            // 템포 카드(템포 · 템포 참조 태그 또는 템포 비용)가 하나라도 있으면 1초마다 템포가 1씩 저절로 찬다. 게임 데이터 "Base Tempo Gain
+            // Cooldown Effect": 템포 카드가 없는 플레이어만 막는다. 기록: 카드로 얻은 것보다 많이 쓴 전투가 172건 중 58건(많아야 초당 1),
+            // 아케이드 기계 다중(10마다 +1)도 "카드 획득 + 초"와 13건 중 10건 일치(12-24).
+            var tempoUser = _all.Any(u => u.Tags.Contains("Tempo") || u.Tags.Contains("TempoReference") || u.Attr("TempoCost") > 0);
+            double nextTempo = 1;
             for (var time = Step; time <= seconds + 1e-9; time += Step)
             {
                 _time = time;
@@ -1507,13 +1615,18 @@ public sealed class BattleSimulator
                 ApplyEnemyHits(time);
                 if (_enraged && time + 1e-9 >= _enragedUntil)
                     EndEnrage();
+                if (tempoUser && time + 1e-9 >= nextTempo)
+                {
+                    nextTempo += 1;
+                    GainTempo(1, 0);
+                }
                 // 지난 프레임까지 걸린 독 · 화상으로 "중독이면" 오라를 켠다(같은 프레임에 쓰는 아이템은 아직 못 받는다).
                 if (_statusAuras.Count > 0)
                     ApplyStatusAuras();
                 if (_versusAuras.Count > 0)
                     ApplyVersusAuras();
                 // 모래폭풍이 시작될 때(30초, 버텨내기 …).
-                if (!sandstorm && time + 1e-9 >= SandstormStart)
+                if (!sandstorm && time + 1e-9 >= _stormAt)
                 {
                     sandstorm = true;
                     if ((_board.FirstOrDefault() ?? _all.FirstOrDefault()) is { } anyone)
@@ -1647,6 +1760,7 @@ public sealed class BattleSimulator
                 ControlEvents = _controlEvents.ToList(),
                 UseTimes = _useTimes.ToList(),
                 HitTimes = _hitTimes,
+                StormAt = _stormAt,
                 ReactsToHits = _all.Any(u => u.Abilities.Any(IsDamagedReaction)),
                 UseFastest = _useFastest.ToList(),
                 UseTags = _useTags.ToList(),
@@ -1661,6 +1775,8 @@ public sealed class BattleSimulator
         }
 
         /// <summary>극대화 기대 배율: 극대화하면 2배(GameRules.CritPercentMultiplier 200%)이므로 1 + 확률.</summary>
+        private static double StatusCritFactor(Unit owner, bool use) => 1 + (CritFactor(owner, use) - 1) * StatusCrit;
+
         private static double CritFactor(Unit owner, bool use) =>
             use ? 1 + Math.Clamp(owner.Attr("CritChance"), 0, 100) / 100.0 : 1;
 
@@ -1702,8 +1818,8 @@ public sealed class BattleSimulator
         private int _forcing;
         private double _time, _end;
 
-        /// <summary>모래폭풍 시작(게임 모드 Base: 20초 + 카운트다운 10초).</summary>
-        private const double SandstormStart = 30;
+        /// <summary>병에 담긴 토네이도가 연 모래폭풍 시각. 안 열었으면 30초.</summary>
+        private double _stormAt = SandstormStart;
         private readonly List<(double, double, double)> _guards = new();
 
         /// <summary>버티기 상한: 내 최대 체력(모르면 500).</summary>
@@ -1756,6 +1872,18 @@ public sealed class BattleSimulator
                 }
             foreach (var (ability, unit) in ready)
                 Execute(ability, unit, unit, depth + 1);
+        }
+
+        private void GainTempo(double gain, int depth)
+        {
+            _tempo += gain;
+            Add("템포", gain);
+            if (gain > 0)
+            {
+                _lastChange = gain;
+                PlayerGained("Tempo", depth);
+            }
+            RefreshDynamicAuras();
         }
 
         private const double BurnDecay = 0.03;
@@ -2081,7 +2209,7 @@ public sealed class BattleSimulator
                 if (live.TryGetValue("CooldownMax", out var cd) && conditional.Contains("FlatCooldownReduction") &&
                     live.TryGetValue("FlatCooldownReduction", out var liveFlat))
                     cd += (int)Math.Max(0, liveFlat - unit.Attr("FlatCooldownReduction"));
-                if (cd > 0 && unit.Attr("CooldownMax") > 0 && cd < unit.Cooldown - 0.5)
+                if (cd > 0 && unit.Attr("CooldownMax") > 0 && cd < unit.Cooldown - 1.5) // 게임은 퍼센트 감소를 버림해 1ms 짧다(5000 × 0.95 = 4749)
                 {
                     var keep = 1 - Math.Clamp(unit.Attr("PercentCooldownReduction"), 0, 90) / 100.0;
                     bonus["CooldownMax"] = (cd - unit.Cooldown) / Math.Max(0.1, keep);
@@ -2090,6 +2218,17 @@ public sealed class BattleSimulator
             }
             if (s_settleLive)
                 SettleLive();
+            // 자리 덕분에 스킬이 붙여 준 태그(무임승차 "맨 오른쪽 아이템은 탈것 · 탈것 대기 −5%")는 게임이 보낸 카드 태그에 이미 섞여 있다:
+            // 떼지 않으면 카드를 옮겨도 남아, 두 배치가 서로 상대 쪽이 더 세다고 나와 자동 진행이 자리를 끝없이 맞바꿨다(12-24 9판 6일차).
+            // 새 배치에서 받을 카드에는 오라가 다시 붙인다. 목록은 새로 만들어 바꾼다(다른 스레드가 읽는 중일 수 있음).
+            foreach (var (target, given) in _auraTags)
+            {
+                if (target.Info.Section == "Stash")
+                    continue;
+                var own = target.Info.Tags.Where(x => !given.Contains(x) || target.Entry.AllTags.Contains(x)).ToList();
+                if (own.Count < target.Info.Tags.Count)
+                    target.Info.Tags = own;
+            }
         }
 
         private static readonly bool s_settleLive = Environment.GetEnvironmentVariable("SETTLEOFF") is null;
@@ -2133,6 +2272,9 @@ public sealed class BattleSimulator
             }
         }
 
+        /// <summary>지금 배치에서 태그 오라가 붙여 준 태그(대상 · 태그).</summary>
+        private readonly List<(Unit Target, List<string> Tags)> _auraTags = new();
+
         private void ApplyAuras()
         {
             // 태그를 붙이는 오라(원시 핵 "인접 아이템은 유물" …)를 먼저: 다른 오라 · 효과의 태그 조건이 이것을 본다.
@@ -2146,6 +2288,8 @@ public sealed class BattleSimulator
                     var newTags = Items(tagAction, "Tags").Select(x => x.GetString() ?? "").Where(x => x.Length > 0).ToList();
                     foreach (var target in Targets(tagAction, owner, owner, 99).ToList())
                     {
+                        if (!target.IsSkill)
+                            _auraTags.Add((target, newTags));
                         target.Tags.UnionWith(newTags);
                         target.ExtraTypes.UnionWith(newTags);
                     }
@@ -2322,6 +2466,11 @@ public sealed class BattleSimulator
             if (_all.Any(u => u.Abilities.Any(a => a.TryProp("Action", out var ra) && ra.ValueKind == JsonValueKind.Object &&
                                                    Str(ra, "$type") == "TActionPlayerRegenApply" && !TargetsOpponent(ra))))
                 _changing.Add("HealthRegen");
+            // 최대 체력을 늘리는 카드가 있으면 "최대 체력의 몇 %" 오라가 따라 큰다: 돌격 인장 · 야생 곰(곰 가면 "격노하면 최대 체력 +2000")이
+            // 실제 1,891 · 946 인데 시작 체력으로만 1,066 · 534 로 계산해 진 싸움을 이긴다고 했다(12-24 16판 11일차).
+            if (_all.Any(u => u.Abilities.Any(a => a.TryProp("Action", out var ha) && ha.ValueKind == JsonValueKind.Object &&
+                                                   Str(ha, "$type") == "TActionPlayerModifyAttribute" && Str(ha, "AttributeType") == "HealthMax" && !TargetsOpponent(ha))))
+                _changing.Add("HealthMax");
             // 시간마다 바뀌는 값(걸린 감속 합 …)에 기대는 오라가 바꾸는 속성, 그 속성에 기대는 오라가 바꾸는 속성 …도 바뀌는 속성
             // (괴물 구슬: 감속 합 → Custom_0 → Custom_1 → 피해).
             var auraList = _all.SelectMany(u => u.Auras).Where(a => a.TryProp("Action", out var x) && x.ValueKind == JsonValueKind.Object)
@@ -2372,6 +2521,9 @@ public sealed class BattleSimulator
 
         private readonly List<(Unit Owner, JsonElement Action, double Applied)> _statusRegens = new();
 
+        /// <summary>전투 중 늘어난 내 최대 체력.</summary>
+        private double _healthGain;
+
         // 지금 남은 내 보호막(스파이크 방패 · 역장 "보호막만큼 피해"). 상대가 깎는 몫은 알 수 없어 초마다 일정 비율로 준다고 본다.
         // 전에는 능력치 표의 시작 보호막(0)만 봐서 스파이크 방패 7판 실제 14,996 을 348 로 계산했다(12-23).
         private double _selfShield, _shieldAt;
@@ -2397,6 +2549,8 @@ public sealed class BattleSimulator
                 return true;
             if (raw.Contains("TReferenceValuePlayerAttribute") && raw.Contains("\"HealthRegen\"") && Changing().Contains("HealthRegen"))
                 return true;
+            if (raw.Contains("TReferenceValuePlayerAttribute") && raw.Contains("\"HealthMax\"") && Changing().Contains("HealthMax"))
+                return true;
             if (raw.Contains("TReferenceValuePlayerAttribute") && raw.Contains("\"Shield\""))
             {
                 _timeDependentAuras = true;
@@ -2404,6 +2558,12 @@ public sealed class BattleSimulator
             }
             if (ReadsStatus(raw))
                 return true;
+            // 가속 · 감속 · 빙결된 아이템 수(바이올린 활 "가속된 아이템 하나당 피해 100")는 시간마다 바뀐다: 예전엔 처음 값 그대로라 실제 3,254 를 66 으로 봤다.
+            if (System.Text.RegularExpressions.Regex.IsMatch(raw, @"""Attribute""\s*:\s*""(Haste|Slow|Freeze)"""))
+            {
+                _timeDependentAuras = true;
+                return true;
+            }
             // 걸린 감속 · 빙결 합(괴물 구슬)은 시간마다 바뀐다: 쓸 때마다 다시 계산.
             if (raw.Contains("TReferenceValueCardAttributeAggregate"))
             {
@@ -2612,6 +2772,8 @@ public sealed class BattleSimulator
             }
             for (var i = 0; i < maxCasts; i++)
             {
+                if (i > 0)
+                    FireTrigger("TTriggerOnBeforeItemUsed", source, 0);
                 foreach (var (ability, unit) in ready)
                 {
                     var own = ReferenceEquals(unit, source) && TriggerType(ability) == "TTriggerOnCardFired";
@@ -2668,6 +2830,9 @@ public sealed class BattleSimulator
                     continue;
                 var name = source.Info.DisplayName ?? "?";
                 _casts[name] = _casts.GetValueOrDefault(name) + 1;
+                // "아이템을 쓰기 전에"도 시전마다 걸린다: 개구리 골짜기 "친구를 쓰면 회복 · 독"이 사냥꾼의 썰매(다중 11) 옆에서
+                // 실제 38번(독 304 = 8 × 38), 한 번씩만 걸던 때 13번 — 회복 · 보호막 2만을 5천으로 봤다(12-24 13판 11일차 패배).
+                FireTrigger("TTriggerOnBeforeItemUsed", source, 0);
                 foreach (var (ability, unit) in ready)
                 {
                     if (unit.Disabled)
@@ -2762,6 +2927,9 @@ public sealed class BattleSimulator
             return ready;
         }
 
+        /// <summary>지금 내 아이템을 부수고 있는 카드(상대가 부수면 null).</summary>
+        private Unit? _destroyer;
+
         /// <summary>카드가 한 일(피해 · 독 · 극대화 …)에 반응하는 능력을 모두 발동한다. Subject 가 그 카드를 가리켜야 한다.</summary>
         /// <param name="affected">그 행동을 받은 카드들. 트리거 Target 이 "이 카드"면(열 창 "이것을 가속하면") 여기 들어 있어야 발동한다.</param>
         private void FireTrigger(string triggerName, Unit performer, int depth, bool? onSelf = null, IReadOnlyCollection<Unit>? affected = null)
@@ -2778,6 +2946,11 @@ public sealed class BattleSimulator
                     if (TriggerType(ability) != triggerName)
                         continue;
                     if (!SubjectMatches(ability, unit, performer, defaultSelf: false) || !Prerequisites(ability, unit))
+                        continue;
+                    // "이 아이템이 파괴하면"(트랙터 빔 …, 트리거 Source = 자신)은 부순 것이 자기일 때만.
+                    if (triggerName is "TTriggerOnBeforeCardDestroyed" or "TTriggerOnCardDestroyed" && _destroyer != unit &&
+                        ability.TryProp("Trigger", out var dtr) && dtr.TryProp("Source", out var by) &&
+                        by.ValueKind == JsonValueKind.Object && Str(by, "$type") == "TTargetCardSelf")
                         continue;
                     if (onSelf is { } self && ability.TryProp("Trigger", out var trig) &&
                         trig.TryProp("Target", out var who) && who.ValueKind == JsonValueKind.Object &&
@@ -2829,6 +3002,10 @@ public sealed class BattleSimulator
             }
             if (ready is null)
                 return;
+            // 반응도 게임 규칙(Priority)대로: 곰 가면 "격노하면 최대 체력 +2000"(High)이 돌격 인장 "격노하면 최대 체력의 20% 피해"(Low)보다 먼저다.
+            // 놓인 순서대로 하던 때 1,066(실제 1,891 · 지금 1,892). 652판에서 바뀐 카드 피해 오차 11,629 → 8,206.
+            if (ready.Count > 1)
+                ready = ready.OrderByDescending(x => PriorityOf(x.Ability)).ToList();
             foreach (var (ability, unit) in ready)
             {
                 // "이 전투에서 처음 …할 때"(Into the Void: 자기 Custom_0 == 0)는 앞의 반응이 이미 표시했으면 다시 걸리지 않는다:
@@ -2876,7 +3053,9 @@ public sealed class BattleSimulator
                     kept++;
                     continue;
                 }
-                if (d.Owner.Disabled)
+                // "파괴될 때" 효과(붐붐 봇 · 폭죽 · 화염 폭탄 …)는 한 프레임 뒤 자기가 이미 꺼진 다음에 나간다: 같이 버리면
+                // 붐붐 봇 피해가 늘 0이었다(실제 기록 8판 중 6판에 피해, 12-24 02:17 은 2회 480).
+                if (d.Owner.Disabled && TriggerType(d.Ability) != "TTriggerOnBeforeCardDestroyed")
                     continue;
                 var saved = _triggerAffected;
                 _triggerAffected = d.Affected;
@@ -2933,16 +3112,9 @@ public sealed class BattleSimulator
                     if (!TargetsOpponent(action))
                     {
                         var gain = Value(action, owner, source);
-                        _tempo += gain;
-                        Add("템포", gain);
                         // "템포를 얻을 때"(아케이드 기계 "템포 10마다 다중 시전 +1", 백업 댄서 "템포를 얻으면 치유 · 보호막 +"):
                         // 예전엔 안 걸려 10:22 SZXS 아케이드 기계 실제 8 vs 시뮬 3.
-                        if (gain > 0)
-                        {
-                            _lastChange = gain;
-                            PlayerGained("Tempo", depth);
-                        }
-                        RefreshDynamicAuras();
+                        GainTempo(gain, depth);
                     }
                     return;
                 case "TActionAnd":
@@ -2971,16 +3143,22 @@ public sealed class BattleSimulator
                     }
                     else
                     {
-                        foreach (var target in Targets(action, owner, source).Where(t => !t.Disabled).ToList())
+                        // "오른쪽 다음 아이템 하나 파괴"(트랙터 빔)는 데이터에 "오른쪽 전부" + DisableTargets 1 로 적혀 있다: 켜진 것 중 앞에서 그 수만.
+                        // 예전엔 다 부숴 2회 피해가 1050(실제 300)이었다.
+                        var limit = owner.Attr("DisableTargets") is > 0 and var dn ? (int)dn : int.MaxValue;
+                        foreach (var target in Targets(action, owner, source).Where(t => !t.Disabled).Take(limit).ToList())
                         {
+                            _destroyer = owner;
                             // "파괴되기 전에"(보안 담요 …) 반응은 아직 켜져 있을 때, "무력화되면"(수리 …) 반응은 꺼진 뒤 다른 카드가.
-                            if (type == "TActionCardDestroy")
-                                FireTrigger("TTriggerOnBeforeCardDestroyed", target, depth);
+                            // "이 아이템 파괴"(폭죽 · 섬광탄 · 격리실 …)는 데이터에 끄기(Disable)로 적혀 있지만 게임에선 파괴다: 실제 기록의 에너지 전이
+                            // "아이템을 파괴할 때"가 폭죽 2 + 섬광탄 1 = 3번 걸렸고, 폭죽의 "파괴될 때 피해"도 들어갔다(12-24 셀프 점검).
+                            FireTrigger("TTriggerOnBeforeCardDestroyed", target, depth);
                             target.Disabled = true;
-                            FireTrigger(type == "TActionCardDestroy" ? "TTriggerOnCardDestroyed" : "TTriggerOnCardDisabled", target, depth);
+                            FireTrigger("TTriggerOnCardDestroyed", target, depth);
+                            _destroyer = null;
+                            FireTrigger("TTriggerOnCardDisabled", target, depth);
                             // 내 아이템을 부숴도 "아이템을 파괴했을 때"(Void Render)는 걸린다(Into the Void "양쪽 보드에서 하나씩 파괴").
-                            if (target != owner)
-                                Performed(owner, "Destruction", depth);
+                            Performed(owner, "Destruction", depth);
                         }
                     }
                     return;
@@ -3013,6 +3191,9 @@ public sealed class BattleSimulator
                     if (attr == "HealthMax" && v > 0)
                     {
                         Add("회복", v);
+                        _healthGain += v;
+                        if (_dynamicAuras.Count > 0 && _dynamicDeps.Contains("HealthMax"))
+                            RefreshDynamicAuras();
                         Performed(owner, "Heal", depth);
                     }
                     return;
@@ -3073,8 +3254,8 @@ public sealed class BattleSimulator
                 case "TActionPlayerPoisonApply":
                 {
                     // 독 · 화상도 게임에서는 극대화한다(12-23 용의 혀 3회 독 30+40+50 에 극대화 50 = 실제 170). 하지만 기대 배율을 곱하면
-                    // 과거 670판 승패가 613 → 607 로 나빠져 아직 넣지 않았다(다른 과대 요인과 함께 맞춰야 함).
-                    var v = Value(action, owner, source);
+                    // 과거 전투 승패가 나빠져 아직 넣지 않았다(StatusCrit 0): 670판 613 → 607, 12-24 다시 재도 493판 426 → 421(다른 과대 요인과 함께 맞춰야 함).
+                    var v = Value(action, owner, source) * StatusCritFactor(owner, use);
                     var toOpponent = TargetsOpponent(action);
                     if (toOpponent)
                     {
@@ -3093,7 +3274,7 @@ public sealed class BattleSimulator
                 }
                 case "TActionPlayerBurnApply":
                 {
-                    var v = Value(action, owner, source);
+                    var v = Value(action, owner, source) * StatusCritFactor(owner, use);
                     _oppBurn += v;
                     StatusChanged(burn: true);
                     Add("화상", v);
@@ -3283,6 +3464,9 @@ public sealed class BattleSimulator
                     }
                     return;
                 }
+                case "TActionCardBeginSandstorm":
+                    _stormAt = Math.Min(_stormAt, _time);
+                    return;
                 case "TActionCardEnchantRandom":
                     return; // 전투 시작 전에 EnchantAtStart 가 붙였다.
                 case "TActionCardTransform":
@@ -3492,6 +3676,7 @@ public sealed class BattleSimulator
                     result = !opponent && attr == "Tempo" ? _tempo
                         : !opponent && attr == "HealthRegen" && _running ? _playerRegen + _selfRegen
                         : !opponent && attr == "Shield" && _running ? ShieldNow()
+                        : !opponent && attr == "HealthMax" && _running && _healthGain > 0 && stats is not null && stats.TryGetValue(attr, out var baseMax) ? baseMax + _healthGain
                         // 걸린 독 · 화상은 전투 중 쌓인다: 능력치 표에 없어 늘 0 으로 보던 때, 리치의 엑토플라즘("상대 독의 3배만큼 회복")
                         // 실제 회복 780 을 0 으로 계산해 진 싸움을 이긴다고 했다.
                         : _running && attr == "Poison" ? (opponent ? _oppPoison : _selfPoison)
@@ -3674,7 +3859,15 @@ public sealed class BattleSimulator
             Math.Max(0, 1 - unit.Attr(freeze ? "PercentFreezeReduction" : "PercentSlowReduction") / 100.0);
 
         private static double Effective(Unit unit, string attr) =>
-            attr == "CooldownMax" && unit.Attr("CooldownMax") > 0 ? unit.Cooldown : unit.Attr(attr);
+            attr switch
+            {
+                "CooldownMax" when unit.Attr("CooldownMax") > 0 => unit.Cooldown,
+                // 지금 걸려 있는 남은 시간(ms).
+                "Haste" => unit.HasteLeft * 1000,
+                "Slow" => unit.SlowLeft * 1000,
+                "Freeze" => unit.FreezeLeft * 1000,
+                _ => unit.Attr(attr),
+            };
 
         private static bool Matches(JsonElement target, Unit unit, Unit owner) =>
             !target.TryProp("Conditions", out var c) || c.ValueKind != JsonValueKind.Object || Condition(c, unit, owner);

@@ -42,4 +42,59 @@ public static class RoomPlan
         }
         return best;
     }
+
+    /// <summary>골드를 채우려고 팔 것(selling)에 더해, 자리까지 나게 더 팔 것을 붙인 목록. 못 내면 null.</summary>
+    public static List<string>? WithRoom(IReadOnlyList<string?> sockets, Func<int, bool> open, int size, IReadOnlyCollection<string> selling,
+        IReadOnlyDictionary<string, double> cost, double budget)
+    {
+        var after = sockets.Select(id => id is not null && selling.Contains(id) ? null : id).ToList();
+        return Cheapest(after, open, size, cost, budget) is { } more ? selling.Concat(more.Sell).ToList() : null;
+    }
+
+    /// <summary>떨어진 칸이라도 팔고 나서 왼쪽으로 몰면 size 칸이 나는, 값이 가장 낮은 묶음(열린 칸이 이어진 보드용). 없으면 null.</summary>
+    public static (List<string> Sell, double Cost)? CheapestLoose(IReadOnlyList<string?> sockets, Func<int, bool> open, int size,
+        IReadOnlyDictionary<string, double> cost, double budget, int maxSales = MaxSales)
+    {
+        var cells = Enumerable.Range(0, sockets.Count).Where(open).ToList();
+        var free = cells.Count(k => sockets[k] is null);
+        var items = cells.Where(k => sockets[k] is { } id && cost.ContainsKey(id)).GroupBy(k => sockets[k]!)
+            .Select(g => (Id: g.Key, Width: g.Count(), Cost: Math.Max(0, cost[g.Key]))).ToList();
+        (List<string> Sell, double Cost)? best = null;
+        void Try(int from, List<string> sell, int width, double total)
+        {
+            if (total > budget && total > 0)
+                return;
+            if (free + width >= size)
+            {
+                if (best is not { } b || total < b.Cost - 1e-9 || (Math.Abs(total - b.Cost) < 1e-9 && sell.Count < b.Sell.Count))
+                    best = (sell.ToList(), total);
+                return;
+            }
+            if (sell.Count >= maxSales)
+                return;
+            for (var i = from; i < items.Count; i++)
+                Try(i + 1, sell.Append(items[i].Id).ToList(), width + items[i].Width, total + items[i].Cost);
+        }
+        Try(0, new List<string>(), 0, 0);
+        return best;
+    }
+
+    /// <summary>몰아서 자리를 낼 때 보관함 쪽을 쓸지: 값이 같거나 덜 들면 보관함(보드 자리는 건드리지 않는 편이 낫다).</summary>
+    public static bool PreferStash((List<string> Sell, double Cost)? stash, (List<string> Sell, double Cost)? board) =>
+        stash is { } s && (board is not { } b || s.Cost <= b.Cost + 1e-9);
+
+    /// <summary>빈칸을 오른쪽에 모으려고 왼쪽 빈칸으로 당길 다음 아이템과 그 자리. 이미 몰려 있으면 null.</summary>
+    public static (string Id, int To)? NextShift(IReadOnlyList<string?> sockets, Func<int, bool> open)
+    {
+        for (var gap = 0; gap < sockets.Count; gap++)
+        {
+            if (!open(gap) || sockets[gap] is not null)
+                continue;
+            for (var k = gap + 1; k < sockets.Count && open(k); k++)
+                if (sockets[k] is { } id)
+                    return (id, gap);
+            return null;
+        }
+        return null;
+    }
 }

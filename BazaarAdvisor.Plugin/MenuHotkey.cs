@@ -108,6 +108,13 @@ internal sealed class MenuHotkey
                 FollowRecommendation(auto: false);
                 return;
             }
+            // S: 이어서 진행하는 중이면 멈추기만(사용자 "자동 진행중에 멈추는 단축키 추가 s").
+            if (Pressed(keyboard, "autostop"))
+            {
+                if (_overlay?.StopAuto() == true)
+                    _warn("추천 진행: 단축키로 멈춤");
+                return;
+            }
             // K: 추천대로 설정한 횟수만큼 이어서(진행 중이면 멈춤).
             if (Pressed(keyboard, "auto"))
             {
@@ -186,6 +193,28 @@ internal sealed class MenuHotkey
     private Component? _mainMenu;
     private float _menuFindAt;
 
+    private string? _arrangeScene;
+    private int _arrangeCount;
+
+    /// <summary>
+    /// 자동 진행이 같은 곳(날 · 시 · 만난 곳 · 가진 아이템)에서 배치를 맞추는 것은 세 번까지. 추천이 두 배치를 오가면
+    /// "바로 앞 추천과 다르다"만 봐서는 못 막아, 같은 상점에서 25분 넘게 자리만 맞바꿨다(12-24 9판 6일차).
+    /// </summary>
+    private bool MayArrange()
+    {
+        var player = TheBazaar.Data.Run?.Player;
+        var mine = (player?.Hand is { } hand ? Ordered(hand) : new()).Concat(player?.Stash is { } stash ? Ordered(stash) : new())
+            .Select(c => c.InstanceId.Value).OrderBy(x => x, StringComparer.Ordinal);
+        var scene = $"{TheBazaar.Data.Run?.Day}|{TheBazaar.Data.Run?.Hour}|{TheBazaar.Data.CurrentState?.CurrentEncounterId}|{string.Join(",", mine)}";
+        if (scene != _arrangeScene)
+            (_arrangeScene, _arrangeCount) = (scene, 0);
+        if (_arrangeCount >= 3)
+            return false;
+        if (++_arrangeCount == 3)
+            _warn("추천 진행: 같은 곳에서 배치를 세 번 맞춤 — 더 맞추지 않고 다음으로");
+        return true;
+    }
+
     /// <summary>
     /// 추천 1순위 하나를 한다(N 키와 같음): 전투 뒤 계속 → 리롤 → 나가기 → 1순위 고르기 → (고를 게 없으면) 보관함 열기.
     /// 자동 진행이면 마지막을 "추천대로 배치"로(보관함 오가기까지 한 번에). 무언가 했으면 true.
@@ -215,7 +244,7 @@ internal sealed class MenuHotkey
             return true;
         }
         // 자동 진행: 고르기 전에 추천 배치부터(같은 추천은 한 번만). 예전엔 고를 것이 늘 먼저라 추천 배치를 두고 옛 배치로 싸웠다.
-        if (auto && _overlay is { CanArrange: true, Arranging: false } && _overlay.ArrangeOrderKey != _autoArranged)
+        if (auto && _overlay is { CanArrange: true, Arranging: false } && _overlay.ArrangeOrderKey != _autoArranged && MayArrange())
         {
             _autoArranged = _overlay.ArrangeOrderKey;
             _overlay.RequestArrange();
@@ -253,7 +282,7 @@ internal sealed class MenuHotkey
             return ExitEncounter();
         if (SelectWithRoom(1, auto))
             return true;
-        if (auto && _overlay is { CanArrange: true, Arranging: false })
+        if (auto && _overlay is { CanArrange: true, Arranging: false } && MayArrange())
         {
             _overlay.RequestArrange();
             return true;
@@ -340,6 +369,10 @@ internal sealed class MenuHotkey
         {
             var toSell = fund.Skip(1).ToList();
             var inStash = Ordered(player.Stash).ToDictionary(c => c.InstanceId.Value, c => c);
+            _roomShiftSize = 0;
+            // 골드는 채워도 자리가 안 나면 자리까지 나게 더 판다: 15판 6일차에 1골드 모자란 비밀의 책(5점)을 자리가 없어 두 번 두고 나갔다.
+            if (auto && !offered.Fuses && FreeSpot(board, offered.Size) < 0 && toSell.All(inStash.ContainsKey))
+                toSell = RoomPlan.WithRoom(SocketIds(stash), Unlocked(stash), offered.Size, toSell, SaleCosts(auto), _overlay.RoomBudget) ?? toSell;
             if (toSell.All(inStash.ContainsKey) &&
                 (offered.Fuses || FreeSpot(board, offered.Size) >= 0 || RoomPlan.Fits(SocketIds(stash), Unlocked(stash), offered.Size, toSell)))
             {
@@ -371,10 +404,24 @@ internal sealed class MenuHotkey
         var plan = new[] { stash, board }.Where(c => c is not null)
             .Select(c => RoomPlan.Cheapest(SocketIds(c!), Unlocked(c!), offered.Size, costs, budget))
             .Where(x => x is { Sell.Count: > 0 }).OrderBy(x => x!.Value.Cost).ThenBy(x => x!.Value.Sell.Count).FirstOrDefault();
+        // 이어진 자리가 안 나면 보드에서 떨어진 것들을 팔고 왼쪽으로 몰아 낸다(열기구 엔진 · 프로펠러를 빼고 세 칸짜리 지팡이).
+        // 보관함도 몰아 낸다: 18판 5일차에 아이템 다섯 개뿐인 보관함의 빈칸이 떨어져 있어 물약 증류소(세 칸)를 두고 나갔다.
+        _roomShiftSize = 0;
+        if (plan is null && auto)
+        {
+            var inBoard = RoomPlan.CheapestLoose(SocketIds(board), Unlocked(board), offered.Size, costs, budget);
+            var inStash = stash is null ? null : RoomPlan.CheapestLoose(SocketIds(stash), Unlocked(stash), offered.Size, costs, budget);
+            _roomShiftStash = RoomPlan.PreferStash(inStash, inBoard);
+            plan = _roomShiftStash ? inStash : inBoard;
+            _roomShiftSize = offered.Size;
+            _roomShiftLast = "";
+            _roomShifts = 0;
+        }
         if (plan is { } room && room.Sell.All(mine.ContainsKey))
         {
-            _warn($"자리 마련: {string.Join(", ", room.Sell)} 팔고 {offered.Id} 받기");
-            state.SellCardCommand(mine[room.Sell[0]].Card);
+            _warn(room.Sell.Count == 0 ? $"자리 마련: {(_roomShiftStash ? "보관함" : "보드")} 빈칸을 몰아 {offered.Id} 받기" : $"자리 마련: {string.Join(", ", room.Sell)} 팔고 {offered.Id} 받기");
+            if (room.Sell.Count > 0)
+                state.SellCardCommand(mine[room.Sell[0]].Card);
             _roomSell = room.Sell.Skip(1).ToList();
             _roomSelectId = offered.Id;
             _roomSelectErrors = ServerErrorWatch.Count;
@@ -412,6 +459,11 @@ internal sealed class MenuHotkey
         // 더 팔 것이 있으면 하나씩, 앞의 것이 반영된 뒤에.
         if (_roomSell.Count > 0)
         {
+            if (!CanSend() && Time.unscaledTime <= _roomSelectUntil)
+            {
+                _roomSelectAt = Time.unscaledTime + 0.1f;
+                return;
+            }
             var id = _roomSell[0];
             _roomSell.RemoveAt(0);
             var player = TheBazaar.Data.Run?.Player;
@@ -427,10 +479,42 @@ internal sealed class MenuHotkey
             _roomSelectUntil = Time.unscaledTime + 4f;
             return;
         }
+        if (_roomShiftSize > 0 && ShiftForRoom())
+            return;
         if (_overlay.SelectCard(_roomSelectId) || Time.unscaledTime > _roomSelectUntil)
             _roomSelectId = null;
         else
             _roomSelectAt = Time.unscaledTime + 0.25f;
+    }
+
+    private bool _roomShiftStash;
+    private int _roomShiftSize, _roomShifts;
+    private string _roomShiftLast = "";
+
+    /// <summary>판 뒤에도 빈칸이 흩어져 있으면 보드(보관함) 아이템을 하나씩 왼쪽으로 당긴다. 아직 옮기는 중(기다릴 것)이면 true.</summary>
+    private bool ShiftForRoom()
+    {
+        if (TheBazaar.Data.Run?.Player is not { } player || TheBazaar.AppState.CurrentState is not { } state ||
+            (_roomShiftStash ? player.Stash?.Container : player.Hand?.Container) is not BazaarGameShared.Domain.Cards.SocketedContainer board ||
+            FreeSpot(board, _roomShiftSize) >= 0 || Time.unscaledTime > _roomSelectUntil)
+            return false;
+        _roomSelectAt = Time.unscaledTime + 0.25f;
+        if (!CanSend())
+            return true;
+        var sockets = SocketIds(board);
+        var layout = string.Join(",", sockets.Select(x => x ?? "-"));
+        // 앞의 이동이 아직 반영되지 않았으면 다시 보내지 않고 기다린다. 많아야 아이템 수만큼.
+        if (layout == _roomShiftLast || _roomShifts >= 9)
+            return true;
+        if (RoomPlan.NextShift(sockets, Unlocked(board)) is not { } next ||
+            (_roomShiftStash ? Ordered(player.Stash) : Ordered(player.Hand)).FirstOrDefault(c => c.InstanceId.Value == next.Id) is not { } card)
+            return false;
+        _roomShiftLast = layout;
+        _roomShifts++;
+        state.MoveCardCommand(card, Enumerable.Range(next.To, (int)card.Size).Select(k => (BazaarGameShared.Domain.Core.Types.EContainerSocketId)k).ToList(),
+            _roomShiftStash ? BazaarGameShared.Domain.Core.Types.EInventorySection.Stash : BazaarGameShared.Domain.Core.Types.EInventorySection.Hand);
+        _roomSelectUntil = Time.unscaledTime + 4f;
+        return true;
     }
 
     private float _autoNextAt, _autoActedAt;
@@ -635,7 +719,7 @@ internal sealed class MenuHotkey
         ["recommend"] = new[] { "N" },
         ["choice1"] = new[] { "Q" }, ["choice2"] = new[] { "W" }, ["choice3"] = new[] { "E" }, ["choice4"] = new[] { "R" }, ["choice5"] = new[] { "T" },
         ["choice6"] = new[] { "Y" }, ["choice7"] = new[] { "U" }, ["choice8"] = new[] { "I" }, ["choice9"] = new[] { "O" }, ["choice10"] = new[] { "P" },
-        ["reroll"] = new[] { "F" }, ["exit"] = new[] { "D" }, ["storage"] = new[] { "A" }, ["arrange"] = new[] { "M" }, ["combo"] = new[] { "C" }, ["combo1"] = new[] { "Z" }, ["combo2"] = new[] { "X" }, ["auto"] = new[] { "K" }, ["resume"] = new[] { "Q", "D" }, ["quit"] = new string[0], ["concede"] = new string[0],
+        ["reroll"] = new[] { "F" }, ["exit"] = new[] { "D" }, ["storage"] = new[] { "A" }, ["arrange"] = new[] { "M" }, ["combo"] = new[] { "C" }, ["combo1"] = new[] { "Z" }, ["combo2"] = new[] { "X" }, ["auto"] = new[] { "K" }, ["autostop"] = new[] { "S" }, ["resume"] = new[] { "Q", "D" }, ["quit"] = new string[0], ["concede"] = new string[0],
     };
     private readonly Dictionary<string, Key> _keyCache = new();
 

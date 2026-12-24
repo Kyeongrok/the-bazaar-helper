@@ -131,6 +131,22 @@ Check("파싱 성공", parsed is not null);
 Check("골드 14", parsed?.Gold == 14);
 Check("보드 인챈트 Turbo", parsed?.Board[0].Enchantment == "Turbo");
 Check("리롤 비용 2", parsed?.RerollCost == 2);
+Check("조금 쓰이는 스킬은 기본 가치도 조금", RecommendationEngine.SkillFloorFor(39, 3200) is > 50 and < 100 && RecommendationEngine.SkillFloorFor(300, 3200) == 150 && RecommendationEngine.SkillFloorFor(0, 3200) == 50);
+Check("촉매가 많으면 창고 물건에 써 본다", RecommendationEngine.TryOnStash(-20, 0.1, true, 2) && !RecommendationEngine.TryOnStash(-20, 0.1, true, 1) && !RecommendationEngine.TryOnStash(-20, 0.1, false, 3) && !RecommendationEngine.TryOnStash(-200, 0.1, true, 3));
+Check("효과를 아는 이벤트는 이름으로 추정하지 않는다", RecommendationEngine.EncounterValue(new BuildGuide { Keywords = { "Regen" } }, new CardInfo { Name = "Regenerative Tincture" }, true).Value == 0
+    && RecommendationEngine.EncounterValue(new BuildGuide { Keywords = { "Regen" } }, new CardInfo { Name = "Regenerative Tincture" }, false).Value > 0);
+{
+    var tombDb = new CardDatabase(); var tombQuests = ItemQuests.Of(tombDb.Find("Tomb of the Ancients")!);
+    var tomb = new CardInfo { Name = "Tomb of the Ancients", Type = "Item", Attributes = new() { ["Quest_1"] = 1 } };
+    Check("한 단계 깬 퀘스트 아이템은 지킨다", RecommendationEngine.GrowingQuest(7, tomb, tombQuests.First(q => q.Attribute == "Quest_2")) && !RecommendationEngine.GrowingQuest(12, tomb, tombQuests.First(q => q.Attribute == "Quest_2"))
+        && !RecommendationEngine.GrowingQuest(7, tomb, tombQuests.First(q => q.Attribute == "Quest_1")));
+}
+Check("냉동고는 빌드가 애매할 때만", RecommendationEngine.OpensFreeze("Freezer (Silver)", 4, 0.63) && !RecommendationEngine.OpensFreeze("Freezer (Silver)", 4, 0.9) && !RecommendationEngine.OpensFreeze("Freezer (Gold)", 9, 0.3));
+// 팔기 추천 창 짧은 글: 하는 방법은 빼고 결과만(사용자 "이미 아니까 지우고").
+var sellShort = new RecommendationEngine.SellPlan("촉매 팔기 추천: 향을(를) (이미 맨 왼쪽) 촉매을(를) 팔면 같은 크기 무작위 아이템으로 바뀜 — 기대 전투력 +25 (좋아질 확률 12%)", "a", "b");
+var sellCash = new RecommendationEngine.SellPlan("금 덩어리 팔기 추천: 팔면 8골드", "a", "b");
+var sellHone = new RecommendationEngine.SellPlan("추출물 팔기 추천: 독템을(를) 맨 왼쪽으로 옮긴 뒤 추출물을(를) 팔면 영구히 중독 +2 — 전투력 +90", "a", "b");
+Check("팔기 짧은 글", sellShort.Short == "기대 전투력 +25 (좋아질 확률 12%)" && sellShort.TouchesTarget && sellCash.Short == "팔면 8골드" && !sellCash.TouchesTarget && sellHone.Short == "중독 +2 — 전투력 +90" && sellHone.TouchesTarget);
 Check("Turbo Carpet은 추천 인챈트 보너스",
     engine.Analyze(parsed!, catalog).Builds.First(b => b.Guide.Id == "magic_carpet").RawScore > 10);
 Check("깨진 JSON은 null", GameStateWatcher.Parse("{not json") is null);
@@ -351,6 +367,42 @@ File.WriteAllText(simTmp, """
   "Auras":{"1":{"Action":{"$type":"TAuraActionCardModifyAttribute","AttributeType":"DamageAmount","Operation":"Add","Value":{"$type":"TFixedValue","Value":10},"Target":{"$type":"TTargetCardSelf"}},
       "Prerequisites":[{"$type":"TPrerequisitePlayer","Subject":{"$type":"TTargetPlayerRelative","TargetMode":"Self","Conditions":{"$type":"TPlayerConditionalAttribute","Attribute":"Health","ComparisonOperator":"LessThan",
         "ComparisonValue":{"$type":"TReferenceValuePlayerAttribute","AttributeType":"Health","Target":{"$type":"TTargetPlayerRelative","TargetMode":"Opponent"}}}}}]}}},
+ {"Id":"ride","Type":"Skill","InternalName":"Ride","StartingTier":"Bronze","Localization":{"Title":{"Text":"Ride"}},"Tiers":{"Bronze":{"Attributes":{}}},
+  "Auras":{"0":{"Action":{"$type":"TAuraActionCardAddTagsList","Tags":["Vehicle"],"Target":{"$type":"TTargetCardXMost","TargetSection":"SelfHand","TargetMode":"RightMostCard"}}},
+    "1":{"Action":{"$type":"TAuraActionCardModifyAttribute","AttributeType":"PercentCooldownReduction","Operation":"Add","Value":{"$type":"TFixedValue","Value":50},
+      "Target":{"$type":"TTargetCardSection","TargetSection":"SelfHand","Conditions":{"$type":"TCardConditionalTag","Tags":["Vehicle"],"Operator":"Any"}}}}}},
+ {"Id":"trio","Type":"Item","InternalName":"Trio","StartingTier":"Bronze","Size":"Small","Localization":{"Title":{"Text":"Trio"}},
+  "Tiers":{"Bronze":{"Attributes":{"CooldownMax":5000,"DamageAmount":1,"Multicast":3}}},
+  "Abilities":{"0":{"Id":"0","Trigger":{"$type":"TTriggerOnCardFired"},"Action":{"$type":"TActionPlayerDamage","Target":{"$type":"TTargetPlayerRelative","TargetMode":"Opponent"}}}}},
+ {"Id":"pond","Type":"Item","InternalName":"Pond","StartingTier":"Bronze","Size":"Small","Localization":{"Title":{"Text":"Pond"}},
+  "Tiers":{"Bronze":{"Attributes":{"PoisonApplyAmount":8,"Multicast":1}}},
+  "Abilities":{"0":{"Id":"0","Trigger":{"$type":"TTriggerOnBeforeItemUsed","Subject":{"$type":"TTargetCardSection","TargetSection":"SelfHand","ExcludeSelf":false}},"Action":{"$type":"TActionPlayerPoisonApply","Target":{"$type":"TTargetPlayerRelative","TargetMode":"Opponent"}}}}},
+ {"Id":"brute","Type":"Item","InternalName":"Brute","StartingTier":"Bronze","Size":"Small","Localization":{"Title":{"Text":"Brute"}},
+  "Tiers":{"Bronze":{"Attributes":{"CooldownMax":2000,"DamageAmount":0,"Multicast":1}}},
+  "Abilities":{"0":{"Id":"0","Trigger":{"$type":"TTriggerOnCardFired"},"Action":{"$type":"TActionPlayerDamage","Target":{"$type":"TTargetPlayerRelative","TargetMode":"Opponent"}}},
+   "1":{"Id":"1","Priority":"Low","Trigger":{"$type":"TTriggerOnCardFired"},"Action":{"$type":"TActionPlayerModifyAttribute","AttributeType":"HealthMax","Operation":"Add","Value":{"$type":"TFixedValue","Value":1000},"Target":{"$type":"TTargetPlayerRelative","TargetMode":"Self"}}}},
+  "Auras":{"2":{"Action":{"$type":"TAuraActionCardModifyAttribute","AttributeType":"DamageAmount","Operation":"Add",
+   "Value":{"$type":"TReferenceValuePlayerAttribute","AttributeType":"HealthMax","Target":{"$type":"TTargetPlayerRelative","TargetMode":"Self"},"Modifier":{"ModifyMode":"Multiply","Value":{"$type":"TFixedValue","Value":0.1}}},"Target":{"$type":"TTargetCardSelf"}}}}},
+ {"Id":"dose","Type":"Item","InternalName":"Dose","StartingTier":"Bronze","Size":"Small","HiddenTags":["Poison"],"Localization":{"Title":{"Text":"Dose"}},
+  "Tiers":{"Bronze":{"Attributes":{"CooldownMax":2000,"PoisonApplyAmount":2,"Multicast":1}}},
+  "Abilities":{"0":{"Id":"0","Trigger":{"$type":"TTriggerOnCardFired"},"Action":{"$type":"TActionPlayerPoisonApply","Target":{"$type":"TTargetPlayerRelative","TargetMode":"Opponent"}}}}},
+ {"Id":"sap","Type":"Item","InternalName":"Sap","StartingTier":"Bronze","Size":"Small","Tags":["Loot"],"Localization":{"Title":{"Text":"Sap"}},
+  "Tiers":{"Bronze":{"Attributes":{"Custom_0":1}}},
+  "Abilities":{"0":{"Id":"0","Trigger":{"$type":"TTriggerOnCardSold","Subject":{"$type":"TTargetCardSelf"}},"Action":{"$type":"TActionCardModifyAttribute","AttributeType":"PoisonApplyAmount","Operation":"Add",
+   "Value":{"$type":"TReferenceValueCardAttribute","AttributeType":"Custom_0","Target":{"$type":"TTargetCardSelf"}},
+   "Target":{"$type":"TTargetCardXMost","TargetSection":"SelfHand","TargetMode":"LeftMostCard","Conditions":{"$type":"TCardConditionalHiddenTag","Tags":["Poison"],"Operator":"Any"}}}}}},
+ {"Id":"gong","Type":"Item","InternalName":"Gong","StartingTier":"Bronze","Size":"Small","Localization":{"Title":{"Text":"Gong"}},
+  "Tiers":{"Bronze":{"Attributes":{"CooldownMax":2000,"DamageAmount":10,"Multicast":1,"TempoCost":4}}},
+  "Abilities":{"0":{"Id":"0","Trigger":{"$type":"TTriggerOnCardFired"},"Action":{"$type":"TActionPlayerDamage","Target":{"$type":"TTargetPlayerRelative","TargetMode":"Opponent"},
+    "Cost":{"$type":"TActionCostPlayerAttribute","PlayerAttributeType":"Tempo","Value":{"$type":"TReferenceValueCardAttribute","AttributeType":"TempoCost","Target":{"$type":"TTargetCardSelf"}}}}}}},
+ {"Id":"bomb","Type":"Item","InternalName":"Bomb","StartingTier":"Bronze","Size":"Small","Localization":{"Title":{"Text":"Bomb"}},
+  "Tiers":{"Bronze":{"Attributes":{"CooldownMax":1000,"DamageAmount":30,"Multicast":1}}},
+  "Abilities":{"0":{"Id":"0","Trigger":{"$type":"TTriggerOnCardFired"},"Action":{"$type":"TActionCardDisable","Target":{"$type":"TTargetCardSelf"}}},
+   "1":{"Id":"1","Trigger":{"$type":"TTriggerOnBeforeCardDestroyed","Subject":{"$type":"TTargetCardSelf"}},"Action":{"$type":"TActionPlayerDamage","Target":{"$type":"TTargetPlayerRelative","TargetMode":"Opponent"}}}}},
+ {"Id":"beam","Type":"Item","InternalName":"Beam","StartingTier":"Bronze","Size":"Small","Localization":{"Title":{"Text":"Beam"}},
+  "Tiers":{"Bronze":{"Attributes":{"CooldownMax":2000,"DamageAmount":10,"Multicast":1,"DisableTargets":1}}},
+  "Abilities":{"0":{"Id":"0","Trigger":{"$type":"TTriggerOnCardFired"},"Action":{"$type":"TActionCardDisable","Target":{"$type":"TTargetCardPositional","Origin":"Self","TargetMode":"AllRightCards","IncludeOrigin":false}}},
+   "1":{"Id":"1","Trigger":{"$type":"TTriggerOnBeforeCardDestroyed","Subject":{"$type":"TTargetCardSection","TargetSection":"SelfHand","ExcludeSelf":false},"Source":{"$type":"TTargetCardSelf"}},"Action":{"$type":"TActionPlayerDamage","Target":{"$type":"TTargetPlayerRelative","TargetMode":"Opponent"}}}}},
  {"Id":"swell","Type":"Item","InternalName":"Swell","StartingTier":"Bronze","Size":"Small","Localization":{"Title":{"Text":"Swell"}},
   "Tiers":{"Bronze":{"Attributes":{"CooldownMax":2000,"DamageAmount":0,"Multicast":1}}},
   "Abilities":{"0":{"Trigger":{"$type":"TTriggerOnCardFired"},"Action":{"$type":"TActionPlayerDamage","Target":{"$type":"TTargetPlayerRelative","TargetMode":"Opponent"}}},
@@ -440,11 +492,91 @@ Check("체력 비교 조건: 전투 중 뒤집히면 그때부터", Math.Abs(Und
 // "대기 1초마다 10, 쓸 때마다 대기 +2초"(용의 혀 꼴): 2초 20 · 4초 40 · 8초 60.
 var swellRun = gameSim.Run(new[] { Piece("swell", "Swell", 0) }, Array.Empty<CardInfo>(), 10);
 Check("늘어난 대기만큼 효과도 커짐(20 + 40 + 60)", Math.Abs(swellRun.TotalDamage - 120) < 0.5, $"{swellRun.TotalDamage}");
+// 파괴(붐붐 봇 · 트랙터 빔 꼴): 부서지는 카드의 "파괴될 때" 효과가 들어가고, "이 아이템이 파괴하면"은 자기가 부순 하나에만 걸린다.
+var bombRun = gameSim.Run(new[] { Piece("bomb", "Bomb", 0) }, Array.Empty<CardInfo>(), 5);
+Check("파괴될 때 피해 30이 한 번", Math.Abs(bombRun.TotalDamage - 30) < 0.5, $"{bombRun.TotalDamage}");
+var beamRun = gameSim.Run(new[] { Piece("beam", "Beam", 0), Piece("axe", "Axe", 1), Piece("axe", "Axe", 2), Piece("axe", "Axe", 3) }, Array.Empty<CardInfo>(), 3);
+Check("한 번 쓰면 오른쪽 하나만 부순다", Math.Abs(beamRun.TotalDamage - 10) < 0.5, $"{beamRun.TotalDamage}");
+var otherRun = gameSim.Run(new[] { Piece("bomb", "Bomb", 0), Piece("beam", "Beam", 1) }, Array.Empty<CardInfo>(), 5);
+Check("남이 부순 것에는 안 걸린다", Math.Abs(otherRun.TotalDamage - 30) < 0.5, $"{otherRun.TotalDamage}");
+// 템포 카드가 있으면 1초에 1씩 저절로 찬다: 2초마다 쓰는 "템포 4: 피해 10"은 4 · 8초에만 나간다.
+var pondRun = gameSim.Run(new[] { Piece("trio", "Trio", 0), Piece("pond", "Pond", 1) }, Array.Empty<CardInfo>(), 9);
+Check("아이템을 쓰기 전 효과도 다중 시전마다 걸린다", Math.Abs(pondRun.Totals.GetValueOrDefault("독") - 24) < 0.01, string.Join(",", pondRun.Totals));
+var bruteRun = gameSim.Run(new[] { Piece("brute", "Brute", 0) }, Array.Empty<CardInfo>(), 5, player: new Dictionary<string, int> { ["HealthMax"] = 1000 });
+Check("전투 중 늘어난 최대 체력에 기대는 피해", Math.Abs(bruteRun.Totals.GetValueOrDefault("피해") - 300) < 0.01, string.Join(",", bruteRun.Totals));
+{
+    CardInfo Own(string id, string name, string own, int at, params string[] tags)
+    {
+        var c = Piece(id, name, at);
+        return new CardInfo { Id = own, TemplateId = c.TemplateId, Name = name, InternalName = name, Type = "Item", Tier = "Bronze", Size = "Small", Socket = at, Tags = tags.ToList(), SellPrice = 1 };
+    }
+    var sapSnap = new GameSnapshot { Day = 4 };
+    sapSnap.Board.Add(Own("gong", "Gong", "g", 0));
+    sapSnap.Stash.Add(Own("sap", "Sap", "s", 0, "Loot"));
+    var sapEngine = new RecommendationEngine(gameSim);
+    Check("추출물: 독 아이템이 없으면 안 판다", sapEngine.SellBuffPlans(sapSnap, n => n).Count == 0);
+    sapSnap.Board.Add(Own("dose", "Dose", "d", 1));
+    Check("추출물: 독 아이템을 맨 왼쪽에 두고 판다", sapEngine.SellBuffPlans(sapSnap, n => n) is [{ SellerId: "s", TargetId: "d" }], string.Join(" / ", sapEngine.SellBuffPlans(sapSnap, n => n).Select(p => p.Note)));
+    var loose = new OwnedAdvice { Card = sapSnap.Stash[0], InStash = true, SellCandidate = true };
+    Check("쓸 데 없는 보관함 물건은 바로 판다", RecommendationEngine.JunkPlan(sapSnap, new[] { loose }, n => n) is { SellerId: "s", TargetId: "g" });
+    loose.SellCandidate = false;
+    Check("남길 물건은 안 판다", RecommendationEngine.JunkPlan(sapSnap, new[] { loose }, n => n) is null);
+}
+var gongRun = gameSim.Run(new[] { Piece("gong", "Gong", 0) }, Array.Empty<CardInfo>(), 9);
+Check("템포는 1초에 1씩 저절로 찬다", Math.Abs(gongRun.Totals.GetValueOrDefault("피해") - 20) < 0.01, string.Join(",", gongRun.Totals));
+Check("템포 카드가 없으면 차지 않는다", !fastRun.Totals.ContainsKey("템포"), string.Join(",", fastRun.Totals));
+// 자리 덕분에 스킬이 붙여 준 태그 · 대기 감소는 카드를 옮기면 따라오지 않는다(12-24: 두 배치를 끝없이 맞바꿈).
+{
+    var ride = new[] { new CardInfo { TemplateId = "ride", Name = "Ride", InternalName = "Ride", Type = "Skill", Tier = "Bronze" } };
+    CardInfo left = Piece("turret", "Turret", 0), right = Piece("slow", "Slow Gun", 1);
+    left.Attributes = new() { ["CooldownMax"] = 4000, ["DamageAmount"] = 10, ["Multicast"] = 1 };
+    right.Attributes = new() { ["CooldownMax"] = 1999, ["DamageAmount"] = 10, ["Multicast"] = 1 };
+    right.Tags = new() { "Vehicle", "Relic" };
+    gameSim.Calibrate(new[] { left, right }, ride);
+    var stayed = gameSim.Run(new[] { left, right }, ride, 12.5).UsesByCard;
+    var swapped = gameSim.Run(new[] { right, left }, ride, 12.5).UsesByCard;
+    Check("맨 오른쪽 카드가 받은 태그 · 대기 감소는 옮기면 없어진다", !right.Tags.Contains("Vehicle") && right.Tags.Contains("Relic") &&
+        stayed.GetValueOrDefault("Slow Gun") == 6 && stayed.GetValueOrDefault("Turret") == 3 &&
+        swapped.GetValueOrDefault("Slow Gun") == 3 && swapped.GetValueOrDefault("Turret") == 6, $"{string.Join(",", stayed)} / {string.Join(",", swapped)} / {string.Join(",", right.Tags)}");
+}
 File.Delete(simTmp);
 
 // 게임 모래폭풍 규칙(30초 시작, 틱 250ms → 150ms, 바닥부터 피해 +2): 누적 피해.
 Check("모래폭풍 30초 전엔 없음", FightForecast.SandstormBySecond[30] == 0);
 Check("모래폭풍 35초 누적 450", Math.Abs(FightForecast.SandstormBySecond[35] - 450) < 0.5, $"{FightForecast.SandstormBySecond[35]}");
+Check("일찍 연 모래폭풍도 같은 세기로 시작", Math.Abs(FightForecast.SandstormAt(9.5, 4.5) - 450) < 0.5 && FightForecast.SandstormAt(4, 4.5) == 0, $"{FightForecast.SandstormAt(9.5, 4.5)}");
+{
+    // 전투 중 변신: 물약 21개가 한 바퀴에 모두 한 번씩(예전엔 7칸씩 건너 3개만).
+    var seen = Enumerable.Range(0, 21).Select(t => BattleSimulator.SpawnIndex(t, 21, 0)).Distinct().Count();
+    Check("변신 후보를 고르게 뽑음", seen == 21, $"{seen}");
+    var sdb = new CardDatabase();
+    var ssim = new BattleSimulator(sdb);
+    CardInfo Of(string name, string type, string tier) { var e = sdb.Find(name)!; return new CardInfo { TemplateId = e.Id, Name = e.Name, InternalName = e.Name, Type = type, Tier = tier, Size = e.Size }; }
+    var storm = ssim.Run(new[] { Of("Bottled Tornado", "Item", "Silver") }, Array.Empty<CardInfo>());
+    Check("병에 담긴 토네이도는 첫 사용에 모래폭풍을 연다", Math.Abs(storm.StormAt - 5) < 0.2, $"{storm.StormAt}");
+    Check("교체는 이길 확률이 오를 때만", RecommendationEngine.WorthSwapping(0.03, 0.95) && RecommendationEngine.WorthSwapping(0.012, 1.1)
+        && !RecommendationEngine.WorthSwapping(0.012, 1.0) && !RecommendationEngine.WorthSwapping(-0.01, 1.5));
+    Check("무기에만 듣는 카드", ssim.OnlyForWeapons(Of("Runic Potion", "Item", "Silver")) && !ssim.OnlyForWeapons(Of("Fire Potion", "Item", "Silver")));
+    var twice = RecommendationEngine.WithSkill(new[] { Of("Gunner", "Skill", "Silver") }, Of("Gunner", "Skill", "Silver"));
+    Check("같은 스킬 · 같은 등급은 합쳐져 한 등급 오름", twice.Count == 1 && twice[0].Tier == "Gold", $"{twice.Count} {twice[0].Tier}");
+    // 꽉 찬 보드에서도 가진 것과 합쳐지는 카드는 오른 등급으로 평가한다(예전엔 "보드에 안 넣음" 0점).
+    {
+        var names = new[] { "Scalpel", "Letter Opener", "Basilisk Fang", "Broken Bottle", "Bottled Lightning", "Fire Potion", "Quill and Ink", "Magic Carpet", "Sleeping Potion", "Noxious Potion", "Energy Potion", "Vitality Potion", "Flying Potion" }
+            .Where(n => sdb.Find(n)?.Tiers.ContainsKey("Gold") == true).ToArray();
+        var x = 0;
+        var full = names.Select(n => Of(n, "Item", "Silver")).TakeWhile(c => (x += c.Size == "Large" ? 3 : c.Size == "Medium" ? 2 : 1) <= 10).ToList(); x = 0;
+        full = full.Select((c, i) => { c.Id = "b" + i; c.Socket = x; x += c.Size == "Large" ? 3 : c.Size == "Medium" ? 2 : 1; return c; }).ToList();
+        var offer = Of(names[0], "Item", "Silver"); offer.Id = "o"; offer.BuyPrice = 4;
+        var snap = new GameSnapshot { InRun = true, Hero = "Mak", Day = 5, State = "Encounter", Board = full, Selection = new List<CardInfo> { offer },
+            Attributes = new Dictionary<string, int> { ["HealthMax"] = 1000, ["Health"] = 1000, ["Gold"] = 20, ["Level"] = 6 } };
+        var got = new RecommendationEngine(ssim).Analyze(snap, new BuildCatalogService().Get("Mak")!).Options[0];
+        Check($"꽉 찬 보드({x}칸)에서 합치기도 값을 친다", x >= 9 && got.PowerGain > 5 && !got.Reasons.Any(r => r.Contains("안 넣음")), $"{got.PowerGain} {string.Join(" | ", got.Reasons)}");
+    }
+    var potion = new[] { Of("Potion Potion", "Item", "Silver") };
+    var few = ssim.Run(potion, Array.Empty<CardInfo>()).CastsByCard.Values.Sum();
+    var more = ssim.Run(potion, new[] { Of("Gunner", "Skill", "Silver") }).CastsByCard.Values.Sum();
+    Check("포수(최대 탄약 +1)는 변신으로 나온 물약에도 붙는다", more > few, $"{few} → {more}");
+}
 Check("모래폭풍은 계속 세짐", FightForecast.SandstormBySecond[60] > FightForecast.SandstormBySecond[50] * 2);
 // 과잉 피해: 한 타는 상대 최대 체력까지만 센다(룬 칼날 "극대화마다 피해 2배"가 수십억이 되지 않게).
 var hugeRun = gameSim.Run(new[] { Piece("huge", "Huge", 0) }, Array.Empty<CardInfo>(), 10,
@@ -546,6 +678,26 @@ Check("핵심 모으기: 핵심 2장이면 2일차부터", RecommendationEngine.
 Check("6일차: 핵심 모으기가 크게 켜진다", RecommendationEngine.CollectRamp(5, 0, 7) < 0.4 && RecommendationEngine.CollectRamp(6, 0, 7) == 0.8 && RecommendationEngine.CollectRamp(8, 0, 7) == 1);
 Check("6일차: 핵심 파는 상인 점수가 3을 넘고, 돈이 없으면 준다", RecommendationEngine.MerchantFit(5, 1, 5, 20, 8) == 3 && RecommendationEngine.MerchantFit(6, 0.6, 5, 20, 8) == 6
     && RecommendationEngine.MerchantFit(6, 0.6, 5, 2, 8) == 1.5);
+Check("보관함 정리: 빈칸이 둘이 될 때까지 덜 아까운 것부터", RecommendationEngine.ToClear(new[] { (0.9, 1), (0.35, 1), (double.NaN, 1), (0.8, 1), (5.0, 1) }, 0, 1).SequenceEqual(new[] { 1, 3 }));
+Check("보관함 정리: 셋째 칸은 정말 쓸 데 없는 것만", RecommendationEngine.ToClear(new[] { (0.1, 1), (0.2, 1) }, 2, 1).SequenceEqual(new[] { 0 }) && RecommendationEngine.ToClear(new[] { (0.5, 1) }, 2, 1).Count == 0);
+Check("보관함 정리: 빈칸이 셋이면 안 판다", RecommendationEngine.ToClear(new[] { (0.1, 1) }, 3, 1).Count == 0);
+Check("보관함 정리: 아까운 것은 꽉 차도 남긴다", RecommendationEngine.ToClear(new[] { (1.5, 1) }, 0, 1).Count == 0);
+{
+    EventFeedback.Entry Seen(string key, double predicted, double actual) => new(DateTime.Now, 8, key, key, predicted, actual);
+    var seen = Enumerable.Repeat(Seen("shop1", 100, 200), 60).Concat(Enumerable.Repeat(Seen("event1", 100, 0), 60)).ToList();
+    bool Shop(string id) => id.StartsWith("shop");
+    var fresh = EventFeedback.Correct(seen, "shop2", Shop).Factor;
+    Check("기록 보정: 처음 보는 상인도 상인들 배율로", fresh > 1.6 && fresh < 2, fresh.ToString());
+    Check("기록 보정: 실속 없던 이벤트는 깎는다", EventFeedback.Correct(seen, "event2", Shop).Factor < 0.4 && EventFeedback.Correct(seen, "event1", Shop).Factor == 0.2);
+    Check("기록 보정: 한 번 크게 뛴 것에 끌려가지 않는다", EventFeedback.Correct(seen.Append(Seen("event3", 10, 99999)).ToList(), "event3", Shop).Factor < 1.6);
+    Check("기록 보정: 기록이 없으면 그대로", EventFeedback.Correct(Array.Empty<EventFeedback.Entry>(), "shop3", Shop).Factor == 1);
+}
+{
+    var gunner = new CardInfo { TemplateId = "gun", Name = "Gunner", InternalName = "Gunner", Type = "Skill" };
+    Check("사격수는 웬만하면 집는다", RecommendationEngine.WantedSkillBonus(gunner, 3, Array.Empty<CardInfo>()) > 0 && RecommendationEngine.WantedSkillBonus(gunner, 3, new[] { gunner }) == 0
+        && RecommendationEngine.WantedSkillBonus(gunner, 11, Array.Empty<CardInfo>()) == 0);
+    Check("빌드가 안 정해졌으면 안 닮은 보드도 친다", RecommendationEngine.LaterWeight(0.1, 0.3) > 0.35 && Math.Abs(RecommendationEngine.LaterWeight(0.1, 1) - 0.1) < 1e-9);
+}
 Check("퀘스트 가망: 맞는 아이템이 많을수록 · 이를수록 높다", RecommendationEngine.QuestChance(1, 8, 0.6) == 1 && Math.Abs(RecommendationEngine.QuestChance(6, 8, 0.5) - 0.25) < 1e-9
     && RecommendationEngine.QuestChance(8, 8, 1) == 0 && RecommendationEngine.QuestChance(8, 0, 0) == 1);
 {
@@ -556,7 +708,11 @@ Check("퀘스트 가망: 맞는 아이템이 많을수록 · 이를수록 높다
     Check("촉매 하나는 들고 있고, 두 개면 쓴다", RecommendationEngine.HoldCatalyst(snap, snap.Stash[0]));
     snap.Stash.Add(Made("Catalyst", "c2"));
     Check("촉매 두 개면 아끼지 않는다", !RecommendationEngine.HoldCatalyst(snap, snap.Stash[0]));
+    Check("촉매는 정리할 때 팔지 않는다", RecommendationEngine.ChangesBoardWhenSold(holdDb.Find("Catalyst")) && !RecommendationEngine.ChangesBoardWhenSold(holdDb.Find("Aludel")) && !RecommendationEngine.ChangesBoardWhenSold(holdDb.Find("Extract")));
     Check("돈 아이템이 없으면 팔 것 없음", RecommendationEngine.CashPlan(snap, n => n) is null);
+    snap.Stash.Add(Made("Spare Change", "coin"));
+    Check("잔돈은 판매가가 0으로 와도 바로 판다", RecommendationEngine.CashPlan(snap, n => n) is { SellerId: "coin", TargetId: "a" });
+    snap.Stash.RemoveAt(snap.Stash.Count - 1);
     snap.Stash.Add(Made("Chunk of Gold", "g", 2));
     Check("금 덩어리는 바로 판다", RecommendationEngine.CashPlan(snap, n => n) is { SellerId: "g", TargetId: "a" });
     // 테스트는 예전 cards.json 을 읽어 우상이 2단계까지뿐이라 직접 만든다.
@@ -568,6 +724,8 @@ Check("보관함의 납을 바꾸면 승률이 지금보다 낮아지지 않는�
 Check("상점 등급은 날짜를 따른다: 몫의 합 1, 7일차엔 브론즈 없음", Enumerable.Range(1, 14).All(d => Math.Abs(RecommendationEngine.ShopTiersOn(d).Sum(x => x.Share) - 1) < 1e-9)
     && RecommendationEngine.ShopTiersOn(1) is [("Bronze", _)] && RecommendationEngine.ShopTiersOn(7).All(x => x.Tier != "Bronze"));
 Check("골드가 남아돌면 쓰는 골드를 덜 아깝게", RecommendationEngine.ShopCostShare(10) == 0.5 && RecommendationEngine.ShopCostShare(30) == 0.25 && RecommendationEngine.ShopCostShare(58) == 0);
+Check("골드가 넉넉하면 좋은 것을 사고 나서 리롤", RecommendationEngine.RichEnoughToBuyFirst(2.4, 63, 16, 2)
+    && !RecommendationEngine.RichEnoughToBuyFirst(2.4, 30, 16, 2) && !RecommendationEngine.RichEnoughToBuyFirst(0.5, 63, 16, 2));
 Check("리롤로 버리는 값은 추천 점수로 친다", RecommendationEngine.KeepFloor(new[] { (0.3, 0.0), (8.0, 0.0) }) == 800
     && RecommendationEngine.KeepFloor(new[] { (3.0, 100.0), (-5.0, 0.0) }) == 200 && RecommendationEngine.KeepFloor(new[] { (-5.0, 0.0) }) == 0);
 Check("경험치 값은 레벨 9부터 크다(10레벨부터 보상이 좋다)", RecommendationEngine.XpPowerAt(8) == 40 && RecommendationEngine.XpPowerAt(9) == 150);
@@ -626,6 +784,42 @@ File.WriteAllText(rewardTmp, """
     Check("이벤트: 하는 일이 없으면 0", seen["leave"].PowerGain == 0);
     Check("이벤트: 모르는 효과는 0 이 아니라 모름", seen["riddle"].PowerGain is null && string.Join("", seen["riddle"].Reasons).Contains("모름"));
 }
+File.WriteAllText(rewardTmp, """
+[{"Id":"pot","Type":"Item","InternalName":"Pot","StartingTier":"Silver","Size":"Small","Tags":["Tool"],"Localization":{"Title":{"Text":"Pot"}},
+  "Tiers":{"Silver":{"Attributes":{"CooldownMax":4000,"Multicast":1,"DamageAmount":0,"Custom_0":100}},"Gold":{"Attributes":{"Custom_0":300}}},
+  "Abilities":{"0":{"Trigger":{"$type":"TTriggerOnCardFired"},"Action":{"$type":"TActionPlayerDamage","Target":{"$type":"TTargetPlayerRelative","TargetMode":"Opponent"}}}},
+  "Auras":{"2":{"ActiveIn":"HandAndStash","Action":{"$type":"TAuraActionCardModifyAttribute","AttributeType":"DamageAmount","Operation":"Add",
+     "Value":{"$type":"TReferenceValueCardTagCount","Distinct":true,"Target":{"$type":"TTargetCardSection","TargetSection":"SelfHand","ExcludeSelf":false},"DefaultValue":0,
+       "Modifier":{"ModifyMode":"Multiply","Value":{"$type":"TReferenceValueCardAttribute","AttributeType":"Custom_0","Target":{"$type":"TTargetCardSelf"}}}},"Target":{"$type":"TTargetCardSelf"}}},
+   "4":{"ActiveIn":"HandAndStash","Action":{"$type":"TAuraActionCardAddTagsBySource","Source":{"$type":"TTargetCardSection","TargetSection":"SelfHand","ExcludeSelf":true},"Target":{"$type":"TTargetCardSelf"}}}}},
+ {"Id":"rock","Type":"Item","InternalName":"Rock","StartingTier":"Bronze","Size":"Small","Tags":["Tool"],"Localization":{"Title":{"Text":"Rock"}},"Tiers":{"Bronze":{"Attributes":{"BuyPrice":2}}}},
+ {"Id":"duck","Type":"Item","InternalName":"Duck","StartingTier":"Bronze","Size":"Small","Tags":["Toy"],"Localization":{"Title":{"Text":"Duck"}},"Tiers":{"Bronze":{"Attributes":{"BuyPrice":2}}}},
+ {"Id":"one","Type":"EncounterStep","InternalName":"one","Localization":{"Title":{"Text":"one"}},
+  "Abilities":{"0":{"Trigger":{"$type":"TTriggerOnCardSelected"},"Action":{"$type":"TActionCardAddTagsRandom","Tags":["Toy","Food","Core","Ray","Trap","Tech","Dragon","Relic"],"Value":{"$type":"TFixedValue","Value":1},"Target":{"$type":"TTargetCardSection","TargetSection":"AbsolutePlayerHandAndStash"}}}}},
+ {"Id":"two","Type":"EncounterStep","InternalName":"two","Localization":{"Title":{"Text":"two"}},
+  "Abilities":{"0":{"Trigger":{"$type":"TTriggerOnCardSelected"},"Action":{"$type":"TActionCardAddTagsRandom","Tags":["Toy","Food","Core","Ray","Trap","Tech","Dragon","Relic"],"Value":{"$type":"TFixedValue","Value":2},"Target":{"$type":"TTargetCardSection","TargetSection":"AbsolutePlayerHandAndStash"}}}}},
+ {"Id":"selfie","Type":"EncounterStep","InternalName":"selfie","Localization":{"Title":{"Text":"selfie"}},
+  "Abilities":{"0":{"Trigger":{"$type":"TTriggerOnCardSelected"},"Action":{"$type":"TActionCardAddTagsRandom","Tags":["Toy","Food","Core","Ray","Trap","Tech","Dragon","Relic"],"Value":{"$type":"TFixedValue","Value":3},"Target":{"$type":"TTargetCardXMost","TargetSection":"AbsolutePlayerHand","TargetMode":"LeftMostCard"}}}}}]
+""");
+{
+    var rewards = new RecommendationEngine(new BattleSimulator(new CardDatabase(rewardTmp))) { DeferSellTransform = true };
+    CardInfo Own(string id, int socket, string tier = "Bronze") => new() { Id = id + socket, TemplateId = id, Name = id, InternalName = id, Type = "Item", Tier = tier, Size = "Small", Socket = socket, Tags = new() { "Tool" } };
+    CardInfo Step(string id) => new() { Id = "o-" + id, TemplateId = id, Name = id, Type = "EncounterStep" };
+    var at = new GameSnapshot
+    {
+        InRun = true, Hero = "Mak", Day = 5, State = "Encounter", Attributes = new() { ["Gold"] = 9, ["HealthMax"] = 500, ["Health"] = 500, ["Level"] = 5 },
+        Board = new() { Own("pot", 0, "Silver"), Own("rock", 1) }, Selection = new() { Step("one"), Step("two"), Step("selfie") },
+    };
+    double Gain(string id) => rewards.Analyze(at, new BuildCatalogService().Get("Mak")!).Options.Single(o => o.Card.TemplateId == id).PowerGain ?? 0;
+    var (one, two, selfie) = (Gain("one"), Gain("two"), Gain("selfie"));
+    Check("종류 붙이기: 모두에 2개가 1개보다 낫고, 겹치는 종류는 한 번만 셈", one > 0 && two > one * 1.2 && two < one * 2.5, $"{one} {two}");
+    Check("종류 붙이기: 맨 왼쪽에 3개", selfie > 0 && selfie > one, $"{one} {selfie}");
+    at.Selection = new() { Own("duck", 5), Own("rock", 6) };
+    at.Selection[0].Tags = new() { "Toy" };
+    var options = rewards.Analyze(at, new BuildCatalogService().Get("Mak")!).Options.ToDictionary(o => o.Card.TemplateId!);
+    Check("솥: 새 종류를 가져오는 아이템은 등급이 오른 뒤 몫까지", string.Join("", options["duck"].Reasons).Contains("새 종류 1개") && options["duck"].PowerGain > options["rock"].PowerGain,
+        $"{options["duck"].PowerGain} {options["rock"].PowerGain} {string.Join("/", options["duck"].Reasons)}");
+}
 File.Delete(rewardTmp);
 {
     CardInfo Named(string n) => new() { Name = n, Type = "Item" };
@@ -649,6 +843,29 @@ Check("구매: 전투력은 그대로여도 승률이 오르면 +", Recommendati
     Check("자리 마련: 값의 합이 새 아이템 점수를 넘으면 안 판다", BazaarAdvisor.Plugin.RoomPlan.Cheapest(full, _ => true, 2, cost, 0.5) is null);
     cost.Remove("c");
     Check("자리 마련: 팔면 안 되는 것은 건너뛴다", BazaarAdvisor.Plugin.RoomPlan.Cheapest(full, _ => true, 2, cost, 3) is { } k && !k.Sell.Contains("c"));
+    Check("팔아서 사기: 자리까지 나게 더 판다", BazaarAdvisor.Plugin.RoomPlan.WithRoom(new string?[] { "a", "b", "big", "big" }, _ => true, 2, new[] { "a" },
+        new Dictionary<string, double> { ["b"] = 1 }, 3) is { } both && string.Join(",", both) == "a,b");
+    // 실제 장면(14판 7일차): 엔진(0-1) · 프로펠러(6-7)를 빼면 네 칸인데 떨어져 있어 세 칸짜리를 못 받았다.
+    var moose = new string?[] { "engine", "engine", "mortar", "mortar", "dragon", "dragon", "prop", "prop", "dose", "claws" };
+    var movable = new Dictionary<string, double> { ["engine"] = 0.9, ["prop"] = 0.9 };
+    Check("자리 마련: 떨어진 칸도 몰아서", BazaarAdvisor.Plugin.RoomPlan.Cheapest(moose, _ => true, 3, movable, 10) is null
+        && BazaarAdvisor.Plugin.RoomPlan.CheapestLoose(moose, _ => true, 3, movable, 10) is { Sell.Count: 2 }
+        && BazaarAdvisor.Plugin.RoomPlan.CheapestLoose(moose, _ => true, 3, movable, 1) is null);
+    var sold = moose.Select(x => x is "engine" or "prop" ? null : x).ToArray();
+    var shifts = 0;
+    while (BazaarAdvisor.Plugin.RoomPlan.NextShift(sold, _ => true) is { } shift && shifts++ < 9)
+    {
+        var wide = sold.Count(x => x == shift.Id);
+        sold = sold.Select(x => x == shift.Id ? null : x).ToArray();
+        for (var step = 0; step < wide; step++)
+            sold[shift.To + step] = shift.Id;
+    }
+    Check("자리 마련: 왼쪽으로 당기면 빈칸이 오른쪽에 모인다", string.Join(",", sold.Select(x => x ?? "-")) == "mortar,mortar,dragon,dragon,dose,claws,-,-,-,-", string.Join(",", sold.Select(x => x ?? "-")));
+    var gaps = new string?[] { "a", null, "b", "b", null, "c", null, null, "d", null };
+    var none = new Dictionary<string, double>();
+    var pack = BazaarAdvisor.Plugin.RoomPlan.CheapestLoose(gaps, _ => true, 3, none, 5);
+    Check("자리 마련: 보관함 빈칸이 떨어져 있으면 안 팔고 몰아서", BazaarAdvisor.Plugin.RoomPlan.Cheapest(gaps, _ => true, 3, none, 5) is null && pack is { Sell.Count: 0 }
+        && BazaarAdvisor.Plugin.RoomPlan.PreferStash(pack, null) && !BazaarAdvisor.Plugin.RoomPlan.PreferStash(null, pack));
     Check("자리 마련: 잠긴 칸은 못 쓴다", BazaarAdvisor.Plugin.RoomPlan.Cheapest(new string?[] { "a", null }, i => i == 0, 2, cost, 9) is null);
 }
 Console.WriteLine($"{passed} passed, {failures} failed");

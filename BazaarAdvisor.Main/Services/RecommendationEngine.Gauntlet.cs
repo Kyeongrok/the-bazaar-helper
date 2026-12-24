@@ -92,6 +92,21 @@ public sealed partial class RecommendationEngine
         Gauntlet(simulator, snapshot, board, snapshot.Skills, label) is { } fights ? (fights.Count(f => f?.Win == true), fights.Length) : null;
 
     /// <summary>
+    /// 아이템을 넣고 빼는 배치를 받아들일지: 비슷한 날 과거 상대들과 붙인 이길 확률 평균이 2%p 넘게 오르거나, 1%p 넘게 오르면서 전투력도 5% 넘게 오를 때.
+    /// 예전엔 이긴 판 수를 셌다(차이 ≥ 1.5 × √갈린 판). 상대를 반으로 나눠 반으로 정하고 나머지 반으로 채점하면(상점 291장면 · 748장, 12-24)
+    /// 받아들이는 수는 비슷한데 승수 이득이 610 → 923, 손해 보는 비율이 9% → 5%.
+    /// </summary>
+    internal static bool WorthSwapping(double chanceGain, double powerRatio) => chanceGain >= 0.02 || chanceGain >= 0.01 && powerRatio > 1.05;
+
+    /// <summary>같은 상대들에게 plan · keep 이 이길 확률의 평균. 상대가 너무 적으면 null.</summary>
+    internal static (double Plan, double Keep, int Count)? GauntletCompare(BattleSimulator simulator, GameSnapshot snapshot, IReadOnlyList<CardInfo> plan, IReadOnlyList<CardInfo> keep)
+    {
+        if (Gauntlet(simulator, snapshot, plan, snapshot.Skills, "바꾼 아이템", playersOnly: true) is not { } a || Gauntlet(simulator, snapshot, keep, snapshot.Skills, "지금 아이템", playersOnly: true) is not { } b)
+            return null;
+        return (a.Average(f => f?.WinChance ?? 0.5), b.Average(f => f?.WinChance ?? 0.5), a.Length);
+    }
+
+    /// <summary>
     /// 붙여 볼 과거 상대(최근 40명까지). 승률(플레이어만)은 같은 날 상대를 우선한다(사용자가 고름). 과거 PvP 188판으로 견주면
     /// 앞뒤 하루를 늘 섞는 것과 맞는 정도가 같다(오차 0.202 대 0.200) — 10승 식(TenWinOdds)은 그대로 써도 된다.
     /// </summary>

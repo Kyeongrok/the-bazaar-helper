@@ -55,6 +55,8 @@ public sealed class BuildGuide
     [JsonPropertyName("commit_by_day")] public int CommitByDay { get; set; } = 7;
 
     [JsonPropertyName("core")] public List<string> Core { get; set; } = new();
+    /// <summary>잡으면 이 빌드로 가는 카드(물약 증류소 → 물약). 다른 핵심 한 장보다 훨씬 크게 친다.</summary>
+    [JsonPropertyName("anchor")] public List<string> Anchor { get; set; } = new();
     [JsonPropertyName("early")] public List<string> Early { get; set; } = new();
     [JsonPropertyName("mid")] public List<string> Mid { get; set; } = new();
     [JsonPropertyName("late")] public List<string> Late { get; set; } = new();

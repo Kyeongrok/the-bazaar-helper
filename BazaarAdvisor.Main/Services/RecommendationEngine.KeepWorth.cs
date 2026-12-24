@@ -18,7 +18,7 @@ public sealed partial class RecommendationEngine
     internal static double ReturnChance(int idleDays) => idleDays switch { <= 0 => 0.35, 1 => 0.25, 2 => 0.16, _ => 0.08 };
 
     /// <summary>보관함에 빈칸이 이보다 적으면 차지하는 칸에도 값을 매긴다(어림).</summary>
-    private const int CrowdedSlots = 3;
+    private const int CrowdedSlots = 2;
     private const int StashSlots = 10;
     private const double CrowdedPointsPerSlot = 0.5;
 
@@ -51,6 +51,12 @@ public sealed partial class RecommendationEngine
                + ReturnChance(idleDays) * close * 0.05 * boardPower / PowerPerPoint;
     }
 
+    /// <summary>새 1순위에 밀려 보드에서 빠질 아이템을 파는 값(점수): 보관함으로 가면 방금까지 쓰던 것의 보관 가치만큼.</summary>
+    public static double DisplacedCost(double boardPower) => KeepPoints(0, 0, 0, boardPower, 0);
+
+    /// <summary>목표 빌드의 핵심 역할인지(OwnedAdvice.RoleInTarget).</summary>
+    public static bool IsCoreRole(string? role) => role is not null && role == RoleLabel(Role.Core);
+
     /// <summary>보관함 아이템마다 남길 값과 팔 값을 견줘 "팔아도 되는 것"과 비우는 순서를 다시 정한다.</summary>
     private void JudgeStash(GameSnapshot snapshot, List<OwnedAdvice> owned, PlacementPlan placement, Func<CardInfo, double?> gainOf, ISet<object> questKeep)
     {
@@ -65,11 +71,13 @@ public sealed partial class RecommendationEngine
         var valuer = new EventValuer(_simulator, snapshot, board, snapshot.Skills, baseline);
         var planned = placement.Board.Select(p => p.Card).ToHashSet(ReferenceEqualityComparer.Instance);
         var crowded = StashSlots - stash.Sum(o => Width(o.Card.Size)) < CrowdedSlots;
+        var spare = new List<(OwnedAdvice Item, double Keep, int Width)>();
         var guarded = board.Select(c => c.DisplayName).ToHashSet();
         foreach (var o in stash.OrderByDescending(o => Array.IndexOf(CardEntry.TierOrder, o.Card.Tier ?? "Bronze")))
         {
             // 추천 배치에 들어갈 것 · 퀘스트 중 · 원정 입장권은 견주지 않는다.
-            if (planned.Contains(o.Card) || questKeep.Contains(o.Card))
+            // 촉매는 그냥 팔면 보드 맨 왼쪽 아이템이 바뀌어 버린다: 대상을 정해 파는 추천(SellTransformPlans)으로만 판다.
+            if (planned.Contains(o.Card) || questKeep.Contains(o.Card) || ChangesBoardWhenSold(_simulator.Database.FindById(o.Card.TemplateId)))
             {
                 o.SellCandidate = false;
                 o.KeepMargin = double.PositiveInfinity;
@@ -77,7 +85,7 @@ public sealed partial class RecommendationEngine
             }
             var idle = o.Card.Id is { } id && used.TryGetValue(id, out var last) ? Math.Max(0, snapshot.Day - last) : 0;
             var pull = _targetPull?.Invoke(o.Card).Item1 ?? 0;
-            var transform = Math.Max(valuer.TransformWorth(o.Card), valuer.DailySkillWorth(o.Card));
+            var transform = Math.Max(valuer.TransformWorth(o.Card), Math.Max(valuer.DailySkillWorth(o.Card), valuer.GiverWorth(o.Card, owned: true)));
             var gain = gainOf(o.Card) ?? 0;
             var keep = KeepPoints(pull, transform, gain, baseline.Power, idle);
             var sell = valuer.SellWorth(o.Card) / PowerPerPoint;
@@ -91,6 +99,8 @@ public sealed partial class RecommendationEngine
             if (o.RoleInTarget == RoleLabel(Role.Core) && guarded.Add(o.Card.DisplayName))
                 o.KeepMargin = o.KeepWorth = double.PositiveInfinity;
             o.SellCandidate = !core && gain <= 0 && keep < sell + room;
+            if (!core && gain <= 0 && pull < 0.5 && transform < 50 && !double.IsInfinity(o.KeepWorth))
+                spare.Add((o, keep, Width(o.Card.Size)));
             var why = new List<string>();
             if (pull > 0.05)
                 why.Add($"빌드 재료 {pull:0.0}");
@@ -101,5 +111,43 @@ public sealed partial class RecommendationEngine
                 why.Add($"보드에 넣으면 {(gain >= 0 ? "+" : "−")}{Math.Abs(gain):0}");
             o.SellReason = $"보관 가치 {keep:0.0} · 팔면 {sell:0.0}{(room > 0 ? $" + 칸 {room:0.0}" : "")} ({string.Join(" · ", why)})";
         }
+        // 촉매로 바뀐 것 · 밀려난 것이 쌓여 5일차부터 장면의 85~100%가 8칸 넘게 차 있었다(12-24, 밀려난 55개 중 34개는 다시 안 씀. 평균 2.7일 보관).
+        // (사용자 "촉매를 팔고나서 나오는 템들을 안팔던데 그러면 인벤토리가 꽉차잖아"). 빌드 재료 · 바꿀 것 · 매일 주는 것은 두고, 덜 아까운 것부터 빈칸 둘(정말 쓸 데 없으면 셋)을 낸다.
+        var free = StashSlots - stash.Where(o => !o.SellCandidate).Sum(o => Width(o.Card.Size));
+        foreach (var i in ToClear(spare.Select(x => (x.Item.SellCandidate ? double.NaN : x.Keep, x.Width)).ToList(), free, ClearLimit(baseline.Power)))
+        {
+            spare[i].Item.SellCandidate = true;
+            spare[i].Item.SellReason = "보관함 빈칸 내기 · " + spare[i].Item.SellReason;
+        }
+    }
+
+    /// <summary>팔면 다른 아이템이 바뀌는 것(촉매 · 메아리 수정).</summary>
+    internal static bool ChangesBoardWhenSold(CardEntry? entry) =>
+        entry?.Abilities is { ValueKind: System.Text.Json.JsonValueKind.Object } abilities && abilities.EnumerateObject().Any(a =>
+            a.Value.ValueKind == System.Text.Json.JsonValueKind.Object && a.Value.TryGetProperty("Trigger", out var t) && t.GetRawText().Contains("TTriggerOnCardSold") &&
+            a.Value.TryGetProperty("Action", out var act) && act.GetRawText().Contains("Transform"));
+
+    /// <summary>
+    /// 늘 비워 둘 칸. 셋째 칸은 정말 쓸 데 없는 것(보관 가치 0.3점 아래)이 있을 때만
+    /// (사용자 "인벤토리는 별일 없으면 2칸 남겨 3칸은 진짜 팔게 있으면 3칸까지 남기고").
+    /// </summary>
+    private const int WantFree = 2, MaxFree = 3;
+    private const double RealJunk = 0.3;
+
+    /// <summary>빈칸을 내려고 팔아도 되는 보관 가치의 위 끝: 1점, 또는 하루 안 쓴 것의 값. 오늘 막 밀려난 센 것은 남는다.</summary>
+    internal static double ClearLimit(double boardPower) => Math.Max(1, ReturnChance(1) * 0.05 * boardPower / PowerPerPoint + 0.01);
+
+    /// <summary>빈칸이 모자라면 칸마다 덜 아까운 것부터 고른다(NaN 은 이미 팔 것).</summary>
+    internal static List<int> ToClear(IReadOnlyList<(double Keep, int Width)> items, int free, double limit)
+    {
+        var picked = new List<int>();
+        foreach (var i in Enumerable.Range(0, items.Count).Where(i => items[i].Keep <= limit).OrderBy(i => items[i].Keep / items[i].Width))
+        {
+            if (free >= MaxFree || free >= WantFree && !(items[i].Keep < RealJunk))
+                break;
+            picked.Add(i);
+            free += items[i].Width;
+        }
+        return picked;
     }
 }

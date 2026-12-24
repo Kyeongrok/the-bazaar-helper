@@ -40,7 +40,7 @@ public sealed partial class RecommendationEngine
                 if (stillWanted?.Invoke() == false)
                     return null;
                 var card = option.Card;
-                var (next, skills) = card.IsSkill ? (board, snapshot.Skills.Append(card).ToList())
+                var (next, skills) = card.IsSkill ? (board, WithSkill(snapshot.Skills, card))
                     : Merged(board, card) is { } merged ? (merged, snapshot.Skills)
                     : (BestWithItem(board, snapshot.Skills, card).Board, snapshot.Skills);
                 if (Rate(sim, snapshot, next, skills) is { } then)

@@ -33,13 +33,17 @@ public sealed partial class RecommendationEngine
         BattleSimulator? simulator = null)
     {
         var candidates = new List<Candidate>();
+        // 솥(서로 다른 종류 수만큼 세짐)이 있으면, 스스로 하는 일이 없는 아이템도 보드에 없는 종류를 가져오면 쓸모가 있다.
+        HashSet<string>? boardTypes = simulator is not null && snapshot.Board.Concat(snapshot.Stash).Any(c => c.IsItem && CountsTypes(c, simulator.Database))
+            ? snapshot.Board.Where(c => c.IsItem && !CountsTypes(c, simulator.Database)).SelectMany(c => TypesOf(c, simulator.Database)).ToHashSet() : null;
         foreach (var (card, inStash) in snapshot.Board.Select(c => (c, false)).Concat(snapshot.Stash.Select(c => (c, true))))
         {
             if (!card.IsItem || IsTicket(card))
                 continue;
             // 전투에 아무 일도 안 하는 보관함 아이템(비밀의 책 · 거름 장치 · 촉매: 대기 없음, 하루 시작 · 팔 때만 발동)은
             // 보드에 올릴 일이 없다: 후보에서 빼서 자리 시뮬레이션 경우의 수를 줄인다(사용자 지적).
-            if (inStash && simulator is not null && NoCombatRole(card, simulator.Database))
+            if (inStash && simulator is not null && NoCombatRole(card, simulator.Database) &&
+                (boardTypes is null || TypesOf(card, simulator.Database).All(boardTypes.Contains)))
                 continue;
             double value = 0;
             foreach (var build in catalog.Builds)
@@ -144,31 +148,31 @@ public sealed partial class RecommendationEngine
         if (simulator is not null)
         {
             var current = candidates.Where(c => !c.InStash).ToList();
-            if (current.Count > 0 && !layout.Chosen.ToHashSet().SetEquals(current))
+            // 빼는 것 없이 빈칸에 넣기만 하는 배치는 묻지 않는다: 1일차엔 이길 확률이 바닥(20%대)에 붙어 거의 안 움직여, 보드 한 장 · 골드 11 에
+            // 2골드 단검 · 송곳니를 "넣지 않음"이라며 0점으로 두고 나갔다(12-24 13판, 1일차 무기 113번 중 26번이 0점).
+            if (current.Count > 0 && !current.All(layout.Chosen.Contains))
             {
                 var keep = Lay(current);
-                var planWins = AnalysisTimer.Measure("배치 · 과거 상대와 붙여 보기", () => GauntletWins(simulator, snapshot, layout.Slots.OrderBy(x => x.Socket).Select(x => x.Item.Card).ToList(), "바꾼 아이템"));
-                var keepWins = planWins is null ? null : AnalysisTimer.Measure("배치 · 과거 상대와 붙여 보기", () => GauntletWins(simulator, snapshot, keep.Slots.OrderBy(x => x.Socket).Select(x => x.Item.Card).ToList(), "지금 아이템"));
-                if (planWins is { } pw && keepWins is { } kw)
+                List<CardInfo> Order(IEnumerable<Slot> x) => x.OrderBy(y => y.Socket).Select(y => y.Item.Card).ToList();
+                var versus = AnalysisTimer.Measure("배치 · 과거 상대와 붙여 보기", () => GauntletCompare(simulator, snapshot, Order(layout.Slots), Order(keep.Slots)));
+                if (versus is { } v)
                 {
-                    // 승수가 같으면(초반 상대는 약해 둘 다 거의 다 이김) 전투력이 5% 넘게 오를 때만 바꾼다
-                    // (사용자 "주입기 빌드는 왜 추천 안 해줘" — 36승 = 36승이라 +200(10%) 교체를 막았다).
-                    var tieButStronger = pw.Wins == kw.Wins && layout.Power > keep.Power * 1.05;
-                    if (pw.Wins < kw.Wins || (pw.Wins == kw.Wins && !tieButStronger))
+                    if (!WorthSwapping(v.Plan - v.Keep, layout.Power / Math.Max(1, keep.Power)))
                     {
-                        layout = keep;
+                        // 교체는 안 해도 빈칸은 채운다.
+                        var filled = FillFree(candidates, current, simulator, snapshot.Skills);
+                        layout = filled.Count > current.Count && Lay(filled) is var full && full.Power > keep.Power + 0.5 ? full : keep;
                         // 순서만 바꾸는 것도 지금 자리보다 세지 않으면 그대로 둔다.
-                        if (LayoutInPlace(current) is { } inPlace2)
+                        if (layout.Chosen.Count == current.Count && LayoutInPlace(current) is { } inPlace2)
                         {
                             var nowPower2 = simulator.Run(inPlace2.OrderBy(x => x.Socket).Select(x => x.Item.Card), snapshot.Skills).Power;
                             if (nowPower2 >= layout.Power - 0.5)
                                 layout = (current, inPlace2, null, layout.Active, nowPower2);
                         }
-                        gauntletNote = $"아이템 교체는 권하지 않음: 비슷한 날짜 상대 {kw.Count}명과 붙이면 지금 아이템 {kw.Wins}승, 바꾸면 {pw.Wins}승";
+                        gauntletNote = $"아이템 교체는 권하지 않음: 비슷한 날짜 상대 {v.Count}명과 붙이면 이길 확률이 지금 {v.Keep:P0}, 바꾸면 {v.Plan:P0}";
                     }
                     else
-                        gauntletNote = $"비슷한 날짜 상대 {pw.Count}명과 붙이면 지금 아이템 {kw.Wins}승 → 바꾸면 {pw.Wins}승" +
-                                       (pw.Wins == kw.Wins ? $" (승수는 같지만 전투력 +{(layout.Power / Math.Max(1, keep.Power) - 1) * 100:0}%)" : "");
+                        gauntletNote = $"비슷한 날짜 상대 {v.Count}명과 붙이면 이길 확률 {v.Keep:P0} → 바꾸면 {v.Plan:P0}";
                 }
             }
         }
@@ -704,6 +708,15 @@ public sealed partial class RecommendationEngine
         "TTriggerOnDayStarted", "TTriggerOnCardSold", "TTriggerOnCardSelected", "TTriggerOnEncounterSelected",
         "TTriggerOnCardPurchased", "TTriggerOnCardUpgraded", "TTriggerOnHourStarted", "TTriggerOnCardAddedToStash",
     };
+
+    /// <summary>보드 아이템의 종류를 베껴 그 수만큼 세지는 카드인지(솥 …).</summary>
+    internal static bool CountsTypes(CardInfo card, ICardDatabase db) =>
+        (db.FindById(card.TemplateId) ?? db.Find(card.DisplayName))?.Auras is { ValueKind: System.Text.Json.JsonValueKind.Object } auras &&
+        auras.GetRawText() is var raw && raw.Contains("TReferenceValueCardTagCount") && raw.Contains("TAuraActionCardAddTagsBySource");
+
+    /// <summary>카드의 종류(원래 종류 + 런 중에 붙은 것). 전리품 표시(Loot)는 종류가 아니다.</summary>
+    internal static IEnumerable<string> TypesOf(CardInfo card, ICardDatabase db) =>
+        card.Tags.Concat((db.FindById(card.TemplateId) ?? db.Find(card.DisplayName))?.Tags ?? Enumerable.Empty<string>()).Where(t => t != "Loot").Distinct();
 
     /// <summary>대기 없고, 반응은 모두 전투 밖(하루 시작 · 팔기 · 고르기)이고, 오라는 가격만 바꾸는 아이템.</summary>
     public static bool NoCombatRole(CardInfo card, ICardDatabase db)

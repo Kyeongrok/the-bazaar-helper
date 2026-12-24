@@ -84,6 +84,22 @@ internal sealed class ArtExporter
     {
         try
         {
+            // 스킬의 ArtKey 는 CardAssetDataSO 가 아니라 텍스처 주소다(Icon_Skill_Gunner.png). 게임(SkillController.Setup)처럼 바로 읽는다.
+            // 전엔 이걸 몰라 스킬 603개의 그림이 한 장도 없었다(사용자 "이거 스킬 이미지좀 나오게 못하나").
+            if (artKey.StartsWith("Icon_", StringComparison.Ordinal))
+            {
+                var iconHandle = Addressables.LoadAssetAsync<Texture>(artKey);
+                try
+                {
+                    if (await iconHandle.Task is { } icon && icon != null)
+                        SaveIcon(icon, PathOf(artKey));
+                }
+                finally
+                {
+                    Addressables.Release(iconHandle);
+                }
+                return;
+            }
             // Addressables는 참조 횟수로 관리되므로 게임이 이미 들고 있는 에셋이어도 안전하게 한 번 더 잡았다 놓을 수 있다.
             // 아이템·스킬은 CardAssetDataSO, 이벤트·상인·전투 조우는 EncounterAssetDataSO다. 종류를 모르니 ScriptableObject로 받아 나눈다.
             var dataHandle = Addressables.LoadAssetAsync<ScriptableObject>(artKey);
@@ -154,6 +170,20 @@ internal sealed class ArtExporter
         var uvScale = new Vector2(rect.width / texture.width, rect.height / texture.height);
         var uvOffset = new Vector2(rect.x / texture.width, rect.y / texture.height);
         var png = Render(w, h, rt => Graphics.Blit(texture, rt, uvScale, uvOffset), requireOpaque: false);
+        if (png is null)
+            return;
+        var tmp = path + ".tmp";
+        File.WriteAllBytes(tmp, png);
+        if (File.Exists(path))
+            File.Delete(path);
+        File.Move(tmp, path);
+    }
+
+    /// <summary>스킬 아이콘(둥근 그림이라 가장자리가 투명할 수 있다). 작게 쓰이므로 256px 까지만.</summary>
+    private static void SaveIcon(Texture icon, string path)
+    {
+        var scale = Math.Min(1f, 256f / Math.Max(icon.width, icon.height));
+        var png = Render(Math.Max(1, (int)(icon.width * scale)), Math.Max(1, (int)(icon.height * scale)), rt => Graphics.Blit(icon, rt), requireOpaque: false);
         if (png is null)
             return;
         var tmp = path + ".tmp";

@@ -62,7 +62,8 @@ public sealed class FightForecast
     /// <summary>
     /// 회복은 걸린 독 · 화상을 회복량의 5% 만큼 정화한다(게임 설명 "Cleanses 5% Poison and Burn"). 쌓인 양의 5%로도 재 봤지만 실제 전투와 덜 맞았다.
     /// 플레이어전 351건: 적중 299 → 301, 30초 넘는 30건은 22 → 24 · 끝나는 시각 오차 8.9 → 6.5초.
-    /// "보호막은 화상을 절반만 받고 독을 못 막는다"도 게임 설명에 있으나 넣으면 적중이 줄어(297) 아직 넣지 않았다.
+    /// 보호막은 화상에 절반만 깎이고 독은 막지 못한다(게임 설명). 기록이 적을 땐 적중이 줄어 미뤘다가 12-24 에 넣음:
+    /// 플레이어전 595건 적중 505 → 506, 끝나는 시각 오차 2.20 → 2.02초, 로그우도 −253.0 → −253.4(같음).
     /// </summary>
     private const double Cleanse = 0.05;
 
@@ -73,9 +74,17 @@ public sealed class FightForecast
     /// </summary>
     public static readonly double[] SandstormBySecond = BuildSandstorm();
 
+    /// <summary>폭풍이 stormAt 초에 시작했을 때 time 초까지의 누적 피해. 병에 담긴 토네이도("모래폭풍이 시작된다")는 4.5초에도 연다.</summary>
+    internal static double SandstormAt(double time, double stormAt)
+    {
+        var at = Math.Clamp(time - stormAt + BattleSimulator.SandstormStart, 0, SandstormBySecond.Length - 1);
+        var i = (int)at;
+        return SandstormBySecond[i] + (i + 1 < SandstormBySecond.Length ? (at - i) * (SandstormBySecond[i + 1] - SandstormBySecond[i]) : 0);
+    }
+
     private static double[] BuildSandstorm()
     {
-        const int start = 30000, frame = 50, max = 120000;
+        const int start = 30000, frame = 50, max = 152000;
         var bySecond = new double[max / 1000 + 1];
         double damage = 1, rate = 250, wait = 0, total = 0;
         var on = false;
@@ -189,6 +198,8 @@ public sealed class FightForecast
             trace?.Add(1);
             if (hp <= 0)
                 return null;
+            // 폭풍은 누가 열든 양쪽 모두에게 분다.
+            var stormAt = Math.Min(attacker.StormAt, defender.StormAt);
             // 초마다 체력을 따라간다: 받은 피해를 빼고 회복·보호막을 더하되 최대 체력은 넘지 않는다
             // (흡혈처럼 큰 회복을 그냥 쌓으면 체력이 무한히 느는 것으로 잘못 본다).
             var life = (double)hp;
@@ -217,7 +228,7 @@ public sealed class FightForecast
                 liveBurn = Math.Max(0, liveBurn - Cleanse * healing.Heal);
                 livePoison = Math.Max(0, livePoison - Cleanse * healing.Heal);
                 var damage = Math.Max(0, attacker.DamageAt(s) - attacker.DamageAt(s - 1) - status.BurnDamage - status.PoisonDamage) * (1 - attackerCut(s)) +
-                             burnHit + poisonHit + SandstormBySecond[s] - SandstormBySecond[s - 1];
+                             burnHit + poisonHit + SandstormAt(s, stormAt) - SandstormAt(s - 1, stormAt);
                 var shieldGain = Math.Max(0, defender.ShieldAt(s) - defender.ShieldAt(s - 1)) * (1 - defenderCut(s));
                 var heal = Math.Max(0, defender.SustainAt(s) - defender.SustainAt(s - 1) - (defender.ShieldAt(s) - defender.ShieldAt(s - 1))) * (1 - defenderCut(s));
                 // 피해 감소 구간(무적 물약 …): 이 1초와 겹치는 만큼 피해를 줄인다.
@@ -226,9 +237,14 @@ public sealed class FightForecast
                 damage *= 1 - Math.Clamp(guard, 0, 1);
                 if (s > safeUntil)
                 {
-                    var absorbed = Math.Min(shield, damage);
+                    var burnPart = burnHit * (1 - Math.Clamp(guard, 0, 1));
+                    var poisonPart = poisonHit * (1 - Math.Clamp(guard, 0, 1));
+                    var direct = damage - burnPart - poisonPart;
+                    var absorbed = Math.Min(shield, direct);
                     shield -= absorbed;
-                    life -= damage - absorbed;
+                    var burnAbsorbed = Math.Min(shield * 2, burnPart);
+                    shield -= burnAbsorbed / 2;
+                    life -= direct - absorbed + burnPart - burnAbsorbed + poisonPart;
                 }
                 if (life <= 0)
                 {

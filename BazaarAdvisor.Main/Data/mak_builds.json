@@ -338,6 +338,7 @@
     },
     {
       "id": "potion",
+      "anchor": ["Potion Distillery"],
       "name": "Potion (Transform)",
       "name_ko": "물약 (변화)",
       "url": "https://mobalytics.gg/the-bazaar/builds/potion-mak-kripp",

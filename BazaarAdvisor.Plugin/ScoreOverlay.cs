@@ -1119,6 +1119,16 @@ internal sealed class ScoreOverlay
     /// <summary>K 키 · 버튼: 추천 진행 시작(진행 중이면 멈춤).</summary>
     public void RequestAuto() => _autoRequest = true;
 
+    /// <summary>S 키: 진행 중이면 멈춘다(시작은 하지 않음). 멈췄으면 true.</summary>
+    public bool StopAuto()
+    {
+        _autoRequest = false;
+        if (AutoSteps <= 0)
+            return false;
+        AutoSteps = 0;
+        return true;
+    }
+
     public bool TakeAutoRequest()
     {
         var r = _autoRequest;
@@ -1142,6 +1152,8 @@ internal sealed class ScoreOverlay
             return; // 메인 메뉴에서는 게임 단추를 가린다.
         EnsureStyles();
         var key = HotkeysEnabled ? KeyLabel("auto", "K") : "";
+        if (HotkeysEnabled && AutoSteps > 0 && KeyLabel("autostop", "S") is { Length: > 0 } stopKey)
+            key = stopKey + " 멈춤";
         var text = AutoSteps > 0
             ? $"■ 진행 중 {AutoTotal + 1 - AutoSteps}/{AutoTotal}" + (key.Length > 0 ? $" [{key}]" : "")
             : $"▶ 추천 진행 ×{AutoStepCount}" + (key.Length > 0 ? $" [{key}]" : "");
@@ -1515,10 +1527,7 @@ internal sealed class ScoreOverlay
             }
             rect.height = Mathf.Min(height, Screen.height * 0.9f);
             var size = rect.size;
-            // 팔기 추천 창: 제목 왼쪽에 실행 버튼 자리를 비운다(사용자 "팔기 추천 제목 왼쪽에 버튼 … 누르면 팔기 진행").
-            var title = panel.Key == "sell" && (_sellPlan.Count == 2 || Selling)
-                ? new string(' ', Mathf.CeilToInt((_window!.CalcSize(new GUIContent(SellButtonText)).x + 16) / Mathf.Max(1f, _window.CalcSize(new GUIContent(" ")).x))) + panel.Title
-                : panel.Title;
+            var title = panel.Title;
             // 제목 글자가 없는 창(배치)도 접으면 무슨 창인지 보이게.
             if (title.Length == 0 && _collapsed.Contains(panel.Key))
                 title = panel.Key == "placement" ? "배치 추천" : panel.Key;
@@ -2043,7 +2052,9 @@ internal sealed class ScoreOverlay
         {
             var label = Selling ? "진행 중…" : SellButtonText;
             var bw = _window!.CalcSize(new GUIContent(SellButtonText)).x + 8;
-            var b = new Rect(6, 3, bw, _window.padding.top - 6);
+            // 제목 오른쪽(사용자 "실행버튼이 타이틀 오른쪽에 나오게"). 왼쪽에 두고 빈칸으로 밀었더니 제목을 덮었다.
+            var bx = Mathf.Min(_window.CalcSize(new GUIContent(panel.Title)).x + 10, size.x - TitleIconsWidth(panel) - bw - 4);
+            var b = new Rect(Mathf.Max(6, bx), 3, bw, _window.padding.top - 6);
             var hover = b.Contains(Event.current.mousePosition);
             Fill(b, Selling ? new Color(0.3f, 0.3f, 0.3f, 0.9f) : hover ? new Color(0.25f, 0.6f, 0.3f, 1f) : new Color(0.18f, 0.45f, 0.24f, 1f));
             var bs = new GUIStyle(_body!) { alignment = TextAnchor.MiddleCenter, wordWrap = false, fontStyle = FontStyle.Bold };

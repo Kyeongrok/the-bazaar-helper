@@ -241,7 +241,8 @@ public sealed partial class RecommendationEngine
             if (budget is not null)
             {
                 var costShare = multi || rerolls > 0 ? CostShare(budget.Value) : 1.0;
-                weighted = weighted.Select(x => (x.Entry, x.Value - x.Price * GoldPower * costShare, x.P, x.Price)).ToList();
+                // 스킬은 가격을 값에서 빼지 않는다(살 수 있는지만 가격으로 본다): 스킬의 셈값은 낮게 잡혀 있어, 빼면 30골드에도 스킬 상인이 0점이 된다.
+                weighted = weighted.Select(x => (x.Entry, x.Entry.Type == "Skill" ? x.Value : x.Value - x.Price * GoldPower * costShare, x.P, x.Price)).ToList();
             }
 
             // 고정 선택지(Sequential, 정글 폐허 …): 무작위가 아니라 순서대로 최대 Limit 개를 다 보여 준다 → 그중 가장 좋은 것.
@@ -379,7 +380,7 @@ public sealed partial class RecommendationEngine
             ShopMath.Buy(shown.Select(x =>
             {
                 var price = free ? 0 : x.Card.BuyPrice ?? 0;
-                return (x.Gain - price * GoldPower * CostShare(_snapshot.Gold), price, Width(x.Card.Size));
+                return (x.Gain - (x.Card.IsSkill ? 0 : price * GoldPower * CostShare(_snapshot.Gold)), price, Width(x.Card.Size));
             }).ToList(), gold, multi ? 3 : 1, FreeSlots).Value;
 
         /// <summary>리롤에 쓰는 골드의 전투력. 골드가 남아돌면 덜 친다(12-23: 110골드를 쥐고도 살 것 없는 상점에서 리롤 없이 나갔다).</summary>
@@ -428,7 +429,7 @@ public sealed partial class RecommendationEngine
                     value = Math.Max(Math.Max(ItemGain(card), SellBuff(entry, card.Tier)?.Gain ?? double.MinValue), Math.Max(SellEffect(entry, card.Tier) ?? double.MinValue, Math.Max(TransformWorth(card), DailySkillWorth(card))))
                             + (QuestShare?.Invoke(card) ?? 0) + GiverWorth(card);
                 else if (entry.Type == "Skill")
-                    value = (Inert(entry) ? 0 : SkillFloor) + Math.Max(0, _sim.Run(_board, _skills.Append(card)).Power - _baseline.Power);
+                    value = (Inert(entry) ? 0 : SkillFloor) + Math.Max(0, _sim.Run(_board, WithSkill(_skills, card)).Power - _baseline.Power);
                 else if (entry.Type == "CombatEncounter" &&
                          FightForecast.Predict(_sim, _db, _snapshot, card) is { } fight)
                     value = fight.Win is null ? 0 : 200 + 400 * fight.WinChance; // 져도 골드 · 경험치는 받고 잃는 것이 없다(MonsterFightScore).
@@ -797,17 +798,22 @@ public sealed partial class RecommendationEngine
                         return null;
                     var random = Str(action, "$type") == "TActionCardAddTagsRandom";
                     var tagTargets = StepTargets(action, out var tagMode).Where(c => _board.Contains(c)).ToList();
+                    if (tagTargets.Count == 0)
+                        return (0, "종류를 붙일 보드 아이템 없음");
+                    if (random)
+                    {
+                        // 몇 개를 붙이는지(셀카 3개 · 연출 사진 모두에 2개)와 여럿에 함께 붙는 것을 그대로 돌린다. 예전엔 늘 1개씩 따로 더해
+                        // "모두에 1개"와 "모두에 2개"가 같은 점수였고, 솥처럼 서로 다른 종류를 세는 카드에서 겹치는 종류도 두 번 셌다.
+                        var perItem = Math.Max(1, (int)Math.Round(action.TryGetProperty("Value", out var tagCount) ? PlayerValue(tagCount) ?? 1 : 1));
+                        var gainOf = (List<CardInfo> hit) => Enumerable.Range(0, TagDraws).Average(seed => TagDraw(hit, tagList, perItem, seed));
+                        var tagGain = tagMode == "random" ? tagTargets.Average(c => gainOf(new() { c })) : gainOf(tagTargets);
+                        var where = tagMode == "random" ? "무작위 아이템" : tagTargets.Count == 1 ? cardName(tagTargets[0].DisplayName) : $"아이템 {tagTargets.Count}개 모두";
+                        return (tagGain, $"{where}에 무작위 종류 {perItem}개씩 {Signed(tagGain)}");
+                    }
                     var each = new List<(CardInfo Item, double Gain, string Text)>();
                     foreach (var item in tagTargets)
-                    {
-                        var choices = random ? tagList.Select(t => new List<string> { t }).ToList() : new List<List<string>> { tagList };
-                        var g = choices.Average(add => Changed(item, c => c.Tags = c.Tags.Union(add).ToList()));
-                        each.Add((item, g, random
-                            ? $"{cardName(item.DisplayName)}에 무작위 종류 1개({tagList.Count}종 평균)"
-                            : $"{cardName(item.DisplayName)}이(가) {string.Join("·", tagList.Select(t => QuestWords.TryGetValue(t, out var w) ? w : t))} 종류가 됨"));
-                    }
-                    if (each.Count == 0)
-                        return (0, "종류를 붙일 보드 아이템 없음");
+                        each.Add((item, Changed(item, c => { c.Tags = c.Tags.Union(tagList).ToList(); c.AddedTypes = tagList; }),
+                            $"{cardName(item.DisplayName)}이(가) {string.Join("·", tagList.Select(t => QuestWords.TryGetValue(t, out var w) ? w : t))} 종류가 됨"));
                     return Pick(each, tagMode);
                 }
                 case "TActionCardUpgrade":
@@ -1067,6 +1073,28 @@ public sealed partial class RecommendationEngine
         private static bool HasEnchantment(CardEntry item, string enchantment) =>
             item.EnchantmentData is { ValueKind: JsonValueKind.Object } data && data.TryGetProperty(enchantment, out _);
 
+        /// <summary>무작위 종류 붙이기를 몇 번 뽑아 평균 내는지.</summary>
+        private const int TagDraws = 16;
+
+        /// <summary>보드 아이템들에 아직 없는 종류를 무작위로 perItem 개씩 붙인 보드의 전투력 변화(뽑기는 seed 로 고정).
+        /// 이미 있는 종류는 다시 안 뽑는다(기록에서 붙은 종류는 모두 새것이었다).</summary>
+        private double TagDraw(List<CardInfo> targets, List<string> tags, int perItem, int seed)
+        {
+            var random = new Random(seed * 7919 + 17);
+            var board = _board.Select(c =>
+            {
+                if (!targets.Contains(c))
+                    return c;
+                var copy = System.Text.Json.JsonSerializer.Deserialize<CardInfo>(System.Text.Json.JsonSerializer.Serialize(c))!;
+                copy.LiveBonus = c.LiveBonus is null ? null : new Dictionary<string, double>(c.LiveBonus);
+                var own = c.Tags.Concat(_db.FindById(c.TemplateId)?.Tags ?? Enumerable.Empty<string>()).ToHashSet();
+                copy.AddedTypes = tags.Where(t => !own.Contains(t)).OrderBy(_ => random.Next()).Take(perItem).ToList();
+                copy.Tags = c.Tags.Concat(copy.AddedTypes).ToList();
+                return copy;
+            }).ToList();
+            return _sim.Run(board, _skills).Power - _baseline.Power;
+        }
+
         /// <summary>아이템 하나를 바꿨을 때 전투력 변화(보드 아이템은 그 자리에서, 보관함 아이템은 보드에 넣어서).</summary>
         private double Changed(CardInfo item, Action<CardInfo> change)
         {
@@ -1182,9 +1210,16 @@ public sealed partial class RecommendationEngine
         /// <summary>
         /// 구매가. 데이터에 있으면 그 값, 없으면 게임 규칙: 크기(작은 2 · 중간 4 · 큰 6골드) × 등급(브론즈 1 · 실버 2 · 골드 4 · 다이아 8).
         /// </summary>
+        /// <summary>상점의 스킬 가격(기록에서 가장 흔한 값).</summary>
+        internal static int SkillPrice(string tier) => tier switch { "Silver" => 10, "Gold" => 20, "Diamond" => 40, "Legendary" => 80, _ => 5 };
+
         private static int BuyPrice(CardEntry entry, string tier)
         {
             var listed = TierAttribute(entry, tier, "BuyPrice");
+            // 스킬은 602개 중 601개가 카드 자료에 가격이 없다. 0골드로 쳐서 2골드 남는 리롤도 "살 확률 100%"라고 권했다
+            // (사용자 "돈 없는데 스킬 리롤하면 스킬 사지도 못해 누프에서").
+            if (listed <= 0 && entry.Type == "Skill")
+                return SkillPrice(tier);
             if (listed > 0 || entry.Type != "Item")
                 return listed;
             var size = entry.Size switch { "Small" => 2, "Medium" => 4, "Large" => 6, _ => 4 };
@@ -1400,15 +1435,16 @@ public sealed partial class RecommendationEngine
         private readonly Dictionary<string, double> _giverWorth = new();
 
         /// <summary>촉매 · 납을 주는 아이템의 덤: 매일이면 앞으로 많아야 사흘 치의 절반, 살 때 한 번이면 그대로. 매일 주는 것을 이미 가졌으면(합치기) 늘지 않는다.</summary>
-        public double GiverWorth(CardInfo card)
+        /// <param name="owned">이미 가진 것을 남길지 볼 때: 가진 것 때문에 0이 되지 않게, 매일 주는 몫만.</param>
+        public double GiverWorth(CardInfo card, bool owned = false)
         {
-            var key = $"{card.TemplateId}|{card.Tier}";
+            var key = $"{card.TemplateId}|{card.Tier}|{owned}";
             if (_giverWorth.TryGetValue(key, out var known))
                 return known;
             _giverWorth[key] = 0;
             double worth = 0;
             foreach (var gift in new[] { "Catalyst", "Chunk of Lead" })
-                if (Gives(card, gift) is { } daily && !(daily && _snapshot.Stash.Concat(_board).Concat(_skills).Any(c => c.TemplateId == card.TemplateId)) &&
+                if (Gives(card, gift) is { } daily && (!owned || daily) && !(!owned && daily && _snapshot.Stash.Concat(_board).Concat(_skills).Any(c => c.TemplateId == card.TemplateId)) &&
                     Hypothetical(gift, card.Tier) is { } given)
                     worth += TransformWorth(given) * (daily ? 0.5 * Math.Clamp(10 - _snapshot.Day, 0, 3) : 1);
             return _giverWorth[key] = worth;
@@ -1448,6 +1484,35 @@ public sealed partial class RecommendationEngine
                 }
             }
             return _dailySkill[key] = worth * 0.5 * Math.Clamp(LastDay - _snapshot.Day, 0, 8);
+        }
+
+        /// <summary>
+        /// 하루 시작마다 아이템을 주는 스킬(쓰레기통 다이빙: 아무 영웅 물약 하나)의 값: 하나는 보드에서 쓰고(평균 값) 나머지 날은 작은 아이템 하나씩 판 골드.
+        /// 예전엔 전투에서 하는 일이 없다고 0.5점이었다(사용자 "차라리 쓰레기통 다이빙이 낫지 이거는 물약 팔아서 돈으로 벌어도 되는데").
+        /// </summary>
+        public double DailyItemWorth(CardInfo skill)
+        {
+            if (!skill.IsSkill || (_db.FindById(skill.TemplateId) ?? _db.Find(skill.DisplayName)) is not { Abilities: { ValueKind: JsonValueKind.Object } abilities })
+                return 0;
+            double worth = 0;
+            foreach (var a in abilities.EnumerateObject().Select(p => p.Value))
+            {
+                if (a.ValueKind != JsonValueKind.Object || !a.TryGetProperty("Trigger", out var trigger) || Str(trigger, "$type") != "TTriggerOnDayStarted" ||
+                    !a.TryGetProperty("Action", out var act) || Str(act, "$type") != "TActionGameSpawnCards" || !act.TryGetProperty("SpawnContext", out var spawn))
+                    continue;
+                _anyHero = spawn.GetRawText().Contains("TSpawnBehaviorIgnoreHero", StringComparison.Ordinal);
+                try
+                {
+                    worth += Math.Max(0, EvaluateSpawn(spawn, skill.Tier, 1)?.Expected ?? 0);
+                }
+                finally
+                {
+                    _anyHero = false;
+                }
+            }
+            var days = Math.Clamp(LastDay - _snapshot.Day, 0, 8);
+            var sell = skill.Tier switch { "Silver" => 2, "Gold" => 4, "Diamond" => 8, _ => 1 };
+            return worth <= 0 || days == 0 ? 0 : worth + (days - 1) * sell * GoldPower;
         }
 
         /// <summary>기록의 판은 대개 12일차 앞뒤로 끝난다.</summary>
@@ -1510,7 +1575,8 @@ public sealed partial class RecommendationEngine
         /// "팔면 내 (맨 왼쪽 · 오른쪽 …) 아이템이 영구히 +N"(화약 "맨 왼쪽 탄약 아이템 최대 탄약 +2", 치명적인 쿠폰 …):
         /// 보드에서 그 대상을 찾아 그만큼 올린 보드의 전투력 변화 + 판매 골드. 대상이 없으면 null.
         /// </summary>
-        public (double Gain, CardInfo Target, string Attribute, double Amount)? SellBuff(CardEntry entry, string? tier)
+        /// <param name="moveFirst">대상을 맨 왼쪽(오른쪽)으로 옮긴 뒤 판다고 보고, 조건에 맞는 것 중 가장 좋은 것을 고른다.</param>
+        public (double Gain, CardInfo Target, string Attribute, double Amount)? SellBuff(CardEntry entry, string? tier, bool moveFirst = false)
         {
             if (entry.Abilities is not { ValueKind: JsonValueKind.Object } abilities)
                 return null;
@@ -1570,15 +1636,21 @@ public sealed partial class RecommendationEngine
                 };
                 if (victim is null)
                     continue;
+                if (moveFirst && Str(target, "TargetMode") != "LeftMostCard")
+                    continue;
+                foreach (var pick in moveFirst ? fits : new List<CardInfo> { victim })
+                {
+                victim = pick;
                 var copy = System.Text.Json.JsonSerializer.Deserialize<CardInfo>(System.Text.Json.JsonSerializer.Serialize(victim))!;
                 copy.LiveBonus = new Dictionary<string, double>(victim.LiveBonus ?? new Dictionary<string, double>());
                 copy.LiveBonus[attribute] = copy.LiveBonus.GetValueOrDefault(attribute) + amount;
                 if (attribute == "AmmoMax")
                     copy.LiveBonus["Ammo"] = copy.LiveBonus.GetValueOrDefault("Ammo") + amount;
                 var gain = _sim.Run(_board.Select(c => c == victim ? copy : c), _skills).Power - _baseline.Power
-                           + SellPrice(entry, t) * GoldPower;
+                           + (moveFirst ? 0 : SellPrice(entry, t) * GoldPower); // 가진 것을 언제 팔지는 골드가 같으니 오르는 몫만.
                 if (best is null || gain > best.Value.Gain)
                     best = (gain, victim, attribute, amount);
+                }
             }
             return best;
         }

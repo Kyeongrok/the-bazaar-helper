@@ -105,6 +105,9 @@ public sealed class OptionAdvice
     /// <summary>사면 보관함에서 함께 보드로 올릴 것(InstanceId): 사려고 이것을 팔지 않는다.</summary>
     public IReadOnlyList<string> Partners { get; set; } = Array.Empty<string>();
 
+    /// <summary>사면 배치 추천이 보드에서 빼는 것(InstanceId): 보관함까지 꽉 찼으면 이것을 팔아 자리를 낸다.</summary>
+    public IReadOnlyList<string> Displaced { get; set; } = Array.Empty<string>();
+
     /// <summary>이름으로만 추정한 점수인지(상인/이벤트 선택지).</summary>
     public bool IsGuess { get; init; }
 
@@ -130,6 +133,12 @@ public sealed class OptionAdvice
 
     /// <summary>공짜로 받는 것이면 팔아서 얻는 값(전투력 환산). 아니면 0.</summary>
     public double FreeWorth { get; init; }
+
+    /// <summary>보드에 안 놓고 보관함에 두기만 해도 얻는 전투력 몫(매일 납 · 촉매를 주는 증류기 …). 자리가 없으면 0.</summary>
+    public double StashWorth { get; init; }
+
+    /// <summary>스킬: PowerGain 가운데 지금이 아니라 며칠 뒤 보드에서 나올 몫.</summary>
+    public double LaterGain { get; init; }
 
     /// <summary>마우스를 올리면 보일 자세한 내용(예: 전투 예측의 상대 HP·피해·보드). 없으면 빈 문자열.</summary>
     public string Details { get; init; } = "";

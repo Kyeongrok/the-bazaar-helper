@@ -16,6 +16,12 @@ public static class EventFeedback
 
     public static string FilePath => Path.Combine(GamePaths.AdvisorData, "event-feedback.jsonl");
 
+    /// <summary>
+    /// 상인에서 아무것도 못 산 옛 방문(실제 0). 12-24 아침까지 이런 방문 498번 가운데 100번만 기록돼 상인이 늘 이득인 것처럼 보였다
+    /// (사용자 "큐리오 자꾸 추천하냐 거의 살거 없던데"). 선택지 기록에서 되살린 것이라 예측은 어림. 지우면 없던 것으로 된다.
+    /// </summary>
+    private static string MissedPath => Path.Combine(GamePaths.AdvisorData, "event-feedback-missed.jsonl");
+
     private static List<Entry> Entries()
     {
         lock (Gate)
@@ -25,8 +31,8 @@ public static class EventFeedback
             s_entries = new List<Entry>();
             try
             {
-                if (File.Exists(FilePath))
-                    foreach (var line in File.ReadLines(FilePath))
+                foreach (var path in new[] { FilePath, MissedPath }.Where(File.Exists))
+                    foreach (var line in File.ReadLines(path))
                     {
                         try
                         {
@@ -62,24 +68,34 @@ public static class EventFeedback
     }
 
     /// <summary>
-    /// 같은 이벤트(템플릿 id)의 기록으로 낸 보정 배율과 설명. 기록이 없으면 (1, null).
-    /// 배율 = 1 + w × (Σ실제 / Σ예측 − 1), w = n / (n + 2) — 한두 번은 운일 수 있어 조금만 움직인다. 0.2 ~ 1.5 로 묶는다.
+    /// 같은 이벤트(템플릿 id)와 같은 무리(상인 · 그 밖)의 기록으로 낸 보정 배율과 설명. 기록이 없으면 (1, null).
+    /// 기록이 적은 이벤트는 무리의 배율로 당긴다. 못 산 방문까지 넣어 차례로 맞혀 보면 순위 상관은 예전과 같고(0.11) 오차만 442 → 385 로 준다.
     /// </summary>
-    public static (double Factor, string? Text) Correction(string? key)
+    /// <param name="isShop">템플릿 id 가 리롤되는 상인인지.</param>
+    public static (double Factor, string? Text) Correction(string? key, Func<string, bool> isShop)
     {
         if (string.IsNullOrEmpty(key))
             return (1, null);
-        List<Entry> list;
+        List<Entry> all;
         lock (Gate)
-            list = Entries().Where(e => e.Key == key && e.Predicted > 1).ToList();
-        if (list.Count == 0)
+            all = Entries().Where(e => e.Predicted > 1).ToList();
+        return Correct(all, key, isShop);
+    }
+
+    internal static (double Factor, string? Text) Correct(IReadOnlyList<Entry> all, string key, Func<string, bool> isShop)
+    {
+        // 음수는 그 사이 다른 일(팔기 · 날 바뀜 · 일시 효과 끝)이 섞인 것이라 0으로, 어쩌다 크게 뛴 것은 예측의 4배까지만 본다.
+        static double Ratio(IReadOnlyList<Entry> es) => es.Sum(e => Math.Clamp(e.Actual, 0, 4 * e.Predicted)) / es.Sum(e => e.Predicted);
+        var shop = isShop(key);
+        var group = all.Where(e => isShop(e.Key) == shop).ToList();
+        if (group.Count == 0)
             return (1, null);
-        var predicted = list.Sum(e => e.Predicted);
-        // 음수는 그 사이 다른 일(팔기 · 날 바뀜 · 일시 효과 끝)이 섞인 것이라 0으로 본다.
-        var actual = list.Sum(e => Math.Max(0, e.Actual));
-        var w = list.Count / (list.Count + 2.0);
-        var factor = Math.Clamp(1 + w * (actual / predicted - 1), 0.2, 1.5);
-        var text = $"실제 기록 {list.Count}번: 예측 평균 +{predicted / list.Count:0} → 실제 {(actual >= 0 ? "+" : "−")}{Math.Abs(actual) / list.Count:0} (×{factor:0.00})";
+        var usual = (Ratio(group) * group.Count + 20) / (group.Count + 20);
+        var own = all.Where(e => e.Key == key).ToList();
+        var factor = Math.Clamp(((own.Count > 0 ? Ratio(own) * own.Count : 0) + usual * 4) / (own.Count + 4), 0.2, 2);
+        var kind = shop ? "상인" : "이벤트";
+        var text = own.Count == 0 ? $"{kind} 기록 {group.Count}번으로 보정 ×{factor:0.00}"
+            : $"실제 기록 {own.Count}번: 예측 평균 +{own.Average(e => e.Predicted):0} → 실제 +{own.Average(e => Math.Max(0, e.Actual)):0} (×{factor:0.00})";
         return (factor, text);
     }
 }
