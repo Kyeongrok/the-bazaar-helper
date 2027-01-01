@@ -1,0 +1,1016 @@
+# 한국어 원문<TAB>English. 줄바꿈 \n, 탭 \t. 원문을 고치면 여기 키도 같이 고친다.
+자동 진행이 고른 것도 보기	Also show picks made by auto play
+내 선택 비교	Compare my picks
+점수가 높은 쪽이 늘 옳은 것은 아닙니다. 크게 갈린 선택을 되짚어 보는 용도입니다.	A higher score is not always the right choice. Use this to look back at picks that differed a lot.
+기록을 읽는 중…	Reading records…
+기록 파일을 읽지 못했습니다: 	Could not read the record file: 
+{0:MM-dd HH:mm} · {1}승 {2}패 · {3}일차{4}	{0:MM-dd HH:mm} · {1}W {2}L · day {3}{4}
+ (진행 중)	 (in progress)
+아직 기록이 없습니다.	No records yet.
+직접 고름	Picked by hand
+추천 1번 키	Top-pick key
+자동 진행	Auto play
+누가 골랐는지 기록하기 전	Before we recorded who picked
+{0}: {1}번 중 {2}번 추천과 같음 ({3:0}%)	{0}: {2} of {1} matched the top suggestion ({3:0}%)
+갈린 선택이 없습니다.	No picks that differed.
+{0}일차 {1}시	Day {0}, hour {1}
+점수가 0보다 낮은데 삼	Bought although the score was below 0
+점수가 높은데 안 삼	Not bought although the score was high
+다른 것을 고름	Picked something else
+고른 것	Picked
+점수가 더 높던 것	Had a higher score
+{0:0.#}점	{0:0.#} pts
+ · {0}골드	 · {0} gold
+선택 트리	Choice tree
+파란 길 = 고른 것 · 초록 테두리 = 점수가 더 높던 것 · 노란 제목 = 되짚어 볼 곳 · 제목을 누르면 그때 보드 · 안 고른 카드를 누르면 그날 대인전 비교	Blue path = picked · green border = had a higher score · yellow title = worth a look · click a title for the board at that time · click a card you didn't pick to compare that day's PvP fight
+되짚어 볼 곳	Worth a look
+점수가 높다고 늘 더 좋은 선택은 아닙니다. 안 고른 쪽의 그 뒤 결과는 기록에 없습니다.	A higher score is not always the better pick. What would have followed the other choice is not in the records.
+{0:MM-dd HH:mm} · {1} · {2}승 {3}패 · {4}일차{5}	{0:MM-dd HH:mm} · {1} · {2}W {3}L · day {4}{5}
+{0}일차{1}	Day {0}{1}
+ 승	 Win
+ 패	 Loss
+크게 갈린 선택이 없습니다.	No picks that differed a lot.
+트리의 제목이나 왼쪽 목록을 누르면 그때 보드와 갈린 까닭이 나옵니다.	Click a title in the tree or an entry on the left to see the board at that time and why the picks differed.
+{0}일차 {1}시 · {2:0.#}점 차이	Day {0}, hour {1} · {2:0.#} pts apart
+고름: 	Picked: 
+안 고름	Nothing picked
+안 사는 쪽이 점수가 높음	Not buying had the higher score
+높던 것: 	Higher score: 
+{0}일차 · {1}승 {2}패로 시작	Day {0} · started at {1}W {2}L
+ · 보드 승률 {0:P0} → {1:P0}	 · board win chance {0:P0} → {1:P0}
+대인전 승	PvP win
+대인전 패	PvP loss
+상대 모름	Unknown opponent
+ · {0:0.#}초	 · {0:0.#}s
+레벨 업 보상	Level-up reward
+전리품	Loot
+싸울 상대	Who to fight
+갈 곳	Where to go
+ (리롤 {0})	 (reroll {0})
+{0}일차 {1}시 · {2}	Day {0}, hour {1} · {2}
+{0}골드	{0} gold
+ · 승률 {0:P0}	 · win chance {0:P0}
+안 고르고 리롤	Rerolled without picking
+안 고르고 나감	Left without picking
+점수 없음	No score
+\n골랐을 때 승률 {0:P0}(고르기 전 {1:P0})	\nWin chance if picked {0:P0} (before {1:P0})
+\n눌러서 이걸 골랐다면 그날 대인전이 어땠을지 보기	\nClick to see how that day's PvP fight would have gone with this pick
+{0}일차 {1}시 · {2}골드 · 레벨 {3}	Day {0}, hour {1} · {2} gold · level {3}
+보드	Board
+보관함	Stash
+그날 대인전 기록이 없어 견줄 수 없습니다.	Nothing to compare: that day's PvP fight was not recorded.
+그날 대인전을 다시 붙여 보는 중…	Replaying that day's PvP fight…
+다시 붙여 보지 못했습니다: 	Could not replay the fight: 
+{0} 없이	without {0}
+{0} 골랐다면	with {0} picked
+그날 대인전 이길 확률: 실제 보드 {0:P0} → {1} {2:P0} ({3:+0;-0;0}%p	Chance to win that day's PvP: real board {0:P0} → {1} {2:P0} ({3:+0;-0;0}%p
+, 거의 같음	, about the same
+) · 실제 결과 {0}	) · actual result: {0}
+승	Win
+패	Loss
+보드에 넣어 나아지는 자리가 없었습니다	No spot on the board where it would have helped
+뺀 카드: 	Cards removed: 
+그날 고른 나머지는 그대로 두고 가장 좋은 자리에 넣어 본 계산 · 그 뒤 날짜는 알 수 없음	Everything else you picked that day stays the same and this goes in its best spot · later days can't be known
+{0}({1:0.#}점{2})	{0} ({1:0.#} pts{2})
+, 승률 {0:P0}	, win chance {0:P0}
+{0} — 점수가 0보다 낮은데 샀습니다.	{0} — bought although its score was below 0.
+골드가 되는데 고를 수 있던 것: {0} — 고르지 않았습니다.	Affordable and available: {0} — not picked.
+{0} 대신 {1} — {2:0.#}점 높았습니다.	{1} instead of {0} — it scored {2:0.#} pts higher.
+자동 진행이 고름	Picked by auto play
+추천 1번 키로 고름	Picked with the top-pick key
+누가 골랐는지 모름	Unknown who picked
+: 비어 있음	: empty
+상인 · 이벤트 · 상대는 골랐다면 무엇이 나왔을지 기록에 없어 견줄 수 없습니다.	Merchants, events and opponents can't be compared: the records don't say what they would have given.
+이미 가진 카드라 합쳐져 등급이 올랐을 수 있어 견주지 않습니다.	Not compared: you already owned this card, so it may have merged and gone up a tier.
+그때 골드로는 살 수 없었습니다.	You could not afford it with the gold you had.
+멈춤	Stop
+{0}판을 다 했습니다	Finished all {0} runs
+자동 진행이 멈춰 남은 판도 멈춤	Auto play stopped, so the remaining runs stopped too
+서버가 거절해 멈춤	Stopped: the server refused
+3분 동안 판에 들어가지 못해 멈춤	Stopped: could not enter a run for 3 minutes
+토너먼트는 대신 시작하지 않음	Tournaments are not started automatically
+시작을 세 번 눌러도 안 돼 멈춤	Stopped: pressing Start three times didn't work
+추천 고르기	Top suggestion
+지금 추천 1순위 선택지를 고르기 (오버레이 번호 1과 같음 — 조우 · 상점 · 스킬 · 업그레이드). 고를 게 없으면 전투 뒤 계속, 메인 메뉴에서는 재개	Takes the current #1 suggestion (same as overlay number 1 — encounters, shops, skills, upgrades). With nothing to pick: Continue after a fight, Resume in the main menu
+선택지 1번	Choice 1
+오버레이 번호 1의 선택지 고르기 — 조우는 들어가기, 상점 아이템은 바로 사기(확인 없음), 스킬은 고르기, 업그레이드 · 강화 이벤트는 그 내 아이템을 받침대에	Takes the choice with overlay number 1 — enters an encounter, buys a shop item at once (no confirmation), picks a skill, or puts your item on the pedestal at upgrade/enchant events
+선택지 2번	Choice 2
+오버레이 번호 2	Overlay number 2
+선택지 3번	Choice 3
+오버레이 번호 3	Overlay number 3
+선택지 4번	Choice 4
+오버레이 번호 4	Overlay number 4
+선택지 5번	Choice 5
+오버레이 번호 5	Overlay number 5
+선택지 6번	Choice 6
+오버레이 번호 6	Overlay number 6
+선택지 7번	Choice 7
+오버레이 번호 7	Overlay number 7
+선택지 8번	Choice 8
+오버레이 번호 8	Overlay number 8
+선택지 9번	Choice 9
+오버레이 번호 9	Overlay number 9
+선택지 10번	Choice 10
+오버레이 번호 10	Overlay number 10
+리롤	Reroll
+상점 리롤 (골드 · 남은 횟수는 게임이 확인)	Rerolls the shop (the game checks gold and rerolls left)
+계속 · 나가기	Continue / leave
+전투가 끝난 뒤: 계속 · 상점 / 조우: 나가기 (나갈 수 없는 선택이면 무시)	After a fight: Continue · in a shop or encounter: leave (ignored if you can't leave)
+보관함 열기 · 닫기	Opens / closes the stash
+추천대로 배치	Apply layout
+보드 옆 "추천대로 배치" 버튼과 같음 — 추천 배치대로 자리 옮기기(보관함 오가기 포함)	Same as the "Apply layout" button next to the board — moves items into the suggested layout (including to and from the stash)
+팔기 추천 실행	Run sell tip
+오버레이 "팔기 추천" 창의 실행 버튼과 같음 — 맨 위 추천 하나를 팔기 (추천이 없거나 전투 중이면 무시)	Same as the run button in the overlay's "Sell tip" window — sells the top suggestion (ignored if there is none or during a fight)
+조합 계산	Find combos
+오버레이 "조합 계산" 버튼과 같음 — 가진 아이템으로 더 센 조합 찾기 (전투 중에는 무시)	Same as the overlay's "Find combos" button — looks for a stronger combo from the items you own (ignored during a fight)
+조합 추천 1 고르기	Choose combo 1
+조합 계산 결과의 추천 1을 추천 배치로 (다시 누르면 해제)	Uses result 1 of Find combos as the suggested layout (press again to undo)
+조합 추천 2 고르기	Choose combo 2
+조합 계산 결과의 추천 2를 추천 배치로 (다시 누르면 해제)	Uses result 2 of Find combos as the suggested layout (press again to undo)
+추천대로 이어서 진행	Auto play
+오버레이 "추천 진행" 버튼과 같음 — 추천 1순위 고르기(N)를 추천이 새로 나올 때마다 설정한 횟수(기본 3)만큼 이어서. 진행 중에 다시 누르면 멈춤	Same as the overlay's "Auto play" button — takes the top suggestion (N) each time a new one appears, for the set number of steps (default 3). Press again to stop
+이어서 진행 멈추기	Stop auto play
+추천대로 이어서 진행하는 중이면 바로 멈춤 (진행 중이 아니면 아무 일도 없음)	Stops auto play at once (does nothing if it isn't running)
+게임 종료 (런 도중)	Quit (in a run)
+게임 안 메뉴의 종료와 같음 — 3초 안에 두 번 눌러야 꺼짐. 하던 런은 다음에 재개	Same as Quit in the game's menu — press twice within 3 seconds. You can resume the run later
+항복 (런 도중)	Surrender
+게임 안 메뉴의 항복과 같음 — 3초 안에 두 번 눌러야 이 런을 포기. 전투 중에는 무시	Same as Surrender in the game's menu — press twice within 3 seconds to give up this run. Ignored during a fight
+재개 (메인 메뉴)	Resume (menu)
+메인 메뉴의 재개 버튼	The Resume button in the main menu
+숫자패드 	Numpad 
+상대 정보 없음	No opponent info
+전투 다시 보기 · {0}일차 {1}시 · {2} · {3} · {4:MM-dd HH:mm}	Fight replay · day {0}, hour {1} · {2} · {3} · {4:MM-dd HH:mm}
+◀ 이전	◀ Previous
+이전 전투 (←)	Previous fight (←)
+다음 ▶	Next ▶
+다음 전투 (→)	Next fight (→)
+{0}일차 {1}시 · {2} · 실제 {3}	Day {0}, hour {1} · {2} · actual: {3}
+ ({0:0.#}초)	 ({0:0.#}s)
+▶ 시뮬레이션	▶ Simulate
+이 두 보드로 시뮬을 돌려 실제 결과와 비교	Simulate these two boards and compare with the actual result
+상대 보드 · HP {0}	Opponent's board · HP {0}
+상대 보드가 기록되지 않은 판입니다.	The opponent's board was not recorded for this fight.
+내 보드 · HP {0}	My board · HP {0}
+시뮬레이션 중…	Simulating…
+시뮬레이션 실패: 	Simulation failed: 
+상대 보드가 비어 있어 시뮬레이션할 수 없습니다.	Can't simulate: the opponent's board is empty.
+이김	Win
+짐	Loss
+120초 안에 안 끝남	Not over within 120s
+시뮬 결과: {0}	Simulated result: {0}
+  (실제와 같음)	  (same as actual)
+  (실제와 다름 ✗)	  (differs from actual ✗)
+{0:0.#}초	{0:0.#}s
+120초 안에 못 함	not within 120s
+내가 상대를 쓰러뜨림: {0} · 상대가 나를 쓰러뜨림: {1}	You defeat the opponent: {0} · the opponent defeats you: {1}
+ · 실제 {0:0.#}초에 끝남	 · actually ended at {0:0.#}s
+카드별 사용 횟수 · 피해 (실제 vs 시뮬, {0:0.#}초 기준)	Uses and damage per card (actual vs simulated, over {0:0.#}s)
+나	You
+상대	Opponent
+{0}: 시뮬 총 피해 {1:0} · 버티기 {2:0}	{0}: simulated total damage {1:0} · sustain {2:0}
+실제 {0}회	actual {0} uses
+실제 기록 없음	no actual record
+  /  시뮬 {0}회	  /  simulated {0} uses
+{0}초	{0}s
+내 체력	My health
+상대 체력	Opponent's health
+━ 내 체력  	━ My health  
+━ 상대 체력	━ Opponent's health
+상태 파일: {0}	State file: {0}
+The Bazaar 설치 폴더 선택	Choose The Bazaar install folder
+플러그인을 설치했습니다. 게임을 (다시) 실행하면 상태가 전달됩니다.	Plugin installed. (Re)start the game to connect.
+설치 완료	Installed
+설치 실패	Install failed
+선택지 추천	Suggested choices
+배치 추천	Suggested layout
+상대 · 전투 예측	Opponent forecast
+목표 빌드	Target build
+복기	Review
+팔기 추천	Sell tip
+동작	Action
+주 키	Main key
+보조 키	Second key
+설명	Description
+누르고 쓸 키를 누르세요 (Delete · Backspace = 지우기)	Click, then press the key to use (Delete · Backspace = clear)
+{0} 키를 '{1}'에서 풀었습니다	Key {0} was removed from '{1}'
+겹치는 키: {0} — 위 동작이 먼저 실행됩니다	Duplicate keys: {0} — the action higher in the list runs first
+피해	Damage
+독 피해	Poison damage
+화상 피해	Burn damage
+보호막	Shield
+회복	Heal
+재생 회복	Regen healing
+가속	Haste
+초	s
+빙결	Freeze
+감속	Slow
+충전	Charge
+배치 시뮬레이션 비교 ({0}초)	Layout simulation ({0}s)
+추천 배치 전투력 {0:0} vs 지금 {1:0}  ({2})	Suggested layout power {0:0} vs now {1:0}  ({2})
+새로 들어감	newly added
+빠짐	removed
+{0}회 → {1}회, 회당 {2:0} → {3:0}	{0} → {1} hits, {2:0} → {3:0} each
+{0} 피해 {1}  ({2})	{0} damage {1}  ({2})
+무엇 때문에 달라지나 (차이 큰 순):	What makes the difference (largest first):
+지금 배치	Current layout
+추천 배치	Suggested layout
+전투력 {0:0} · 총 피해 {1:0} · 버티기 {2:0} · 묶기 {3:0.#}초	Power {0:0} · total damage {1:0} · sustain {2:0} · control {3:0.#}s
+효과별 {0}초 합계	Totals by effect over {0}s
+카드별 사용 횟수({0}초)	Uses per card ({0}s)
+  {0} {1}회	  {0} {1}×
+카드별 피해 (횟수, 회당)	Damage per card (hits, each)
+  {0} {1:0}  ({2}회, 회당 {3:0})	  {0} {1:0}  ({2} hits, {3:0} each)
+전투 중이거나 런 밖이라 계산할 수 없음	Can't calculate during a fight or outside a run
+계산 오류: 	Calculation error: 
+계산하는 동안 보드가 바뀜 — 다시 눌러 주세요	The board changed while calculating — please press again
+조합 계산에서 찾음	found by Find combos
+고른 조합에 안 들어감	not in the chosen combo
+조합 계산에서 고른 배치를 쓰는 중(아이템이 바뀌면 다시 추천)	Using the layout chosen in Find combos (suggestions resume when your items change)
+내 선택 비교 · 새 결과	Compare my picks · new results
+복사됨 ✓	Copied ✓
+복사 실패	Copy failed
+복사	Copy
+[바자르 도우미] {0} · {1} · {2} · {3} · {4} · HP {5} · {6} · {7}	[Bazaar Helper] {0} · {1} · {2} · {3} · {4} · HP {5} · {6} · {7}
+보드: 	Board: 
+보관함: 	Stash: 
+스킬: 	Skills: 
+대기	Cooldown
+화상	Burn
+독	Poison
+재생	Regen
+극대화	Crit
+다중	Multicast
+탄약	Ammo
+흡혈	Lifesteal
+가격 {0}G	Price {0}G
+가격	Price
+판매	Sells for
+다중 1	Multicast 1
+## 내 아이템 수치	## My item stats
+## 상점 · 선택지 아이템 수치	## Shop / choice item stats
+## 배치 추천	## Suggested layout
+카드별 {0}초 피해(지금, 전투력 {1:0}): {2}	Damage per card over {0}s (now, power {1:0}): {2}
+카드별 {0}초 피해(추천, 전투력 {1:0}): {2}	Damage per card over {0}s (suggested, power {1:0}): {2}
+카드별 기여(빼면 전투력): 	Contribution per card (power if removed): 
+   전리품: {0} {1}	   Loot: {0} {1}
+상대 보드: 	Opponent's board: 
+팔아도 되는 것: 	Safe to sell: 
+## 메모	## Notes
+## 연산 시간 	## Calculation time 
+▾ 접기	▾ Hide
+▸ 펼치기	▸ Show
+{0} 연산 시간 {1}	{0} Calculation time {1}
+{0:0.0}초 · 시뮬 {1:N0}번 (새로 계산 {2:N0} · 저장된 결과 {3:N0})	{0:0.0}s · {1:N0} simulations ({2:N0} new · {3:N0} cached)
+ (+ 나중에 {0:0.0}초)	 (+ {0:0.0}s later)
+이번 상대 예측	Forecast of this opponent
+팔아서 바꾸기 메모(나중에)	Sell-to-transform notes (later)
+배치 ·	Layout ·
+배치 · 	Layout · 
+{0} {1,6:0.00}초 {2,4:0}%  시뮬 {3,6:N0}  새로 {4,6:N0}	{0} {1,6:0.00}s {2,4:0}%  sims {3,6:N0}  new {4,6:N0}
+추천 계산 · 시뮬레이션 중	Calculating suggestions · simulating
+자리 옮기기가 끝나길 기다리는 중 (2초 뒤 계산)	Waiting for item moves to finish (calculates 2s later)
+준비	Preparing
+단계: {0}	Step: {0}
+항목: {0}	Item: {0}
+경과 {0:0.0}초 · 시뮬 {1:N0}번	Elapsed {0:0.0}s · {1:N0} simulations
+끝난 단계(오래 걸린 순):	Finished steps (slowest first):
+  {0} {1:0.0}초 · 시뮬 {2:N0} (새로 {3:N0})	  {0} {1:0.0}s · {2:N0} sims ({3:N0} new)
+$ {0}순위	$ #{0}
+{0}초 총 피해 {1:N0} → {2:N0} ({3})	{0}s total damage {1:N0} → {2:N0} ({3})
+{0}초 {1}	{0}s {1}
+ · 추천 배치: {0}	 · suggested layout: {0}
+총 피해 	Total damage 
+{0}초 {1:N0}	{0}s {1:N0}
+{0}초 {1:N0}→{2:N0}({3})	{0}s {1:N0}→{2:N0} ({3})
+지금|#9DA5AE|	Now|#9DA5AE|
+추천|#FFB454|	Suggested|#FFB454|
+지금|#7EE787|	Now|#7EE787|
+#icons\toptions#{0}\t{1}. {2} — 나올 만한 것 (볼 확률 순)\t	#icons\toptions#{0}\t{1}. {2} — what may show up (most likely first)\t
+내 체력|#58A6FF|	My health|#58A6FF|
+상대 체력|#F85149|	Opponent's health|#F85149|
+접전 {0:0}% ({1:0.0}초 vs {2:0.0}초)	Close {0:0}% ({1:0.0}s vs {2:0.0}s)
+이김 {0:0}초	Win {0:0}s
+짐 {0:0}초	Loss {0:0}s
+결판 안 남	No winner
+선택한 캐릭터: {0}	Selected hero: {0}
+패스	Pass
+추천	Suggested
+보통	Okay
+낮음	Low
+전리품 	Loot 
+\n    전리품 <color=#E3B341>{0}</color> <color=#7EE787>{1}</color>	\n    Loot <color=#E3B341>{0}</color> <color=#7EE787>{1}</color>
+{0}전리품 {1}	{0}Loot {1}
+<color=#E3B341><b>또는 {0} {1:P0}</b></color> <color={2}>{3:+0;-0;0}</color>	<color=#E3B341><b>or {0} {1:P0}</b></color> <color={2}>{3:+0;-0;0}</color>
+ 추천 	 Suggested 
+선택지 추천 · 간단히(자세히 계산 중)	Suggested choices · quick (full calculation running)
+10승 약 {0:0}% ({1:0}~{2:0}%)	10 wins: about {0:0}% ({1:0}–{2:0}%)
+다음 상대 이길 확률 {0:P0}	Chance to beat the next opponent {0:P0}
+남은 승리 {0} · 프레스티지 {1}	Wins needed {0} · prestige {1}
+<color=#F85149>다음에 지면 끝</color>	<color=#F85149>The next loss ends the run</color>
+내리 지면 {0}번째 패배에 끝	Losing every fight, the run ends on loss {0}
+(1로 버티기 1번 포함)	 (counting one last stand at 1 prestige)
+<color=#8B949E>과거 런으로 맞춘 어림. 폭은 앞으로 덱이 크는 운</color>	<color=#8B949E>Estimate fitted to past runs. The range is luck in how your deck grows</color>
+빼면: 	If removed: 
+목표 빌드: 	Target build: 
+목표 빌드 가능성	Target build odds
+패배 회고	Loss review
+몬스터별 예상 전투	Forecast per monster
+이번 상대	This opponent
+질	Loss
+질 위험	Loss risk
+승수순 ▾	By wins ▾
+최신순 ▾	Newest ▾
+전투 기록 (최근 {0}런)	Fight history (last {0} runs)
+전투 기록 · 불러오는 중…	Fight history · loading…
+전투 기록	Fight history
+게임 상태를 기다리는 중입니다.\n⚙ 설정에서 플러그인을 설치하고 게임을 실행하세요.	Waiting for the game.\nInstall the plugin in ⚙ Settings, then start the game.
+선택지	Choices
+목표 빌드: 아직 없음	Target build: none yet
+목표 빌드 ▾	Target build ▾
+첫 화면	Title screen
+런 밖	Not in a run
+{0}승 {1}패	{0}W {1}L
+{0}승 보드를 목표 빌드에 저장했습니다(목표 빌드 목록 맨 아래 "내 {1}승").	Saved this {0}-win board as a target build (at the end of the target build list, "{1} wins").
+시작 전	Not started
+첫 화면입니다. 고른 캐릭터를 읽는 중입니다.	Title screen. Reading the selected hero.
+선택한 캐릭터: {0} — {1}	Selected hero: {0} — {1}
+{0} 빌드 가이드가 없습니다. Data 폴더에 {1}_builds.json을 추가하면 추천합니다.	There is no build guide for {0}. Add {1}_builds.json to the Data folder to get build suggestions.
+진행 중인 런이 없습니다. 게임에서 런을 시작하면 자동으로 갱신됩니다.	No run in progress. This updates by itself when you start a run in the game.
+추천 계산 중 오류: {0}	Error while calculating suggestions: {0}
+리롤 {0}G {1} {2:+0;-0;0} — 새로 볼 것 {3:+0;-0;0} vs 지금 {4:+0;-0;0} · 리롤 뒤 {5}G: 쓸 만한 것 살 확률 {6:P0}, 제일 좋은 게 떠도 돈 모자랄 확률 {7:P0}	Reroll {0}G {1} {2:+0;-0;0} — new offers {3:+0;-0;0} vs now {4:+0;-0;0} · {5}G left after: {6:P0} chance to buy something useful, {7:P0} chance the best offer is too expensive
+안 함	Skip
+남은 횟수 없음	no rerolls left
+골드 부족 ({0}/{1}G)	Not enough gold ({0}/{1}G)
+리롤 불가 · 	Can't reroll · 
+ · 나가기 추천(살 만한 것 없음)	 · Leave (nothing worth buying)
+리롤하면 나올 것 (후보 {0}개 중 살 수 있는 것 · 확률순)\t	What a reroll may show (affordable ones out of {0} candidates, most likely first)\t
+목표 빌드: {0}  ({1:P0}, 핵심 {2}/{3})	Target build: {0}  ({1:P0}, core {2}/{3})
+보유	Owned
+{0}. {1}{2} {3:P0} · 핵심 {4}/{5}	{0}. {1}{2} {3:P0} · core {4}/{5}
+ · 10승 {0:P0} → {1:P0}	 · 10 wins {0:P0} → {1:P0}
+{0} · 승률 {1:P0} → {2:P0}{3}	{0} · win chance {1:P0} → {2:P0}{3}
+팔기	Sell
+맨 왼쪽	Leftmost
+이번 상대: {0}{1}	This opponent: {0}{1}
+상대 보드를 계산하지 못했습니다	Could not calculate the opponent's board
+\n— 이기면 상대 아이템·스킬 {0}가지 중 하나가 무작위로 들어옵니다(고르지 않음).	\n— If you win, you get one random pick out of {0} items and skills the opponent has (you don't choose).
+\n  이건 그중 가장 좋은 것: 나올 확률 {0:P0} · 전투력 +{1:0} · 하나 받을 때 기대값 +{2:0}(점수엔 기대값만)	\n  This is the best of them: {0:P0} chance · power +{1:0} · expected value of one drop +{2:0} (only the expected value counts toward the score)
+승률 {0:P0} → {1:P0}	Win chance {0:P0} → {1:P0}
+ · 지금 승률 {0:P0}(과거 상대 {1}명)	 · win chance now {0:P0} ({1} past opponents)
+ · 10승 약 {0:P0}({1:P0}~{2:P0})	 · 10 wins about {0:P0} ({1:P0}–{2:P0})
+30초 동안: {0}	Over 30s: {0}
+지금 배치가 가장 좋습니다.	The current layout is the best one.
+같은 아이템으로 자리만 바꾸면 됩니다 (위 그림은 추천 배치).	Just reorder the same items (the picture above is the suggested layout).
+지금: {0}	Now: {0}
+추천: {0}	Suggested: {0}
+ — 차이 {0:+0.0;-0.0}%로 작음: 공짜 교체라 추천만 함, 안 해도 거의 같음	 — only {0:+0.0;-0.0}% apart: suggested because the swap is free; skipping it is nearly the same
+이 배치로 {0}초 동안: {1}	This layout over {0}s: {1}
+지금 보드 {0}초: {1}	Current board over {0}s: {1}
+추천 배치로 바꾸면 전투력 +{0:0}	Suggested layout: power +{0:0}
+추천 배치로 바꾸면 이길 확률 +{0:0}%p	Suggested layout: win chance +{0:0}%p
+보관함 → {0}번째	Stash → slot {0}
+→ {0}번째	→ slot {0}
+↓ 보관함으로	↓ to Stash
+총 피해 {0:0}	Total damage {0:0}
+버티기 {0:0}	Sustain {0:0}
+빙결 {0:0.#}초	Freeze {0:0.#}s
+감속 {0:0.#}초	Slow {0:0.#}s
+새로	new
+연소	Burn
+전투력	Power
+총 피해	Total damage
+버티기	Sustain
+묶기	Control
+{0}초 합계는 같고 피해가 더 일찍 들어감({1}초까지 {2:N0} → {3:N0})	Same {0}s total, but damage lands earlier ({2:N0} → {3:N0} by {1}s)
+{0}초 합계는 같고 피해가 조금 더 일찍 들어감	Same {0}s total, but damage lands slightly earlier
+빌드 가이드 없음: 전투력 계산만으로 추천	No build guide: suggestions use calculated power only
+목표 빌드 {0}개	{0} target builds
+(내 덱 {0}개)	 ({0} of them my decks)
+상점 / 선택	Shop / choice
+이벤트	Event
+레벨업 (스킬 선택)	Level up (pick a skill)
+페데스탈	Pedestal
+전투 중	In a fight
+PvP 전투 중	In a PvP fight
+새 런	New run
+런 승리	Run won
+런 종료	Run over
+런 정리 중	Closing the run
+토너먼트 대기실	Tournament lobby
+토너먼트 상대 고르기	Choosing a tournament opponent
+불러오는 중	Loading
+받침대: 어느 아이템에 올릴지 (전투력 순)	Pedestal: which item to place (by power)
+지금 고를 선택지가 없습니다	Nothing to choose right now
+ · 리롤 {0}G	 · reroll {0}G
+ (남은 {0}회)	 ({0} left)
+선택지 {0}개{1}	{0} choices{1}
+빌드 가이드 파일이 없습니다.	There is no build guide file.
+핵심 아이템	Core item
+핵심 스킬	Core skill
+초반	Early
+중반	Mid
+후반	Late
+보조	Support
+쓸만한 스킬	Useful skill
+필러	Filler
+시너지	Synergy
+붙여 둘 것	Keep adjacent
+추천 인챈트	Suggested enchant
+아무 아이템	Any item
+업그레이드 우선	Upgrade first
+결정 시점	Commit by
+{0}일차까지	Day {0}
+팁	Tips
+영웅	Hero
+날짜 · 시간	Day / hour
+전적	Record
+골드	Gold
+레벨	Level
+체력	Health
+현재 단계	Current state
+내 카드	My cards
+● {0:HH:mm:ss} 갱신	● Updated {0:HH:mm:ss}
+ · 플러그인 업데이트 필요	 · plugin update needed
+게임 끄기	Close the game
+게임 실행 (Steam)	Start the game (Steam)
+시작	Start
+랭크	Ranked
+일반	Unranked
+토너먼트	Tournament
+마지막 모드	Last mode
+게임이 받지 않았습니다. 게임을 끄고 플러그인을 설치한 뒤 다시 켜세요	The game did not respond. Close the game, install the plugin and start it again
+{0}/{1}판	Run {0}/{1}
+대기 중	Waiting
+자동 진행과 남은 판을 멈춥니다(하던 판은 그대로 남음)	Stops auto play and the remaining runs (the current run is kept)
+정한 판 수만큼 추천대로 자동으로 이어서 합니다. 하던 판이 있으면 그 판부터 셉니다.\n시작 모드: {0} (설정에서 바꿈) · 캐릭터: 게임에서 고른 것	Plays the set number of runs by itself, following the suggestions. A run in progress counts as the first.\nStart mode: {0} (change it in Settings) · hero: the one selected in the game
+\n지난번: {0}	\nLast time: {0}
+● 게임 대기 중	● Waiting for the game
+● 플러그인 미설치	● Plugin not installed
+● 플러그인 업데이트 필요	● Plugin update needed
+● 게임을 끈 뒤 플러그인 설치를 누르세요	● Close the game, then press Install plugin
+● 플러그인 설치됨 — 게임을 실행하세요	● Plugin installed — start the game
+● 플러그인 설치 실패: 	● Plugin install failed: 
+● 게임 끄는 중…	● Closing the game…
+● 게임 실행 중…	● Starting the game…
+Steam도, 게임 실행 파일도 찾지 못했습니다. 설정에서 게임 폴더를 확인하세요.	Could not find Steam or the game's exe. Check the game folder in Settings.
+게임 실행	Start the game
+이 언어의 번역 파일을 찾지 못했습니다. 게임을 한 번 실행하면 받아집니다. 지금은 영어로 표시합니다.	No card translation file for this language. Run the game once in that language to download it. Card names stay in English for now.
+언어	Language
+핵심 {0}/{1}	Core {0}/{1}
+보유 카드 없음	No cards owned
+ (스킬)	 (skill)
+없음	None
+좋음	Good
++{0:0} (나올 확률 {1:P0}, 기대 +{2:0})	+{0:0} ({1:P0} chance, expected +{2:0})
+골드 부족	Not enough gold
+이름으로 추정	Guess from name
+선택지가 하나뿐 — 이것을 고를 수밖에 없음	Only one choice — you have to take it
+이름으로는 판단할 근거가 없음	Nothing to judge by from the name alone
+아이템	Item
+스킬	Skill
+전투	Fight
+이벤트/상인	Event/merchant
+팔아도 됨	Safe to sell
+다른 빌드용	For another build
+{0}: 팔아도 됨\n{1}	{0}: safe to sell\n{1}
+{0}: 남기기\n{1}\n클릭하면 bazaardb.gg에서 보기	{0}: keep\n{1}\nClick to view on bazaardb.gg
+클릭하면 bazaardb.gg에서 보기	Click to view on bazaardb.gg
+▲ 보관함에서	▲ From stash
+↔ 자리 이동	↔ Move
+가이드에 없는 아이템	Item not in the guide
+핵심	Core
+빈칸	Empty
+▲ 올리기	▲ Add
+▼ 내리기	▼ Remove
+· {0} · {1}일차 · 전투 {2}번	· {0} · day {1} · {2} fights
+상대 정보 없음(플러그인 업데이트 필요)	No opponent info (plugin update needed)
+ · 예측 {0}{1}	 · predicted {0}{1}
+{0}일차 {1}시 · NPC {2}{3}	Day {0}, hour {1} · NPC {2}{3}
+{0}일차 {1}시 · {2} · {3}{4}	Day {0}, hour {1} · {2} · {3}{4}
+내 보드(앱이 꺼져 있던 동안의 전투 · 그 뒤 보드)	My board (fought while the helper was closed · board afterwards)
+내 보드	My board
+ · 스킬: 	 · Skills: 
+30초 피해 예측: 나 {0:0} / 상대 {1:0}	Predicted 30s damage: you {0:0} / opponent {1:0}
+ · 예측 {0:0}	 · predicted {0:0}
+{0} {1}({2}회){3}	{0} {1} ({2}×){3}
+실제 {0:0.#}초: 내 피해 {1}	Actual {0:0.#}s: my damage {1}
+(예측 {0:0})	 (predicted {0:0})
+ / 상대 {0}\n	 / opponent {0}\n
+가이드 없음 — 전투력으로만	No guide — power only
+(가이드 없음)	(no guide)
+전투 기록에서 자동 저장(아이템 순서 = 그때 배치).	Saved automatically from the fight history (item order = layout at the time).
+(이름 없음)	(no name)
+내 보드엔 {0} 카드가 없어 {1}{2} 오르지 않음	No {0} cards on your board, so its {1} won't grow
+내 보드: 30초 동안 {0} 약 {1:0}회 → 이 카드 {2}{3} 한 번에 최대 +{4:0}까지 커짐	Your board: about {1:0} {0} triggers in 30s → this card's {2} can grow by up to +{4:0}
+{0:0.##}×개수	{0:0.##}×count
+치명타 확률	Crit chance
+패시브	Passive
+{0} {1:0.#}초{2}	{0} {1:0.#}s{2}
+ ×{0:0}회	 ×{0:0}
+ (탄약 {0:0})	 (ammo {0:0})
+효과	Effect
+{0}{1} / {2:0.#}초{3}	{0}{1} / {2:0.#}s{3}
+{0} {1}{2:0.#}초	{0} {1}{2:0.#}s
+{0} {1:0.#}초	{0} {1:0.#}s
+{0} · 큰 예측은 실제가 못 따라와 줄임 ×{1:0.00}	{0} · large predictions tend to fall short, scaled ×{1:0.00}
+상인	Merchant
+{0} 기록 {1}번으로 보정 ×{2:0.00}	Adjusted from {1} {0} records ×{2:0.00}
+실제 기록 {0}번: 예측 평균 +{1:0} → 실제 +{2:0} (×{3:0.00})	{0} actual records: average predicted +{1:0} → actual +{2:0} (×{3:0.00})
+접전 · 이길 확률 약 {0:0}% (내가 {1:0.0}초, 상대 {2:0.0}초)	Close fight · about {0:0}% to win (you {1:0.0}s, opponent {2:0.0}s)
+이김 ({0:0}초 처치)	Win (kill in {0:0}s)
+질 위험 (상대가 {0:0}초에 처치)	Loss risk (opponent kills in {0:0}s)
+접전 · 이길 확률 약 {0:0}% — 내가 {1:0.0}초, 상대는 {2:0.0}초에 처치	Close fight · about {0:0}% to win — you kill in {1:0.0}s, the opponent in {2:0.0}s
+이김 예상 · 내가 {0:0}초에 처치	Win expected · you kill in {0:0}s
+, 상대는 {0:0}초 걸림	, the opponent needs {0:0}s
+, 상대는 나를 못 쓰러뜨림	, the opponent can't defeat you
+질 위험 · 상대가 {0:0}초에 나를 처치	Loss risk · the opponent kills you in {0:0}s
+, 나는 {0:0}초 걸림	, you need {0:0}s
+, 나는 {0:0}초 안에 못 쓰러뜨림	, you can't win within {0:0}s
+{0:0}초 안에 결판 안 남 (모래폭풍 싸움)	Undecided after {0:0}s (sandstorm fight)
+상대 HP {0} · 30초 피해 {1:0}	Opponent HP {0} · 30s damage {1:0}
+ · 버티기 {0:0}	 · sustain {0:0}
+ · 묶기 {0:0.#}초	 · control {0:0.#}s
+나 HP {0} · 30초 피해 {1:0}	You HP {0} · 30s damage {1:0}
+못 잡음	no kill
+그때 보드 예측: 내가 {0} · 상대가 {1}	Forecast with that board: you {0} · opponent {1}
+ (접전 — 이길 확률 약 {0:0}%)	 (close — about {0:0}% to win)
+ (이긴다고 봤음 — 운 · 시뮬 오차)	 (expected a win — luck or simulation error)
+바꿀 보드: 	Board to use instead: 
+ (보관함에 있었음)	 (was in your stash)
+ ({0}일차 {1}시에 나옴, 가격 {2} · 그때 골드 {3})	 (offered day {0}, hour {1}, price {2} · you had {3} gold)
+바꾼 보드 예측: 내가 {0} · 상대가 {1}	Forecast with the changed board: you {0} · opponent {1}
+{0}: 이길 수 있는 조합이 있었음	{0}: a winning combination was available
+{0}: 그 보드로도 이긴다고 봤음(운 · 시뮬 오차) — 더 여유 있는 조합은 있었음	{0}: that board was expected to win (luck or simulation error) — a safer combination existed
+{0}: 그 보드로도 이긴다고 봤음 — 운이나 시뮬 오차	{0}: that board was expected to win — luck or simulation error
+{0}: 본 카드로는 이기는 조합 없음(덜 지는 쪽만)	{0}: no winning combination among the cards you saw (only closer losses)
+{0}: 본 카드로는 더 나은 조합 없음	{0}: no better combination among the cards you saw
+이번 런 선택지 기록이 아직 없어 보관함 카드만 봤음(다음 런부터 선택지를 기록함)	No choices recorded for this run yet, so only stash cards were checked (choices are recorded from the next run)
+(동)	(Bronze)
+(은)	(Silver)
+(금)	(Gold)
+(다이아)	(Diamond)
+(전설)	(Legendary)
+게임 폴더를 찾을 수 없습니다.	Game folder not found.
+BepInEx가 설치되어 있지 않습니다. 먼저 BepInEx 5를 설치하세요.	BepInEx is not installed. Install BepInEx 5 first.
+플러그인이 아직 설치되지 않았습니다.	The plugin is not installed yet.
+플러그인이 옛 버전입니다. 게임을 끄고 [플러그인 설치]를 다시 누르세요(카드 그림 등 새 기능).	The plugin is out of date. Close the game and press [Install plugin] again.
+플러그인 설치됨	Plugin installed
+앱 폴더에 플러그인 DLL이 없습니다. 솔루션을 빌드할 때 게임 폴더가 있어야 플러그인이 함께 빌드됩니다.	The plugin DLL is missing from the helper's folder. It is only built when the game folder exists at build time.
+게임 폴더에 BepInEx가 없습니다. 먼저 BepInEx 5를 설치하세요.	BepInEx is missing from the game folder. Install BepInEx 5 first.
+핵심 카드 살 돈(약 {0}G)을 축냄 −{1:0.0}	Uses up gold for a core card (about {0}G) −{1:0.0}
+ — 사지 말고 돈 아끼기	 — save your gold instead
+계획: {0} {1:P0} · 핵심 {2}/{3} — 맞는 스킬: 	Plan: {0} {1:P0} · core {2}/{3} — matching skills: 
+모름 — 앱이 효과를 계산하지 못한 선택지(0점은 낮다는 뜻이 아님)	Unknown — the helper could not calculate this choice's effect (0 points does not mean bad)
+선택지 {0}/{1} · {2}	Choice {0}/{1} · {2}
+ · 보상 {0}G · 경험치 {1} (+{2:0})	 · reward {0}G · XP {1} (+{2:0})
+전리품(이기면 {0}가지 중 하나 무작위, 기대 +{1:0}): 	Loot (one random drop of {0} if you win, expected +{1:0}): 
+ · 보관함이 꽉 차 못 받음	 · can't take it, the stash is full
+ · 보관함 자리만큼만 받음	 · only as many as fit in the stash
+전투력 {0}{1:0} ({2})	Power {0}{1:0} ({2})
+지금 보드에는 강화 받을 아이템이 없음	No item on the current board can be improved by this
+선택지 {0}개 중 가장 좋은 것: {1}	Best of {0} offers: {1}
+후보 {0}개 중 무작위 1개	1 random out of {0} candidates
+후보 {0}개 중 {1}개를 보고 골라서	best of {1} shown out of {0} candidates
+ · 여러 개 구매	 · several purchases
+ · 가진 골드 {0}G	 · you have {0}G
+ · 리롤 {0}회	 · {0} rerolls
+기대 전투력 {0}{1:0} ({2})	Expected power {0}{1:0} ({2})
+ · 바로 받는 것 {0}{1:0}({2})	 · immediate {0}{1:0} ({2})
+ · {0} 퀘스트 완료(+{1:0})	 · completes {0}'s quest (+{1:0})
+ · 여기서 팔면 +{0}G 더 받음({1}{2})	 · sells for +{0}G more here ({1}{2})
+운 좋으면: 	With luck: 
+나오면 좋은 것: 	Good finds: 
+ · 빌드 맞춤 +{0:0.0} ({1} 재료 나올 확률 {2:P0})	 · fits build +{0:0.0} ({1}, {2:P0} chance to show a piece)
+ · 빌드가 애매할 때 빙결 빌드가 열릴 수 있음 +0.6점	 · may open a Freeze build while your build is undecided, +0.6 pts
+ · 살 골드가 없음 — 시간만 씀	 · no gold to spend — only uses up time
+바로 얻는 것 없음	Nothing gained right away
+ · 곧 레벨업: {0}칸 기준	 · level-up soon: judged with {0} slots
+(늘어난 칸에 보관함 {0} 넣은 보드와 비교)	 (compared with {0} from the stash in the new slots)
+지금 보드에서는 바로 쓰이지 않음	Not used right away on the current board
+ · 목표 빌드에 없는 카드에만 듣는 효과라 절반만	 · counted at half: only affects cards outside the target build
+ · 효과 없는 표시용 스킬	 · marker skill with no effect
+ · 스킬 기본 가치 +{0:0}	 · base skill value +{0:0}
+ · 지난 판 {0}~{1}일차 보드 {2}개에서 전투력 +{3:P1}({4:P0}에서 쓰임) → 나중 몫 +{5:0}	 · power +{3:P1} on {2} past boards from days {0}–{1} (useful on {4:P0}) → later value +{5:0}
+ · {0} 퀘스트 {1}/{2}→{3}/{4}	 · {0} quest {1}/{2}→{3}/{4}
+ 완료(+{0:0})	 complete (+{0:0})
+ · 퀘스트를 깨면 +{0:0}(깰 가망 {1:P0}) → +{2:0}	 · finishing the quest gives +{0:0} ({1:P0} likely) → +{2:0}
+ · 날마다 아이템 하나(쓰거나 팔기) +{0:0}	 · one item per day (use or sell) +{0:0}
+ · 촉매 · 납을 줌 +{0:0}	 · gives Catalyst and Lead +{0:0}
+ · 새 종류 {0}개, {1} 등급이 오르면 +{2:0}	 · {0} new types, +{2:0} when {1} goes up a tier
+변화시켜 쓰면 기대 전투력 +{0:0} (보드에 놓는 것보다 나음)	Transforming it: expected power +{0:0} (better than placing it on the board)
+보관함에 두면 매일 스킬 하나 → 기대 전투력 +{0:0}	Keep in stash for a skill every day → expected power +{0:0}
+보관함에 두고 촉매 · 납을 받음 → 기대 전투력 +{0:0}	Keep in stash for Catalyst and Lead → expected power +{0:0}
+공짜 — 보드엔 안 쓰고 팔면 골드로 전투력 +{0:0} 몫	Free — not for the board; selling it is worth about +{0:0} power in gold
+ · 웬만하면 집는 스킬 +{0:0.0}	 · almost always worth taking +{0:0.0}
+ · 지금 보드엔 안 맞지만 목표 빌드 {0} 재료 — 보관함에 모아 두기 (+{1:0.0})	 · doesn't fit the board now, but is a piece of the target build {0} — keep it in the stash (+{1:0.0})
+ · 어디에 넣어도 지금 보드보다 약해짐 — 사지 마세요	 · weaker than the current board wherever it goes — don't buy
+ · 목표 빌드 {0} 재료 +{1:0.0}	 · piece of the target build {0} +{1:0.0}
+골드 부족 — {0}G 필요, 가진 돈 {1}G	Not enough gold — needs {0}G, you have {1}G
+가이드에 없는 카드	Card not in the guide
+ · 나중에 {0} 아이템이 들어오면 +{1:0}(평균 × {2:P0}, 예: {3} +{4:0})	 · +{1:0} if a {0} item comes later (average × {2:P0}, e.g. {3} +{4:0})
+비행	Flying
+다중 발동	Multicast
+무기	Weapon
+물약	Potion
+시약	Reagent
+도구	Tool
+유물	Relic
+친구	Friend
+부동산	Property
+수생	Aquatic
+격노	Enrage
+재사용 대기	Cooldown
+템포	Tempo
+받침대 · 과거 상대와 붙여 보기	Pedestal · testing against past opponents
+지금 보드	Current board
+ · 보관함 아이템(보드에 넣었을 때 기준)	 · stash item (judged as if placed on the board)
+ · 과거 상대 {0}명: {1}승 → {2}승	 · {0} past opponents: {1} → {2} wins
+전투력 {0}{1:0}{2} · {3}{4}	Power {0}{1:0}{2} · {3}{4}
+{0} {1}/{2} → 끝내면 전투력 {3}{4:0}	{0} {1}/{2} → when done, power {3}{4:0}
+{0} 퀘스트: {1}	{0} quest: {1}
+ 또는 	 or 
+치유	Heal
+음식	Food
+{0} 아이템 {1}개 사기	Buy {1} {0} items
+스킬 하나를 배움	you learn a skill
+다른 영웅의 스킬 하나를 배움	you learn another hero's skill
+경험치를 얻음	you gain XP
+강화된 소형 아이템을 얻음	you get an enchanted small item
+재생이 오름	your Regen goes up
+{0} 팔기 추천: {1}	{0} · Sell tip: {1}
+팔면 {0}	when sold, {0}
+팔면 {0:0}골드	sells for {0:0} gold
+바로 팔아 골드로	sell it now for gold
+{0} 팔기 추천: 대신할 보드가 갖춰짐 — 팔면 {1}골드	{0} · Sell tip: a board without it is ready — sells for {1} gold
+검 지팡이를 뺀 다음 빌드 기준 점수	Scored for the next build, without Sword Cane
+검 지팡이는 {0}일차부터 사지 않음	Sword Cane is not bought from day {0} on
+{0} 팔기 추천: 지금 보드 · 목표 빌드에 안 쓰임, 빈칸 확보 — 팔면 {1}골드	{0} · Sell tip: not used by the current board or target build, frees space — sells for {1} gold
+팔면 같은 크기 무작위 아이템으로 바뀜	becomes a random item of the same size
+팔면 영구히 	permanently gains 
+팔기 추천: 	Sell tip: 
+최대 탄약	Max ammo
+극대화 확률	Crit chance
+{0} 팔기 추천: 팔면 바로 효과가 붙음(들고 있으면 아무 일도 안 함) — 전투력 +{1:0}	{0} · Sell tip: its effect applies when sold (it does nothing while held) — power +{1:0}
+(이미 맨 왼쪽)	(already leftmost)
+맨 왼쪽으로 옮긴 뒤	(move it leftmost first)
+{0} 팔기 추천: {1}을(를) {2} {3}을(를) 팔면 영구히 	{0} · Sell tip: {1} {2} — sell {3} and it permanently gains 
+{0} +{1:0.#} — 전투력 +{2:0}	{0} +{1:0.#} — power +{2:0}
+변화 전 승률	Win chance before transforming
+변화 뒤 승률	Win chance after transforming
+보관함에서 보드 맨 왼쪽에 올린 뒤(자리가 없으면 잠깐 하나를 보관함으로)	(move it from the stash to the leftmost board slot first; if there is no room, put one item in the stash for a moment)
+, 최고 {0} {1}{2:0}	, best {0} {1}{2:0}
+ 획득	 gained
+{0}: 납처럼 좋은 대상이 올 때까지 들고 있기 — 지금 가장 나은 대상 {1}은 기대 전투력 +{2:0}뿐	{0}: hold until a good target such as Lead comes — the best target now, {1}, is only worth +{2:0} expected power
+{0} 팔기 추천: {1}을(를) {2} {3}을(를) 팔면 같은 크기 무작위 아이템으로 바뀜{4} — {5}기대 전투력 {6}{7:0} (좋아질 확률 {8:P0}{9}, 후보 {10}개)	{0} · Sell tip: {1} {2} — sell {3} and it becomes a random item of the same size{4} — {5}expected power {6}{7:0} ({8:P0} chance to improve{9}, {10} candidates)
+촉매가 여러 개라 시도해 볼 만 · 	worth a try since you have several Catalysts · 
+{0}: 지금은 팔아서 바꿔도 손해 — 가장 나은 대상 {1}도 기대 전투력 −{2:0} (좋아질 확률 {3:P0}{4})	{0}: not worth selling to transform now — even the best target, {1}, has expected power −{2:0} ({3:P0} chance to improve{4})
+ · 보관함 것을 올려 보드에	 · moves the stash copy onto the board
+실버	Silver
+다이아	Diamond
+합치면 {0} {1} 업그레이드{2} · 	Merging upgrades {0} to {1}{2} · 
+ · 놓을 자리: {0} ↔ {1} 사이	 · place it between {0} ↔ {1}
+ · 놓을 자리: 맨 오른쪽({0} 옆)	 · place it rightmost (next to {0})
+ · 놓을 자리: 맨 왼쪽({0} 옆)	 · place it leftmost (next to {0})
+묶기 {0}{1:0.#}초	Control {0}{1:0.#}s
+전투력 변화 없음 ({0:0}초 시뮬레이션)	No change in power ({0:0}s simulation)
+전투력 {0}{1:0}	Power {0}{1:0}
+ · {0} 대신	 · replacing {0}
+카드 데이터가 없어 계산할 수 없음	Can't calculate: no card data
+보드와 보관함에 아이템이 없음	No items on the board or in the stash
+조합 {0:N0}/{1:N0}개	Combo {0:N0}/{1:N0}
+순서 맞추기 {0}/{1}	Ordering {0}/{1}
+조합 {0:N0}개 전부 확인	checked all {0:N0} combos
+조합 {0:N0}개 확인(시간 제한)	checked {0:N0} combos (time limit)
+더 센 조합 없음 · {0}	No stronger combo · {0}
+과거 상대와 붙여 보기	Testing against past opponents
+찾은 조합	Found combo
+{0}초 총 피해 {1:N0} → {2:N0} (+{3:0}%)	{0}s total damage {1:N0} → {2:N0} (+{3:0}%)
+과거 상대 {0}명에게 {1}승 → {2}승	{1} → {2} wins against {0} past opponents
+조합 계산: {0} · {1}	Find combos: {0} · {1}
+조합 계산: 	Find combos: 
+딜 {0:N0} → {1:N0} (+{2:0}%)	Damage {0:N0} → {1:N0} (+{2:0}%)
+⚠ 덜 이김: 	⚠ Wins less: 
+자리만 바꿈	order change only
+더 센 조합에 안 들어감	not in the stronger combo
+더 센 조합 {0}개 · {1}	{0} stronger combos · {1}
+경험치 +{0}	XP +{0}
+아이템 강화 {0}{1:0}	item upgrade {0}{1:0}
+최대 체력	Max health
+수입	Income
+경험치	XP
+명성	Prestige
+다음 전투 보호막	Shield next fight
+(잠깐)	 (temporary)
+해당하는 내 아이템이 없음	You have no matching item
+{0} {1}로 업그레이드	{0} upgraded to {1}
+{0}에 {1} 인챈트	{0} enchanted with {1}
+{0}에 무작위 인챈트 {1}종 평균 	{0} randomly enchanted, average of {1} 
+(최고 {0} {1:+0;-0}, 최저 {2} {3:+0;-0})	 (best {0} {1:+0;-0}, worst {2} {3:+0;-0})
+보드 {0}개를 모두 무작위 아이템으로 바꿈 {1}	All {0} board items become random items {1}
+후보 {0}개 중 무작위	random out of {0} candidates
+{0} {1}개 받음 {2}	{0}: receive {1} {2}
+보드 아이템 {0}개 잃음 {1}	Lose {0} board items {1}
+종류를 붙일 보드 아이템 없음	No board item to add a type to
+무작위 아이템	a random item
+아이템 {0}개 모두	all {0} items
+{0}에 무작위 종류 {1}개씩 {2}	{1} random types each to {0} {2}
+{0}이(가) {1} 종류가 됨	{0} gains the type {1}
+업그레이드할 아이템 없음	No item to upgrade
+{0} {1} 업그레이드	{0} {1} upgrade
+{0}에 무작위 인챈트({1}종 평균)	{0} randomly enchanted (average of {1})
+인챈트할 아이템 없음	No item to enchant
+{0} 무작위 변환	{0} randomly transformed
+변환할 아이템 없음	No item to transform
+해당 아이템 없음	No matching item
+{0}개 {1} {2}	{0} items {1} {2}
+아이템 {0}개	{0} items
+판매가	Sell price
+다중 시전	Multicast
+가치	Value
+아이템 {0}개 모두 {1} (가장 큰 것 {2})	All {0} items {1} (largest: {2})
+무작위 {0}개 중 하나 평균 {1} (최고 {2} {3})	one random of {0}, average {1} (best {2} {3})
+전설	Legendary
+{0} 획득(팔면 {1}골드 ≈ 전투력 {2:0})	{0} gained (sells for {1} gold ≈ power {2:0})
+결과물에 {0} 마법부여	result enchanted with {0}
+결과물에 무작위 마법부여	result randomly enchanted
+시약 변화로 크는 아이템 +{0:0}	item that grows from Reagent transforms +{0:0}
+보관함의 {0} 팔아서 사기 — 모자란 {1}G	Sell {0} from the stash to buy this — {1}G short
+바꾼 아이템	Changed items
+지금 아이템	Current items
+{0} ({1}) · 상대 0/{2}명	{0} ({1}) · opponent 0/{2}
+{0} ({1}) · 상대 {2}/{3}명	{0} ({1}) · opponent {2}/{3}
+빌드 재료 {0:0.0}	build piece {0:0.0}
+변화 {0:0.0}	transform {0:0.0}
+다시 쓸 확률 {0:P0}	{0:P0} chance to use again
+{0}일째 안 씀 → 다시 쓸 확률 {1:P0}	unused for {0} days → {1:P0} chance to use again
+보드에 넣으면 {0}{1:0}	on the board {0}{1:0}
+보관 가치 {0:0.0} · 팔면 {1:0.0}{2} ({3})	Keep value {0:0.0} · sell value {1:0.0}{2} ({3})
+ + 칸 {0:0.0}	 + space {0:0.0}
+보관함 빈칸 내기 · 	Make room in the stash · 
+배치 · 자리 순서 찾기	Layout · finding the order
+자리 순서 최적화(인접 효과): 전투력 {0:0} → {1:0} (+{2:0})	Order optimized (adjacency effects): power {0:0} → {1:0} (+{2:0})
+배치 · 구성 고르기(가이드에서)	Layout · choosing items (from the guide)
+배치 · 구성 고르기(지금 보드에서)	Layout · choosing items (from the current board)
+배치 · 과거 상대와 붙여 보기	Layout · testing against past opponents
+아이템 교체는 권하지 않음: 비슷한 날짜 상대 {0}명과 붙이면 이길 확률이 지금 {1:P0}, 바꾸면 {2:P0}	Swapping items is not advised: against {0} opponents from similar days your win chance is {1:P0} now, {2:P0} after the swap
+비슷한 날짜 상대 {0}명과 붙이면 이길 확률 {1:P0} → 바꾸면 {2:P0}	Against {0} opponents from similar days: win chance {1:P0} → {2:P0} after the swap
+전투력은 비슷하거나 낮아도 비슷한 날짜 상대와 붙이면 이길 확률 {0:P0} → {1:P0}	Power is similar or lower, but the win chance against opponents from similar days goes {0:P0} → {1:P0}
+{0} ↔ {1} 붙여 둡니다 (가이드)	{0} ↔ {1} kept adjacent (guide)
+{0} ↔ {1} 붙이지 못했습니다	{0} ↔ {1} could not be placed adjacent
+{0} + {1} 시너지를 보드에서 켭니다	{0} + {1} synergy active on the board
+빈칸 {0}칸 — 아이템을 더 사도 됩니다	{0} empty slots — you can buy more items
+배치 · 카드별 기여	Layout · contribution per card
+{0} 빼 보기	Without {0}
+목표 빌드({0}) {1}	Target build ({0}) {1}
+지만 칸이 부족함	, but there is no room
+{0} {1} (가능성 {2:P0})	{0} {1} ({2:P0} likely)
+{0}용인데 그 빌드 가능성이 {1:P0}로 낮음	For {0}, but that build is only {1:P0} likely
+가이드에 없지만 빈칸보다 나음	Not in the guide, but better than an empty slot
+유력 빌드 어디에도 안 쓰임	Not used by any likely build
+{0} 왼쪽: {1} → {2}	Left of {0}: {1} → {2}
+{0} 오른쪽: {1} → {2}	Right of {0}: {1} → {2}
+승률	Win chance
+받을 피해(상대 보드)	Incoming damage (opponent's board)
+전체	Total
+게임 수치 맞추기	Matching game values
+빌드 점수	Build scores
+선택지 점수	Choice scores
+선택지 전투 예측	Choice fight forecasts
+배치 추천(검 지팡이 있는 채)	Suggested layout (with Sword Cane)
+검 지팡이 대신할 보드	Board to replace Sword Cane
+선택지 · 산 뒤 배치	Choices · layout after buying
+퀘스트 전망	Quest outlook
+보관함 아이템 가치	Stash item values
+팔 것 고르기	Choosing what to sell
+보관함 남길 것	What to keep in the stash
+{0} (스킬)	{0} (skill)
+리롤 평가	Reroll value
+메모(빌드 · 퀘스트)	Notes (builds · quests)
+팔아서 바꾸기 메모	Sell-to-transform notes
+이 상인은 비싸게 사 줍니다 — 지금 팔기: {0}	This merchant pays extra — sell now: {0}
+성장 곡선: 지금 전투력 {0:N0} — 지난 기록 {1}일차 내 보드 중앙값 {2:N0}의 {3:P0}	Growth curve: power now {0:N0} — {3:P0} of your usual day {1} board ({2:N0})
+, 상대 중앙값 {0:N0}	, typical opponent {0:N0}
+ · {0}일차 상대 중앙값 {1:N0}	 · typical opponent on day {0}: {1:N0}
+ — 뒤처짐: 이번 상점 · 이벤트는 지금 전투력을 크게 올리는 쪽(강화 · 큰 아이템)을 우선	 — behind: in this shop or event, favor what raises power now (upgrades, large items)
+빌드 성향({0})에 맞는 스킬	Skill that fits the build's style ({0})
+다른 영웅 아이템({0})	Another hero's item ({0})
+보유 중인 {0}{1} 시너지	Synergy with your {0}
+업그레이드 최우선 아이템(보유 중)	Top upgrade priority (owned)
+보유 중 → 업그레이드 재료	Owned → upgrade material
+가이드 추천 인챈트({0})	Guide's suggested enchant ({0})
+이름에 '{0}' 포함 (추정)	Name contains '{0}' (guess)
+보드에 있어도 전투력에 도움이 안 되고 목표 빌드에 안 쓰임	Adds no power on the board and isn't used by the target build
+목표 빌드에 안 쓰이고 보드에도 안 들어감	Not used by the target build and doesn't fit on the board
+추천 배치에서 빠지고 목표 빌드에 안 쓰임	Left out of the suggested layout and not used by the target build
+ · 보드에 넣으면 전투력 {0}{1:0}	 · on the board: power {0}{1:0}
+아직 빌드 근거가 없습니다. 아래 추천은 모든 빌드를 같은 비중으로 본 결과입니다.	Nothing points to a build yet. The suggestions below weigh every build equally.
+{0}일차: {1} 가이드의 결정 시점({2}일)이 지났습니다. 이 빌드에 집중하세요.	Day {0}: past the commit point (day {2}) of the {1} guide. Focus on this build.
+곧 {0} 빌드로 결정할 시점({1}일)입니다.	It will soon be time to commit to the {0} build (day {1}).
+1순위 {0}{1} 골드가 부족합니다.	You can't afford the top pick, {0}.
+쓸 만한 선택지가 없습니다. 리롤({0}골드)을 고려하세요.	No useful choices. Consider a reroll ({0} gold).
+초반 아이템	Early item
+중반 아이템	Mid-game item
+후반 아이템	Late item
+보조 아이템	Support item
+살 것 · 지금 승률	To buy · win chance now
+살 것 · 산 뒤 승률	To buy · win chance after buying
+비슷한 날 과거 상대 승률 {0:P0} → {1:P0}	Win chance against past opponents from similar days {0:P0} → {1:P0}
+배치엔 아직 안 들어가지만 목표 빌드 재료 — 보관함에 모아 두기 (+{0:0.0})	Not in the layout yet, but a piece of the target build — keep it in the stash (+{0:0.0})
+사도 배치 추천이 보드에 안 넣음 — 지금 보드(다른 조합)가 더 셈 · 사지 마세요	The suggested layout wouldn't use it even if bought — the current board (another combination) is stronger · don't buy
+{0} 빼고 	removing {0}, 
+{0}와 함께 	together with {0}, 
+넣음	added
+사면 배치 추천: {0} → 전투력 {1}{2:0}	Layout if bought: {0} → power {1}{2:0}
+살 것 · 이길 확률로 찾기	To buy · searching by win chance
+ ({0} 빼고 넣음)	 (replacing {0})
+사지 마세요	don't buy
+{0}초에 쓰러짐	down at {0}s
+{0}초에 {1:0}%	{1:0}% at {0}s
+10초 {0:N0} · {1}초 {2:N0}	10s {0:N0} · {1}s {2:N0}
+<b>{0}초</b>	<b>{0}s</b>
+새로 생김	new
+차이 <color={0}><b>{1}</b></color> ({2} − {3} {4}{5})	Difference <color={0}><b>{1}</b></color> ({2} − {3} {4}{5})
+▶ 실행 [{0}]	▶ Run [{0}]
+▶ 실행	▶ Run
+ 멈춤	 stop
+■ {0} 진행 중	■ {0} in progress
+■ 진행 중 {0}/{1}	■ Running {0}/{1}
+▶ 추천 진행 ×{0}	▶ Auto play ×{0}
+▶ 추천 1번	▶ Top pick
+조합 계산 요청 실패: 	Find combos request failed: 
+조합 고르기 실패: 	Choosing a combo failed: 
+게임 종료	Quit the game
+항복	Surrender
+한 번 더 누르면 {0}	Press again: {0}
+한 번 더 누르면 	Press again: 
+조합 계산 중…	Finding combos…
+◆ 조합 계산	◆ Find combos
+\n앱이 응답하지 않음(도우미 앱을 켜 주세요)	\nThe helper is not responding (please start the helper app)
+\n추천 {0} 고름 → 추천대로 배치	\nCombo {0} chosen → Apply layout
+\n아래에서 고르세요	\nChoose below
+추천 {0}{1}\n	Combo {0}{1}\n
+배치 중…	Moving…
+⇄ 추천대로\n배치	⇄ Apply\nlayout
+지금	Now
+설명 접기	Hide details
+설명 보기	Show details
+보고서 복사	Copy report
+창 펼치기	Expand window
+창 접기	Collapse window
+<color=#E3B341>계산 중</color>{0}	<color=#E3B341>Calculating</color>{0}
+<color=#AAAAAA>2초 뒤 계산</color>	<color=#AAAAAA>Calculates in 2s</color>
+진행 중…	Running…
+{0} 나가기 추천	{0} Leave suggested
+{0} 리롤 추천 {1}	{0} Reroll suggested {1}
+리롤 불가: 	Can't reroll: 
+설정	Settings
+지금 상황에서 무엇을 고를지	What to choose right now
+빌드 가이드	Build guide
+추천의 근거가 되는 Kripp 빌드 가이드	Kripp's build guides, which the suggestions are based on
+항상 위에 표시: 꺼짐 (누르면 게임 위에 띄워 둠)	Always on top: off (click to keep over the game)
+항상 위에 표시: 켜짐 (누르면 끔)	Always on top: on (click to turn off)
+판 수	Runs
+플러그인 설치 · 업데이트 (게임을 끈 상태에서)	Install / update the plugin (with the game closed)
+찾아야 할 것	Still needed
+가이드 원문	Guide source
+가이드 다시 읽기	Reload guide
+가이드 JSON을 고친 뒤 눌러 바로 반영	Applies changes to the guide JSON right away
+가이드 폴더	Guide folder
+%AppData%\BazaarAdvisor\builds — 여기에 mak_builds.json을 두면 기본 가이드 대신 씁니다	%AppData%\BazaarAdvisor\builds — put a mak_builds.json here to use it instead of the built-in guide
+빌드 가능성	Build odds
+내 카드 ▾	My cards ▾
+지금 추천(보드 · 배치 · 선택지 · 상대 · 메모)을 글로 복사 — 대화에 붙여 넣기용	Copies the current advice (board, layout, choices, opponent, notes) as text, to paste into a chat
+추천 점수와 내가 고른 것이 크게 갈린 때를 런마다 보기	Shows, run by run, where your pick differed a lot from the suggested score
+한 런에서 나온 선택지와 고른 길을 트리로 펼쳐 되짚어 보기	Shows a run's choices and the path you took as a tree to look back on
+상세 정보 숨김 — H 키로 다시 펼치기	Details hidden — press H to show them
+이번 분석에서 단계마다 걸린 시간과 돌린 30초 전투 시뮬레이션 수	Time spent per step in this analysis and the number of 30s fight simulations
+시뮬레이션	Simulation
+지금 배치와 추천 배치의 30초 전투를 좌우로 놓고, 어떤 효과 · 어떤 카드 때문에 추천이 나은지 보여 줍니다	Shows 30s fights of the current and suggested layouts side by side, and which effects and cards make the suggestion better
+배치 추천 내용(카드 그림 · 올리기/내리기 · 30초 전투)을 펼치거나 접습니다. 게임 위 오버레이에도 나옵니다	Shows or hides the layout suggestion (card pictures, add/remove, 30s fight). It also appears in the in-game overlay
+지금 보드 대비 {0}	Versus the current board: {0}
+게임 카드 데이터(시너지·패시브·스킬 포함)로 30초 전투를 돌려 본 값입니다. 상대 행동과 운은 빠져 있습니다.	From simulating a 30s fight with the game's card data (synergies, passives and skills included). Opponent actions and luck are not included.
+패배 회고 — {0}	Loss review — {0}
+팔아도 되는 것 (목표 빌드에도 추천 배치에도 안 쓰임 · 마우스를 올리면 이유)	Safe to sell (not used by the target build or the suggested layout · hover for the reason)
+상대 스킬	Opponent's skills
+점수 	Score 
+bazaardb.gg에서 보기	View on bazaardb.gg
+가이드 팁	Guide tips
+눌러서 두 보드 보기 · 시뮬레이션	Click to see both boards · simulate
+전투 기록 (런별)	Fight history (by run)
+최신순 ↔ 승수 많은 순	Newest ↔ most wins
+파일 열기	Open file
+아직 기록이 없습니다. 전투가 끝나면 자동으로 남습니다.	No records yet. Fights are saved automatically when they end.
+◀ 앞쪽	◀ Newer
+뒤쪽 ▶	Older ▶
+눌러서 이 런의 전투 펼치기 · 접기	Click to show or hide this run's fights
+마지막 보드	Final board
+Mobalytics에서 보기	View on Mobalytics
+The Bazaar 설치 폴더	The Bazaar install folder
+찾기	Browse
+플러그인 설치	Install plugin
+게임을 끈 상태에서 설치하세요. 게임 폴더의 BepInEx\plugins에 BazaarAdvisor.Plugin.dll을 복사합니다.	Install with the game closed. Copies BazaarAdvisor.Plugin.dll to BepInEx\plugins in the game folder.
+글자 크기	Font size
+배경 불투명도	Background opacity
+런 시작할 때 골라 둘 모드	Mode to preselect for new runs
+메인 메뉴에 들어올 때마다 이 모드를 골라 둡니다. 그 뒤 직접 바꿀 수 있고, 시작 버튼은 누르지 않습니다. (플러그인 필요)	Selects this mode each time you enter the main menu. You can still change it, and Start is never pressed for you. (Needs the plugin)
+마지막에 한 모드 (게임 기본)	Last played mode (game default)
+토너먼트 (대기실 창이 함께 열림)	Tournament (also opens the lobby window)
+추천 진행 횟수 (1~500)	Auto play steps (1–500)
+게임 화면의 '추천 진행' 버튼과 K 키가 추천 1순위를 이 횟수만큼 이어서 누릅니다. 진행 중에 다시 누르면 멈춥니다. (플러그인 필요) · 휠/방향키, Shift=10배	The in-game 'Auto play' button and the K key take the top suggestion this many times in a row. Press again to stop. (Needs the plugin) · wheel/arrow keys, Shift = ×10
+9일차부터도 전투를 30초까지 계산 (끄면 20초까지만 — 더 빠름)	Simulate fights up to 30s from day 9 too (off: 20s only — faster)
+선택지에 카드 효과 문장 보이기 (게임 툴팁과 같은 내용)	Show card effect text on choices (same as the game's tooltips)
+선택지 추천 목록 보이기 (게임 오버레이에도 나옴)	Show the suggested choices list (also in the game overlay)
+선택지가 없을 때 이번 상대(보드 · 승패 예측) 보이기	Show this opponent (board, win forecast) when there are no choices
+실행 위치	Start position
+휠/방향키, Shift=10배	Wheel/arrow keys, Shift = ×10
+현 위치	Use current
+지금 창이 있는 자리를 넣습니다	Fills in where the window is now
+비우기	Clear
+비우면 Windows 기본 위치에서 켜집니다	Leave empty to use the Windows default position
+칸 안 그림	Pictures in slots
+기본	Default
+72×156 · 156×156 · 240×156, 확대 100% (칸을 꽉 채움)	72×156 · 156×156 · 240×156, zoom 100% (fills the slot)
+1칸	Size 1
+가로	Width
+그림 가로(px) · 휠/방향키, Shift=10배	Picture width (px) · wheel/arrow keys, Shift = ×10
+세로	Height
+그림 세로(px) · 휠/방향키, Shift=10배	Picture height (px) · wheel/arrow keys, Shift = ×10
+확대	Zoom
+그림 확대(%) · 100 = 그대로, 크게 하면 가운데를 확대 · 휠/방향키, Shift=10배	Picture zoom (%) · 100 = as is, larger zooms into the middle · wheel/arrow keys, Shift = ×10
+그림 가로 위치(px) · +는 오른쪽 · 휠/방향키, Shift=10배	Picture horizontal offset (px) · + is right · wheel/arrow keys, Shift = ×10
+그림 세로 위치(px) · +는 아래 · 휠/방향키, Shift=10배	Picture vertical offset (px) · + is down · wheel/arrow keys, Shift = ×10
+2칸	Size 2
+3칸	Size 3
+오버레이	Overlay
+게임 화면의 선택지 카드 위에 순위·점수 띄우기 (플러그인 필요)	Show rank and score over choice cards in the game (needs the plugin)
+오버레이 배경 불투명도	Overlay background opacity
+카드 배지 위치	Card badge position
+카드 윗변에 걸침 (기본)	On the card's top edge (default)
+카드 위쪽 바깥 (수치 안 가림)	Above the card (doesn't cover stats)
+카드 가운데	Middle of the card
+카드 아래	Below the card
+오버레이에 보일 항목	Shown in the overlay
+선택지 카드 위 순위·점수 배지	Rank and score badges on choice cards
+내 카드 위 배치 배지 (→ 2번째, ↓ 보관함으로)	Layout badges on my cards (→ slot 2, ↓ to Stash)
+화면 아래 전투 요약 줄	Fight summary line at the bottom
+선택지 추천 창	Suggested choices window
+배치 추천 창	Suggested layout window
+이번 상대 창	This opponent window
+목표 빌드 창	Target build window
+패배 회고 창	Loss review window
+앱 상단 줄에 보일 항목	Shown in the helper's top bar
+오버레이 글자 크기	Overlay font size
+배치 추천 그림 크기	Layout picture size
+배치 창 테두리 두께	Layout window border width
+테두리 색 · 지금이 최선	Border color · already best
+다시 놓을 것 있음	Something to move
+창별 배경 불투명도 (0% = 완전히 투명)	Background opacity per window (0% = fully transparent)
+단축키	Hotkeys
+게임 안에서 단축키 쓰기 (플러그인 필요 · 바꾼 뒤 몇 초 안에 적용)	Use hotkeys in the game (needs the plugin · changes apply within seconds)
+게임 안 단축키	In-game hotkeys
+칸을 누르고 쓸 키를 누르면 바뀝니다. Delete · Backspace = 지우기, Esc = 그대로 두기. 보조 키는 같은 동작을 하는 두 번째 키입니다.	Click a box and press the key to use. Delete · Backspace = clear, Esc = leave as is. The second key does the same action.
+기본 키로 되돌리기	Reset to defaults
+숫자 두 번 — 자리 배치 (바꿀 수 없음)	Two digits — move items (can't be changed)
+보드 아이템 자리 바꾸기 — 왼쪽부터 1번(0 = 10번), 3초 안에 예: 5 → 1. 사이에 빈칸이 있으면 안 함. 보관함이 열려 있으면 첫 숫자 = 보관함 아이템, 둘째 = 바꿀 보드 아이템(예: 4 → 5 면 보관함 4번째가 보드 5번째 자리로, 보드 5번째는 보관함으로). 숫자줄 · 숫자패드 모두 됩니다.	Swaps board items — counted from the left starting at 1 (0 = 10), within 3 seconds, e.g. 5 → 1. Does nothing if there is a gap between them. With the stash open, the first digit is the stash item and the second the board item to swap with (e.g. 4 → 5 puts stash item 4 in the place of board item 5, which goes to the stash). Number row and numpad both work.
+이름 · 채팅 입력란에 글을 쓰는 중에는 단축키가 동작하지 않습니다. 숫자 키를 다른 동작에 지정하면 자리 배치보다 그 동작이 먼저입니다.	Hotkeys don't work while typing in a name or chat box. If you assign a digit key to another action, that action comes before moving items.
+취소	Cancel
+확인	OK
+Chains 가 자가 감속의 시작 신호 — 초반 숙주는 Tri-Net, Boa Constrictor 를 찾으면 교체	Chains is the sign to go self-slow — carry early with Tri-Net, and replace it when you find Boa Constrictor
+탄약 콤보는 Tent + Shotgun, Heavy Crossbow 는 Chains 없이도 스스로 커짐	Ammo combo: Tent + Shotgun. Heavy Crossbow scales by itself even without Chains
+감속받으면 발동하는 아이템이 많아 인접 배치를 신경 쓸 것	Many items trigger when slowed, so watch what sits next to what
+인챈트는 Restorative/Shielded 선호, Radiant 는 피할 것	Prefer Restorative/Shielded enchants; avoid Radiant
+중후반 전환 빌드 — 핵심 무기(Runic Claymore · Lost Blade)는 골드부터	A mid/late-game switch — get the core weapons (Runic Claymore, Lost Blade) at Gold or higher
+후반엔 치명타를 반드시 해결: Hunter's Journal 이 없으면 치명타 스킬 · 인챈트 우선	You must solve crit late: without Hunter's Journal, favor crit skills and enchants
+Flying Squirrel 은 Spear 왼쪽에	Put Flying Squirrel to the left of Spear
+분노는 덜 중요 — Shortened/Extended Rage 무시해도 됨	Rage matters less — you can ignore Shortened/Extended Rage
+격노 상태 유지보다 '격노할 때' 효과를 자주 터뜨리는 빌드 — 아이템을 최대한 빨리 돌릴 것	This build triggers 'when you Enrage' effects often rather than staying Enraged — cycle your items as fast as possible
+Karst + Warpaint + Firefly Lantern 은 격노 무한 루프(Karst · Warpaint 골드 이상)	Karst + Warpaint + Firefly Lantern is an infinite Enrage loop (Karst and Warpaint at Gold or higher)
+Karst 와 함께면 Shortened Rage 가 항상 정답	With Karst, Shortened Rage is always right
+Balanced Friendship 우선 — Friend 로 Karst 보호막을 키움	Balanced Friendship first — Friends raise Karst's Shield
+Black Mamba 숙주는 Worry Wart(충전이 빠름), 옆에 Security Blanket	Carry Black Mamba with Worry Wart (charges fast), with Security Blanket next to it
+Trapvine 이 모든 감속을 독으로 바꿈 — 그래도 Bat 처럼 먼저 독을 거는 아이템은 남길 것	Trapvine turns every Slow into Poison — still keep items like Bat that apply Poison first
+후반은 상성을 많이 타니 일찍 이기는 게 좋음	Late game depends a lot on matchups, so win early
+Toxic 인챈트 시작 아이템이면 더 강한 출발	A starting item with the Toxic enchant makes the opening stronger
+일찍 이겨서 굴리는 템포 빌드 — 패가 쌓이면 중후반에 Karst 격노 등으로 전환	A tempo build that snowballs early wins — as losses pile up, switch mid/late to Karst Enrage or similar
+중간 크기 아이템은 2개(많아야 3개)까지 — 루프가 느려짐	Two medium items (three at most) — more slows the loop
+Burn Scar 업그레이드 최우선	Upgrade Burn Scar first
+즉시 강해지는 스킬(공격 수치 · 가속/충전) 우선	Favor skills with immediate power (damage numbers, Haste/Charge)
+레벨 7 전에 아키타입 진입, Magnus' Femur 실버→골드 업그레이드 최우선	Enter an archetype before level 7; upgrading Magnus' Femur from Silver to Gold comes first
+Slow 지속시간보다 Slow 발동 횟수가 중요	How often you Slow matters more than how long
+Hourglass는 Magnus' Femur·Incense 옆에	Put Hourglass next to Magnus' Femur or Incense
+Vital Renewal은 리롤해서라도 확보	Get Vital Renewal even if it takes rerolls
+Regen이 자해 Poison을 충분히 넘기 전엔 Poison 스케일링 보류	Hold off on Poison scaling until Regen clearly beats your self-Poison
+Ouroboros Statue는 Life Conduit 대체용(나중에 교체)	Ouroboros Statue stands in for Life Conduit (replace it later)
+무기 상인에서 Magic Carpet/Bottled Lightning/Letter Opener 3종 리롤	At the weapon merchant, reroll for Magic Carpet, Bottled Lightning and Letter Opener
+Runic Potion은 크리 지원이 충분해진 뒤 Mortar & Pestle 대신	Use Runic Potion in place of Mortar & Pestle once you have enough crit
+후반 패배가 늘면 Runic Blade로 전환	If you start losing late, switch to Runic Blade
+Magic Carpet 두 장(더블 카펫)도 강력: 중형 아이템 변화, 레벨업 보상, Mirror로 노려 볼 것	Two Magic Carpets (double carpet) are strong too: try medium item transforms, level-up rewards and Mirror
+Potion Distillery 최우선	Potion Distillery comes first
+Recycling Bin은 포션 전환 신호, 거의 항상 집어라	Recycling Bin is the sign to go Potions; almost always take it
+작은 Reagent는 살 수 있으면 대부분 구매(트랜스폼용)	Buy most small Reagents you can afford (for transforms)
+다른 셋업과 병행하며 Small Freeze 부품 먼저	Collect small Freeze parts first while running another setup
+Freeze 체인이 되면 올인	Once Freeze chains, go all in
+Ammo +2 이상(Gunner/Stocked)	Ammo +2 or more (Gunner/Stocked)
+일반§설정 탭	General
+새 버전 {0}을 받았습니다.\n지금 다시 시작해 업데이트할까요?\n(아니요를 누르면 다음에 헬퍼를 켤 때 적용됩니다)	Version {0} has been downloaded.\nRestart now to update?\n(If you choose No, it is applied the next time you start the helper)
+업데이트	Update

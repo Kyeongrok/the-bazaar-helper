@@ -108,40 +108,40 @@ public static class LossReview
                 bestScore = Score(top.Forecast);
             }
 
-            var name = opponent.Name ?? opponent.Hero ?? "상대";
+            var name = opponent.Name ?? opponent.Hero ?? Lang.T("상대");
             var lines = new List<string>();
-            static string Sec(double? s) => s is { } v ? $"{v:0.#}초" : "못 잡음";
+            static string Sec(double? s) => s is { } v ? Lang.F($"{v:0.#}초") : Lang.T("못 잡음");
             if (baseline is not null)
-                lines.Add($"그때 보드 예측: 내가 {Sec(baseline.MyKill)} · 상대가 {Sec(baseline.TheirKill)}" +
-                          (baseline.Close ? $" (접전 — 이길 확률 약 {baseline.WinChance * 100:0}%)" : baseline.Win == true ? " (이긴다고 봤음 — 운 · 시뮬 오차)" : ""));
+                lines.Add(Lang.F($"그때 보드 예측: 내가 {Sec(baseline.MyKill)} · 상대가 {Sec(baseline.TheirKill)}") +
+                          (baseline.Close ? Lang.F($" (접전 — 이길 확률 약 {baseline.WinChance * 100:0}%)") : baseline.Win == true ? Lang.T(" (이긴다고 봤음 — 운 · 시뮬 오차)") : ""));
             var added = best.Where(c => !board.Contains(c)).ToList();
             var removed = board.Where(c => !best.Contains(c)).ToList();
             var found = bestForecast?.Win == true && baseline?.Win != true;
             if (added.Count > 0 || removed.Count > 0)
             {
-                lines.Add("바꿀 보드: " + string.Join(" · ", best.Select(c => cardName(c.DisplayName))));
+                lines.Add(Lang.T("바꿀 보드: ") + string.Join(" · ", best.Select(c => cardName(c.DisplayName))));
                 foreach (var c in added)
                 {
                     var from = pool.FirstOrDefault(p => ReferenceEquals(p.Card, c)).From;
                     lines.Add($"+ {cardName(c.DisplayName)} {Tier(c.Tier)}" +
-                              (from is null ? " (보관함에 있었음)" : $" ({from.Day}일차 {from.Hour}시에 나옴, 가격 {c.BuyPrice ?? 0} · 그때 골드 {from.Gold})"));
+                              (from is null ? Lang.T(" (보관함에 있었음)") : Lang.F($" ({from.Day}일차 {from.Hour}시에 나옴, 가격 {c.BuyPrice ?? 0} · 그때 골드 {from.Gold})")));
                 }
                 foreach (var c in removed)
                     lines.Add($"− {cardName(c.DisplayName)}");
                 if (bestForecast is not null)
-                    lines.Add($"바꾼 보드 예측: 내가 {Sec(bestForecast.MyKill)} · 상대가 {Sec(bestForecast.TheirKill)}");
+                    lines.Add(Lang.F($"바꾼 보드 예측: 내가 {Sec(bestForecast.MyKill)} · 상대가 {Sec(bestForecast.TheirKill)}"));
             }
             var headline = found
-                ? $"{name}: 이길 수 있는 조합이 있었음"
+                ? Lang.F($"{name}: 이길 수 있는 조합이 있었음")
                 : baseline?.Win == true
                     ? added.Count + removed.Count > 0
-                        ? $"{name}: 그 보드로도 이긴다고 봤음(운 · 시뮬 오차) — 더 여유 있는 조합은 있었음"
-                        : $"{name}: 그 보드로도 이긴다고 봤음 — 운이나 시뮬 오차"
+                        ? Lang.F($"{name}: 그 보드로도 이긴다고 봤음(운 · 시뮬 오차) — 더 여유 있는 조합은 있었음")
+                        : Lang.F($"{name}: 그 보드로도 이긴다고 봤음 — 운이나 시뮬 오차")
                     : added.Count + removed.Count > 0
-                        ? $"{name}: 본 카드로는 이기는 조합 없음(덜 지는 쪽만)"
-                        : $"{name}: 본 카드로는 더 나은 조합 없음";
+                        ? Lang.F($"{name}: 본 카드로는 이기는 조합 없음(덜 지는 쪽만)")
+                        : Lang.F($"{name}: 본 카드로는 더 나은 조합 없음");
             if (seen.Count == 0)
-                lines.Add("이번 런 선택지 기록이 아직 없어 보관함 카드만 봤음(다음 런부터 선택지를 기록함)");
+                lines.Add(Lang.T("이번 런 선택지 기록이 아직 없어 보관함 카드만 봤음(다음 런부터 선택지를 기록함)"));
             return new LossReviewResult
             {
                 Opponent = name,
@@ -163,11 +163,11 @@ public static class LossReview
 
     private static string Tier(string? tier) => tier switch
     {
-        "Bronze" => "(동)",
-        "Silver" => "(은)",
-        "Gold" => "(금)",
-        "Diamond" => "(다이아)",
-        "Legendary" => "(전설)",
+        "Bronze" => Lang.T("(동)"),
+        "Silver" => Lang.T("(은)"),
+        "Gold" => Lang.T("(금)"),
+        "Diamond" => Lang.T("(다이아)"),
+        "Legendary" => Lang.T("(전설)"),
         _ => "",
     };
 

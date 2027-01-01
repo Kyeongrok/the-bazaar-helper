@@ -30,7 +30,7 @@ public sealed partial class RecommendationEngine
     private static PlacementPlan PlanPlacement(
         GameSnapshot snapshot, BuildCatalog catalog, CatalogIndex index,
         Dictionary<string, double> probability, BuildScore? target, Func<string, string> cardName,
-        BattleSimulator? simulator = null)
+        BattleSimulator? simulator = null, Func<List<CardInfo>, List<CardInfo>, (List<CardInfo> Board, double Now, double Then)?>? byOdds = null)
     {
         var candidates = new List<Candidate>();
         // 솥(서로 다른 종류 수만큼 세짐)이 있으면, 스스로 하는 일이 없는 아이템도 보드에 없는 종류를 가져오면 쓸모가 있다.
@@ -92,12 +92,12 @@ public sealed partial class RecommendationEngine
             string? note = null;
             if (simulator is not null && laid.Count >= 2)
             {
-                var (ordered, before, after) = AnalysisTimer.Measure("배치 · 자리 순서 찾기", () => OrderWithSimulation(laid, simulator, snapshot.Skills));
+                var (ordered, before, after) = AnalysisTimer.Measure(Lang.T("배치 · 자리 순서 찾기"), () => OrderWithSimulation(laid, simulator, snapshot.Skills));
                 if (ordered is not null)
                 {
                     var why = NeighborChanges(laid, ordered, simulator.Database, cardName);
                     laid = ordered;
-                    note = $"자리 순서 최적화(인접 효과): 전투력 {before:0} → {after:0} (+{after - before:0})" +
+                    note = Lang.F($"자리 순서 최적화(인접 효과): 전투력 {before:0} → {after:0} (+{after - before:0})") +
                            (why.Count > 0 ? " — " + string.Join(" · ", why) : "");
                 }
             }
@@ -106,7 +106,7 @@ public sealed partial class RecommendationEngine
         }
 
         var guideSet = simulator is not null
-            ? AnalysisTimer.Measure("배치 · 구성 고르기(가이드에서)", () => ImproveWithSimulation(candidates, guideChosen, pairBonus, simulator, snapshot.Skills))
+            ? AnalysisTimer.Measure(Lang.T("배치 · 구성 고르기(가이드에서)"), () => ImproveWithSimulation(candidates, guideChosen, pairBonus, simulator, snapshot.Skills))
             : guideChosen;
         var layout = Lay(guideSet);
         // 이기는 게 목표: 가이드에서 출발한 구성이 지금 보드에서 출발해 다듬은 구성보다 약하면 지금 보드 쪽을 쓴다.
@@ -115,7 +115,7 @@ public sealed partial class RecommendationEngine
             var current = candidates.Where(c => !c.InStash).ToList();
             if (current.Count > 0)
             {
-                var nowSet = AnalysisTimer.Measure("배치 · 구성 고르기(지금 보드에서)", () => ImproveWithSimulation(candidates, current, pairBonus, simulator, snapshot.Skills));
+                var nowSet = AnalysisTimer.Measure(Lang.T("배치 · 구성 고르기(지금 보드에서)"), () => ImproveWithSimulation(candidates, current, pairBonus, simulator, snapshot.Skills));
                 if (!nowSet.ToHashSet().SetEquals(guideSet))
                 {
                     var fromNow = Lay(nowSet);
@@ -145,6 +145,7 @@ public sealed partial class RecommendationEngine
         // 더 많이 이기지 않으면 아이템은 바꾸지 않는다(전투력 점수만 보고 버티기 −870 · 피해 +738 교체를 "+57"로 권하던 것 —
         // 실제 상대 90명과 붙이면 지금 보드 70승, 추천 68승).
         string? gauntletNote = null;
+        double? winGain = null;
         if (simulator is not null)
         {
             var current = candidates.Where(c => !c.InStash).ToList();
@@ -154,7 +155,7 @@ public sealed partial class RecommendationEngine
             {
                 var keep = Lay(current);
                 List<CardInfo> Order(IEnumerable<Slot> x) => x.OrderBy(y => y.Socket).Select(y => y.Item.Card).ToList();
-                var versus = AnalysisTimer.Measure("배치 · 과거 상대와 붙여 보기", () => GauntletCompare(simulator, snapshot, Order(layout.Slots), Order(keep.Slots)));
+                var versus = AnalysisTimer.Measure(Lang.T("배치 · 과거 상대와 붙여 보기"), () => GauntletCompare(simulator, snapshot, Order(layout.Slots), Order(keep.Slots)));
                 if (versus is { } v)
                 {
                     if (!WorthSwapping(v.Plan - v.Keep, layout.Power / Math.Max(1, keep.Power)))
@@ -169,12 +170,26 @@ public sealed partial class RecommendationEngine
                             if (nowPower2 >= layout.Power - 0.5)
                                 layout = (current, inPlace2, null, layout.Active, nowPower2);
                         }
-                        gauntletNote = $"아이템 교체는 권하지 않음: 비슷한 날짜 상대 {v.Count}명과 붙이면 이길 확률이 지금 {v.Keep:P0}, 바꾸면 {v.Plan:P0}";
+                        gauntletNote = Lang.F($"아이템 교체는 권하지 않음: 비슷한 날짜 상대 {v.Count}명과 붙이면 이길 확률이 지금 {v.Keep:P0}, 바꾸면 {v.Plan:P0}");
                     }
                     else
-                        gauntletNote = $"비슷한 날짜 상대 {v.Count}명과 붙이면 이길 확률 {v.Keep:P0} → 바꾸면 {v.Plan:P0}";
+                    {
+                        winGain = v.Plan - v.Keep;
+                        gauntletNote = Lang.F($"비슷한 날짜 상대 {v.Count}명과 붙이면 이길 확률 {v.Keep:P0} → 바꾸면 {v.Plan:P0}");
+                    }
                 }
             }
+        }
+        // 전투력으로는 안 뽑힌 보관함 카드 중 이길 확률을 뚜렷이 올리는 것이 있으면 그 카드를 넣는다.
+        if (byOdds?.Invoke(layout.Slots.OrderBy(x => x.Socket).Select(x => x.Item.Card).ToList(),
+                candidates.Where(c => c.InStash && !layout.Chosen.Contains(c)).Select(c => c.Card).ToList()) is { } odds)
+        {
+            var order = odds.Board.Select(c => candidates.First(x => ReferenceEquals(x.Card, c))).ToList();
+            var keys = order.Select(c => c.Key).ToHashSet();
+            layout = (order, Pack(order), null, layout.Active.Where(a => keys.Contains(a.Key.Item1) && keys.Contains(a.Key.Item2)).ToDictionary(a => a.Key, a => a.Value),
+                simulator!.Run(odds.Board, snapshot.Skills).Power);
+            winGain = (winGain ?? 0) + odds.Then - odds.Now;
+            gauntletNote = Lang.F($"전투력은 비슷하거나 낮아도 비슷한 날짜 상대와 붙이면 이길 확률 {odds.Now:P0} → {odds.Then:P0}");
         }
         var chosen = layout.Chosen;
         var slots = layout.Slots;
@@ -210,8 +225,8 @@ public sealed partial class RecommendationEngine
             var na = cardName(a.Card.DisplayName);
             var nb = cardName(b.Card.DisplayName);
             notes.Add(Touching(index, placed, pair)
-                ? $"{na} ↔ {nb} 붙여 둡니다 (가이드)"
-                : $"{na} ↔ {nb} 붙이지 못했습니다");
+                ? Lang.F($"{na} ↔ {nb} 붙여 둡니다 (가이드)")
+                : Lang.F($"{na} ↔ {nb} 붙이지 못했습니다"));
         }
         foreach (var (pair, _) in pairBonus.Where(p => p.Value > 0 && !activeAdjacency.ContainsKey(p.Key)).OrderByDescending(p => p.Value))
         {
@@ -224,11 +239,11 @@ public sealed partial class RecommendationEngine
                 continue;
             var na = cardName(a.Card.DisplayName);
             var nb = cardName(b.Card.DisplayName);
-            notes.Add($"{na} + {nb} 시너지를 보드에서 켭니다");
+            notes.Add(Lang.F($"{na} + {nb} 시너지를 보드에서 켭니다"));
         }
         var free = BoardSlots - placed.Sum(p => p.Width);
         if (free > 0)
-            notes.Add($"빈칸 {free}칸 — 아이템을 더 사도 됩니다");
+            notes.Add(Lang.F($"빈칸 {free}칸 — 아이템을 더 사도 됩니다"));
 
         var reasons = new Dictionary<CardInfo, string>();
         foreach (var card in fromStash)
@@ -245,9 +260,9 @@ public sealed partial class RecommendationEngine
         if (simulator is not null && currentResult is not null)
         {
             var nowBoard = snapshot.Board.Where(c => c.IsItem).OrderBy(c => c.Socket ?? 99).ToList();
-            var without = AnalysisTimer.Measure("배치 · 카드별 기여", () => BattleSimulator.Map(nowBoard, c =>
+            var without = AnalysisTimer.Measure(Lang.T("배치 · 카드별 기여"), () => BattleSimulator.Map(nowBoard, c =>
             {
-                AnalysisTimer.Note($"{c.DisplayName ?? "?"} 빼 보기");
+                AnalysisTimer.Note(Lang.F($"{c.DisplayName ?? "?"} 빼 보기"));
                 return simulator.Run(nowBoard.Where(x => !ReferenceEquals(x, c)), snapshot.Skills).Power;
             }));
             for (var i = 0; i < nowBoard.Count; i++)
@@ -259,6 +274,7 @@ public sealed partial class RecommendationEngine
 
         return new PlacementPlan
         {
+            WinGain = winGain,
             Slots = BoardSlots,
             Current = currentResult,
             Planned = plannedResult,
@@ -279,7 +295,7 @@ public sealed partial class RecommendationEngine
     {
         var targetRole = target is null ? null : index.GetRole(target.Guide, card);
         if (targetRole is not null)
-            return $"목표 빌드({target!.Guide.DisplayName}) {RoleLabel(targetRole.Value)}" + (up ? "" : "지만 칸이 부족함");
+            return Lang.F($"목표 빌드({target!.Guide.DisplayName}) {RoleLabel(targetRole.Value)}") + (up ? "" : Lang.T("지만 칸이 부족함"));
 
         var other = catalog.Builds
             .Select(b => (Build: b, Role: index.GetRole(b, card)))
@@ -290,10 +306,10 @@ public sealed partial class RecommendationEngine
         {
             var p = probability[other.Build.Id];
             return up
-                ? $"{other.Build.DisplayName} {RoleLabel(other.Role.Value)} (가능성 {p:P0})"
-                : $"{other.Build.DisplayName}용인데 그 빌드 가능성이 {p:P0}로 낮음";
+                ? Lang.F($"{other.Build.DisplayName} {RoleLabel(other.Role.Value)} (가능성 {p:P0})")
+                : Lang.F($"{other.Build.DisplayName}용인데 그 빌드 가능성이 {p:P0}로 낮음");
         }
-        return up ? "가이드에 없지만 빈칸보다 나음" : "유력 빌드 어디에도 안 쓰임";
+        return up ? Lang.T("가이드에 없지만 빈칸보다 나음") : Lang.T("유력 빌드 어디에도 안 쓰임");
     }
 
     // ───────────────────────── 고르기 ─────────────────────────
@@ -757,7 +773,7 @@ public sealed partial class RecommendationEngine
         static List<CardInfo> Order(List<Slot> s) => s.OrderBy(x => x.Socket).Select(x => x.Item.Card).ToList();
         var b = Order(before);
         var a = Order(after);
-        string Name(CardInfo? c) => c is null ? "없음" : cardName(c.DisplayName);
+        string Name(CardInfo? c) => c is null ? Lang.T("없음") : cardName(c.DisplayName);
         var result = new List<string>();
         foreach (var card in a)
         {
@@ -772,9 +788,9 @@ public sealed partial class RecommendationEngine
                 continue;
             CardInfo? At(List<CardInfo> list, int i) => i >= 0 && i < list.Count ? list[i] : null;
             if (left && At(b, ib - 1) != At(a, ia - 1))
-                result.Add($"{Name(card)} 왼쪽: {Name(At(b, ib - 1))} → {Name(At(a, ia - 1))}");
+                result.Add(Lang.F($"{Name(card)} 왼쪽: {Name(At(b, ib - 1))} → {Name(At(a, ia - 1))}"));
             if (right && At(b, ib + 1) != At(a, ia + 1))
-                result.Add($"{Name(card)} 오른쪽: {Name(At(b, ib + 1))} → {Name(At(a, ia + 1))}");
+                result.Add(Lang.F($"{Name(card)} 오른쪽: {Name(At(b, ib + 1))} → {Name(At(a, ia + 1))}"));
         }
         return result.Take(4).ToList();
     }

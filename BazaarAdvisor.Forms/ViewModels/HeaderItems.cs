@@ -9,9 +9,9 @@ public sealed class HeaderItems : ObservableObject
     /// <summary>키와 설정 창에 보일 이름(상단 줄 순서).</summary>
     public static readonly IReadOnlyList<(string Key, string Label)> All = new[]
     {
-        ("hero", "영웅"), ("day", "날짜 · 시간"), ("record", "전적"), ("gold", "골드"), ("level", "레벨"),
-        ("health", "체력"), ("state", "현재 단계"), ("build", "목표 빌드"), ("owned", "내 카드"),
-        ("copy", "복사"), ("battles", "전투 기록"),
+        ("hero", Lang.T("영웅")), ("day", Lang.T("날짜 · 시간")), ("record", Lang.T("전적")), ("gold", Lang.T("골드")), ("level", Lang.T("레벨")),
+        ("health", Lang.T("체력")), ("state", Lang.T("현재 단계")), ("build", Lang.T("목표 빌드")), ("owned", Lang.T("내 카드")),
+        ("copy", Lang.T("복사")), ("choices", Lang.T("내 선택 비교")), ("tree", Lang.T("선택 트리")),
     };
 
     private HashSet<string> _hidden = new();

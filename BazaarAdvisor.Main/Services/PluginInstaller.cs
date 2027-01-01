@@ -50,25 +50,25 @@ public sealed class PluginInstaller : IPluginInstaller
     public string Describe(string gameDirectory)
     {
         if (!Directory.Exists(gameDirectory))
-            return "게임 폴더를 찾을 수 없습니다.";
+            return Lang.T("게임 폴더를 찾을 수 없습니다.");
         if (!Directory.Exists(Path.Combine(gameDirectory, "BepInEx")))
-            return "BepInEx가 설치되어 있지 않습니다. 먼저 BepInEx 5를 설치하세요.";
+            return Lang.T("BepInEx가 설치되어 있지 않습니다. 먼저 BepInEx 5를 설치하세요.");
         if (!IsInstalled(gameDirectory))
-            return "플러그인이 아직 설치되지 않았습니다.";
+            return Lang.T("플러그인이 아직 설치되지 않았습니다.");
 
         return IsOutdated(gameDirectory)
-            ? "플러그인이 옛 버전입니다. 게임을 끄고 [플러그인 설치]를 다시 누르세요(카드 그림 등 새 기능)."
-            : "플러그인 설치됨";
+            ? Lang.T("플러그인이 옛 버전입니다. 게임을 끄고 [플러그인 설치]를 다시 누르세요(카드 그림 등 새 기능).")
+            : Lang.T("플러그인 설치됨");
     }
 
     public void Install(string gameDirectory)
     {
         if (!File.Exists(BundledPluginPath))
             throw new FileNotFoundException(
-                "앱 폴더에 플러그인 DLL이 없습니다. 솔루션을 빌드할 때 게임 폴더가 있어야 플러그인이 함께 빌드됩니다.",
+                Lang.T("앱 폴더에 플러그인 DLL이 없습니다. 솔루션을 빌드할 때 게임 폴더가 있어야 플러그인이 함께 빌드됩니다."),
                 BundledPluginPath);
         if (!Directory.Exists(Path.Combine(gameDirectory, "BepInEx")))
-            throw new DirectoryNotFoundException("게임 폴더에 BepInEx가 없습니다. 먼저 BepInEx 5를 설치하세요.");
+            throw new DirectoryNotFoundException(Lang.T("게임 폴더에 BepInEx가 없습니다. 먼저 BepInEx 5를 설치하세요."));
 
         var target = PluginsFolder(gameDirectory);
         Directory.CreateDirectory(target);

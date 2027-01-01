@@ -67,6 +67,14 @@ public sealed class BuildCatalogService : IBuildCatalogService
                     byHero[catalog.Hero] = catalog; // 나중 폴더(사용자 폴더)가 덮어쓴다.
             }
         }
+        var (beaten, mine) = BattlesPath is null ? (new(), new()) : FromBattles(BattlesPath);
+        // 내 지난 판들의 마지막 보드: 9승 이상과 마지막에 진 덱(사용자 "캐릭터가 10승한 덱이나 마지막에 진덱 등은 포함 되게").
+        foreach (var (hero, guide, _, _) in mine)
+        {
+            if (!byHero.TryGetValue(hero, out var catalog))
+                byHero[hero] = catalog = new BuildCatalog { Hero = hero, Source = "내 지난 보드" };
+            catalog.Builds.Add(guide);
+        }
         // 10승한 보드(won\<hero>_won.json)를 그 영웅 목표 빌드 목록 뒤에 붙인다.
         var wonFolder = Path.Combine(UserFolder, "won");
         if (Directory.Exists(wonFolder))
@@ -80,12 +88,14 @@ public sealed class BuildCatalogService : IBuildCatalogService
                     byHero[hero] = catalog = new BuildCatalog { Hero = hero, Source = "내 10승 보드" };
                 // 같은 아이템 묶음은 한 번만(같은 판이 1초 간격으로 여러 번 저장된 적이 있다 — 목표 빌드 창에 같은 것이 3개).
                 foreach (var w in won.GroupBy(w => string.Join("|", w.Core.OrderBy(x => x, StringComparer.Ordinal))).Select(g => g.Last()))
-                    if (catalog.Builds.All(b => b.Id != w.Id))
+                    // 전투 기록에 같은 판이 있으면 그쪽(판의 마지막 보드)을 쓴다.
+                    if (catalog.Builds.All(b => b.Id != w.Id) &&
+                        !(WonAt(w) is { } at && mine.Any(m => string.Equals(m.Hero, hero, StringComparison.OrdinalIgnoreCase) && at >= m.Start && at <= m.End.AddMinutes(10))))
                         catalog.Builds.Add(w);
             }
         // 나를 이긴 상대 보드(전투 기록)를 그 상대 영웅의 목표 빌드로(사용자 "상대방 거 목표 덱에도 … 카르녹일 때 넣으면 되지").
         // 내가 그 영웅으로 할 때 목표 빌드 후보가 된다.
-        foreach (var (hero, guide) in BattlesPath is null ? new() : BeatenBy(BattlesPath))
+        foreach (var (hero, guide) in beaten)
         {
             if (!byHero.TryGetValue(hero, out var catalog))
                 byHero[hero] = catalog = new BuildCatalog { Hero = hero, Source = "나를 이긴 상대 보드" };
@@ -99,25 +109,28 @@ public sealed class BuildCatalogService : IBuildCatalogService
     public string? BattlesPath { get; set; }
 
     /// <summary>
-    /// 전투 기록에서 나를 이긴 PvP 상대(8일차 이후)의 보드. 같은 아이템 묶음은 한 번, 영웅마다 최근 8개.
+    /// 전투 기록에서 고른 보드. Beaten = 나를 이긴 PvP 상대(8일차 이후), 같은 아이템 묶음은 한 번, 영웅마다 최근 8개.
+    /// Mine = 끝난 내 판의 마지막 보드(<see cref="OwnDecks"/>).
     /// </summary>
-    private static List<(string Hero, BuildGuide Guide)> BeatenBy(string path)
+    private static (List<(string Hero, BuildGuide Guide)> Beaten, List<(string Hero, BuildGuide Guide, DateTime Start, DateTime End)> Mine) FromBattles(string path)
     {
+        var battles = new List<BattleRecord>();
         var found = new List<(string Hero, string Key, BuildGuide Guide)>();
         if (!File.Exists(path))
-            return new();
+            return (new(), new());
         try
         {
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
             using var reader = new StreamReader(stream);
             while (reader.ReadLine() is { } line)
             {
-                if (line.Length == 0 || !line.Contains("\"opponent\""))
+                if (line.Length == 0)
                     continue;
                 try
                 {
                     using var doc = JsonDocument.Parse(line);
                     var root = doc.RootElement;
+                    battles.Add(Light(root));
                     if (!root.TryGetProperty("win", out var win) || win.ValueKind != JsonValueKind.False)
                         continue;
                     if (root.TryGetProperty("kind", out var kind) && kind.GetString() != "pvp")
@@ -159,12 +172,80 @@ public sealed class BuildCatalogService : IBuildCatalogService
         }
         catch (IOException)
         {
-            return new();
+            return (new(), new());
         }
-        return found.GroupBy(f => f.Hero, StringComparer.OrdinalIgnoreCase)
+        battles.Reverse();
+        return (found.GroupBy(f => f.Hero, StringComparer.OrdinalIgnoreCase)
             .SelectMany(g => g.TakeLast(8).Select(f => (f.Hero, f.Guide)))
-            .ToList();
+            .ToList(), OwnDecks(battles));
     }
+
+    /// <summary>판을 나누고 마지막 보드를 볼 만큼만 읽은 전투(수치는 뺀다 — 기록이 30MB 가까이 된다).</summary>
+    private static BattleRecord Light(JsonElement root)
+    {
+        static List<BattleCard> Cards(JsonElement root, string key) =>
+            root.TryGetProperty(key, out var list) && list.ValueKind == JsonValueKind.Array
+                ? list.EnumerateArray().Select(c => new BattleCard
+                {
+                    Name = c.TryGetProperty("name", out var n) ? n.GetString() : null,
+                    Socket = c.TryGetProperty("socket", out var s) && s.ValueKind == JsonValueKind.Number ? s.GetInt32() : null,
+                }).ToList()
+                : new();
+        int Number(string key) => root.TryGetProperty(key, out var n) && n.ValueKind == JsonValueKind.Number ? n.GetInt32() : 0;
+        return new BattleRecord
+        {
+            Time = root.TryGetProperty("time", out var t) && t.TryGetDateTime(out var time) ? time : default,
+            Hero = root.TryGetProperty("hero", out var h) ? h.GetString() : null,
+            Day = Number("day"),
+            Hour = Number("hour"),
+            Win = root.TryGetProperty("win", out var w) && w.ValueKind == JsonValueKind.True,
+            Record = root.TryGetProperty("record", out var r) ? r.GetString() : null,
+            Board = Cards(root, "board"),
+            Skills = Cards(root, "skills"),
+        };
+    }
+
+    /// <summary>진 덱은 이긴 덱보다 덜 믿는다.</summary>
+    private const double LostDeckTrust = 0.8;
+
+    /// <summary>
+    /// 끝난 내 판의 마지막 보드: 9승 이상 최근 12개, 8일차 이후에 끝내 진 것 최근 8개(영웅마다, 같은 아이템 묶음은 한 번).
+    /// 가장 최근 판은 아직 하는 중일 수 있어, 10승으로 끝난 것이 아니면 뺀다(지금 보드가 자기 자신을 목표로 삼는다).
+    /// </summary>
+    internal static List<(string Hero, BuildGuide Guide, DateTime Start, DateTime End)> OwnDecks(IReadOnlyList<BattleRecord> newestFirst)
+    {
+        var decks = new List<(string Hero, BuildGuide Guide, DateTime Start, DateTime End, bool Won)>();
+        var seen = new HashSet<string>();
+        foreach (var (run, i) in BattleRuns.Of(newestFirst).Select((r, i) => (r, i)))
+        {
+            var won = run.Wins >= 9;
+            if (string.IsNullOrEmpty(run.Hero) || i == 0 && run.Wins < 10 || !won && run.LastDay < 8)
+                continue;
+            var last = run.Battles[0];
+            var items = last.Board.OrderBy(c => c.Socket ?? 99).Select(c => c.Name).Where(n => !string.IsNullOrEmpty(n)).Select(n => n!).ToList();
+            if (items.Count < 3 || !seen.Add(run.Hero + ":" + string.Join("|", items.OrderBy(x => x, StringComparer.Ordinal))))
+                continue;
+            var label = won ? $"내 {run.Wins}승" : $"내 {run.Wins}승에서 진 덱";
+            decks.Add((run.Hero, new BuildGuide
+            {
+                Id = $"mine-{run.Start:yyyyMMdd-HHmmss}",
+                Name = $"{run.Wins} wins {last.Time:MM-dd}",
+                NameKo = $"{label} ({last.Time:MM-dd} · {run.LastDay}일차) — {string.Join(" · ", items.Take(3))}",
+                CommitByDay = Math.Max(1, run.LastDay - 3),
+                Core = items.Distinct().ToList(),
+                SkillsKey = last.Skills.Select(k => k.Name).Where(n => !string.IsNullOrEmpty(n)).Select(n => n!).Distinct().ToList(),
+                Trust = won ? 1 : LostDeckTrust,
+                Tips = { $"{last.Time:yyyy-MM-dd HH:mm} {run.Wins}승 {run.Losses}패로 끝난 내 보드(아이템 순서 = 그때 배치)." },
+            }, run.Start, last.Time, won));
+        }
+        return decks.GroupBy(d => (Hero: d.Hero.ToLowerInvariant(), d.Won)).SelectMany(g => g.Take(g.Key.Won ? 12 : 8))
+            .Select(d => (d.Hero, d.Guide, d.Start, d.End)).ToList();
+    }
+
+    /// <summary>저장한 10승 보드의 시각(id 에 들어 있다).</summary>
+    private static DateTime? WonAt(BuildGuide guide) =>
+        guide.Id.StartsWith("won-", StringComparison.Ordinal) &&
+        DateTime.TryParseExact(guide.Id[4..], "yyyyMMdd-HHmmss", null, System.Globalization.DateTimeStyles.None, out var at) ? at : null;
 
     private static List<BuildGuide> LoadWon(string path)
     {

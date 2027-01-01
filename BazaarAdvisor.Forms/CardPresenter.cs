@@ -28,6 +28,13 @@ public sealed class CardPresenter
     /// <summary>화면 언어 이름.</summary>
     public string Name(string? english) => _translator.Translate(english);
 
+    /// <summary>빌드 이름. 내 덱 이름은 "내 10승 (…) — Meat · Waterskin" 처럼 뒤에 영어 카드 이름이 붙어 있어 그것만 화면 언어로.</summary>
+    public string BuildName(string name)
+    {
+        var at = name.IndexOf(" — ", StringComparison.Ordinal);
+        return at < 0 ? name : name[..(at + 3)] + string.Join(" · ", name[(at + 3)..].Split(" · ").Select(Name));
+    }
+
     /// <summary>번역됐으면 영어 원문(작게 같이 보여 줌), 아니면 빈 문자열.</summary>
     public string SubName(string? english)
     {

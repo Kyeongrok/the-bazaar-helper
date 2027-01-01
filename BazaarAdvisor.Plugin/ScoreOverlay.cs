@@ -213,8 +213,8 @@ internal sealed class ScoreOverlay
         {
             var dead = c.Values.FindIndex(v => v <= 0f);
             var value = percent
-                ? (dead >= 0 ? $"{dead}초에 쓰러짐" : $"{seconds}초에 {c.Values[c.Values.Count - 1]:0}%")
-                : $"10초 {c.Values[Mathf.Min(10, c.Values.Count - 1)]:N0} · {c.Values.Count - 1}초 {c.Values[c.Values.Count - 1]:N0}";
+                ? (dead >= 0 ? Lang.F($"{dead}초에 쓰러짐") : Lang.F($"{seconds}초에 {c.Values[c.Values.Count - 1]:0}%"))
+                : Lang.F($"10초 {c.Values[Mathf.Min(10, c.Values.Count - 1)]:N0} · {c.Values.Count - 1}초 {c.Values[c.Values.Count - 1]:N0}");
             var text = $"<color=#{ColorUtility.ToHtmlStringRGB(c.Color)}>{c.Label} {value}</color>";
             items.Add((c.Color, text, legend.CalcSize(new GUIContent(text)).x));
         }
@@ -251,7 +251,7 @@ internal sealed class ScoreOverlay
         {
             var x = plot.x + plot.width * sec / seconds;
             Fill(new Rect(x - 0.5f, plot.y, 1f, plot.height), grid);
-            GUI.Label(new Rect(x - (sec + secStep > seconds ? 60 : 30), plot.yMax + 1, 60, line), $"{sec}초", tick);
+            GUI.Label(new Rect(x - (sec + secStep > seconds ? 60 : 30), plot.yMax + 1, 60, line), Lang.F($"{sec}초"), tick);
         }
         // y축 눈금: 1 · 2 · 5 × 10ⁿ 간격으로 2~4줄, 값은 왼쪽 안쪽에(사용자 요청 "y축 눈금").
         var raw = max / 3f;
@@ -298,7 +298,7 @@ internal sealed class ScoreOverlay
         Fill(new Rect(x - 0.5f, plot.y, 1f, plot.height), new Color(1f, 1f, 1f, 0.6f));
         string Value(float v) => percent ? $"{v:0}%" : $"{v:N0}";
         float At(List<float> values) => values[Mathf.Min(sec, values.Count - 1)];
-        var rows = new List<string> { $"<b>{sec}초</b>" };
+        var rows = new List<string> { Lang.F($"<b>{sec}초</b>") };
         foreach (var c in curves)
         {
             var v = At(c.Values);
@@ -316,9 +316,9 @@ internal sealed class ScoreOverlay
             else if (a > 0f)
                 diff = $"{(b - a) / a * 100f:+0.0;-0.0;0}%";
             else
-                diff = b > 0f ? "새로 생김" : "0%";
+                diff = b > 0f ? Lang.T("새로 생김") : "0%";
             var color = percent ? "#E3B341" : Mathf.Approximately(a, b) ? "#CCCCCC" : b > a ? "#7EE787" : "#FF7B72";
-            rows.Add($"차이 <color={color}><b>{diff}</b></color> ({curves[1].Label} − {curves[0].Label} {(b - a >= 0 ? "+" : "")}{Value(b - a)})");
+            rows.Add(Lang.F($"차이 <color={color}><b>{diff}</b></color> ({curves[1].Label} − {curves[0].Label} {(b - a >= 0 ? "+" : "")}{Value(b - a)})"));
         }
         var style = new GUIStyle(_body) { wordWrap = false, richText = true };
         var text = string.Join("\n", rows);
@@ -557,6 +557,7 @@ internal sealed class ScoreOverlay
         var sellPending = false;
         var roomCosts = new Dictionary<string, double>();
         var fundOrder = new List<string>();
+        var fallbacks = new Dictionary<string, double>();
         var rerollBest = "";
         var rerollNo = "";
         string comboStatus = "", comboText = "";
@@ -686,6 +687,16 @@ internal sealed class ScoreOverlay
                 }
                 continue;
             }
+            if (parts[0] == "#fallback")
+            {
+                foreach (var x in parts.Skip(1))
+                {
+                    var eq = x.LastIndexOf('=');
+                    if (eq > 0 && double.TryParse(x.Substring(eq + 1), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v))
+                        fallbacks[x.Substring(0, eq)] = v;
+                }
+                continue;
+            }
             if (parts[0] == "#fund")
             {
                 fundOrder = parts.Skip(1).Where(x => x.Length > 0).ToList();
@@ -762,7 +773,12 @@ internal sealed class ScoreOverlay
             if (parts[0] == "#autosteps")
             {
                 if (parts.Length > 1 && int.TryParse(parts[1], out var steps))
-                    AutoStepCount = Mathf.Clamp(steps, 1, 200);
+                    AutoStepCount = Mathf.Clamp(steps, 1, 500);
+                continue;
+            }
+            if (parts[0] == "#lang")
+            {
+                Lang.Use(parts.Length > 1 ? parts[1] : "");
                 continue;
             }
             if (parts[0] == "#playmode")
@@ -909,6 +925,7 @@ internal sealed class ScoreOverlay
         roomCosts.Remove("budget");
         RoomCosts = roomCosts;
         FundOrder = fundOrder;
+        Fallbacks = fallbacks;
         RerollBest = rerollBest;
         _rerollNo = rerollNo;
         _comboStatus = comboStatus;
@@ -1058,7 +1075,8 @@ internal sealed class ScoreOverlay
         return r;
     }
 
-    private const string SellButtonText = "▶ 실행";
+    /// <summary>실행 버튼 글. 단축키가 있으면 같이 보인다(직관적으로).</summary>
+    private string SellButtonText => HotkeysEnabled && KeyLabel("sell", "V") is { Length: > 0 } key ? Lang.F($"▶ 실행 [{key}]") : Lang.T("▶ 실행");
 
     /// <summary>오버레이 파일을 마지막으로 읽은 시각(앱이 추천을 새로 쓰면 바뀐다).</summary>
     public DateTime OverlayTime => _fileTime;
@@ -1073,11 +1091,16 @@ internal sealed class ScoreOverlay
     public string ArrangeOrderKey => string.Join("|", _arrange);
 
     /// <summary>추천 진행 남은 횟수(0 = 안 함). MenuHotkey 가 줄인다.</summary>
+#if AUTOPLAY
     public int AutoSteps { get; set; }
+#else
+    public int AutoSteps => 0;
+#endif
 
     /// <summary>이번 추천 진행의 전체 횟수(버튼 · K 키는 AutoStepCount).</summary>
     public int AutoTotal { get; set; } = 3;
 
+#if AUTOPLAY
     /// <summary>
     /// 파일로 받은 추천 진행 횟수(auto-request.txt 에 숫자, 0 = 멈춤, 없으면 null) — 마우스 없이 오래 이어서 진행해
     /// 데이터를 쌓을 때(사용자 "니가 추천한거 대로 눌러서 데이터 쌓아봐"). 10초 넘은 파일은 버린다.
@@ -1104,8 +1127,48 @@ internal sealed class ScoreOverlay
     }
 
     private float _autoFileAt;
+    private float _runsFileAt;
+
+    /// <summary>판 이어 하기 중이면 "2/5판"(진행 단추에 보인다).</summary>
+    public string RunsText { get; set; } = "";
+
+    /// <summary>앱의 시작 버튼이 쓴 판 수(run-request.txt, 0 = 멈춤, 없으면 null). 게임이 켜지는 동안 기다릴 수 있게 5분까지 받는다.</summary>
+    public int? TakeRunsRequest()
+    {
+        if (Time.unscaledTime < _runsFileAt)
+            return null;
+        _runsFileAt = Time.unscaledTime + 0.5f;
+        try
+        {
+            var path = Path.Combine(Path.GetDirectoryName(_comboRequestPath)!, "run-request.txt");
+            if (!File.Exists(path))
+                return null;
+            var fresh = (DateTime.UtcNow - File.GetLastWriteTimeUtc(path)).TotalSeconds < 300;
+            var text = File.ReadAllText(path).Trim();
+            File.Delete(path);
+            return fresh && int.TryParse(text, out var n) ? Mathf.Clamp(n, 0, 99) : (int?)null;
+        }
+        catch (IOException)
+        {
+            return null; // 쓰는 중이면 다음에.
+        }
+    }
+
+    public bool WriteRunsStatus(string text)
+    {
+        try
+        {
+            File.WriteAllText(Path.Combine(Path.GetDirectoryName(_comboRequestPath)!, "run-status.txt"), text);
+            return true;
+        }
+        catch (IOException)
+        {
+            return false; // 앱이 읽는 중이면 다음에.
+        }
+    }
 
     private bool _autoRequest;
+#endif
     private bool _recommendRequest;
 
     /// <summary>"추천 1번" 버튼: N 키와 같게 추천 1순위 하나만 실행(사용자 "N 추천도 마우스로 클릭할 수 있게").</summary>
@@ -1116,6 +1179,7 @@ internal sealed class ScoreOverlay
         return r;
     }
 
+#if AUTOPLAY
     /// <summary>K 키 · 버튼: 추천 진행 시작(진행 중이면 멈춤).</summary>
     public void RequestAuto() => _autoRequest = true;
 
@@ -1135,6 +1199,7 @@ internal sealed class ScoreOverlay
         _autoRequest = false;
         return r;
     }
+#endif
 
     private const string AutoKey = "auto-button";
     private const string RecommendKey = "recommend-button";
@@ -1151,25 +1216,29 @@ internal sealed class ScoreOverlay
         if (MenuHotkey.PlayButton != null || (_panels.Count == 0 && _badges.Count == 0 && AutoSteps == 0))
             return; // 메인 메뉴에서는 게임 단추를 가린다.
         EnsureStyles();
+        var style = new GUIStyle(_title!) { alignment = TextAnchor.MiddleCenter, wordWrap = false };
+        var autoDefault = new Vector2(Screen.width * 0.5f, Screen.height * 0.07f);
+#if AUTOPLAY
         var key = HotkeysEnabled ? KeyLabel("auto", "K") : "";
         if (HotkeysEnabled && AutoSteps > 0 && KeyLabel("autostop", "S") is { Length: > 0 } stopKey)
-            key = stopKey + " 멈춤";
+            key = stopKey + Lang.T(" 멈춤");
         var text = AutoSteps > 0
-            ? $"■ 진행 중 {AutoTotal + 1 - AutoSteps}/{AutoTotal}" + (key.Length > 0 ? $" [{key}]" : "")
-            : $"▶ 추천 진행 ×{AutoStepCount}" + (key.Length > 0 ? $" [{key}]" : "");
-        var style = new GUIStyle(_title!) { alignment = TextAnchor.MiddleCenter, wordWrap = false };
+            ? (RunsText.Length > 0 ? Lang.F($"■ {RunsText} 진행 중") : Lang.F($"■ 진행 중 {AutoTotal + 1 - AutoSteps}/{AutoTotal}")) + (key.Length > 0 ? $" [{key}]" : "")
+            : Lang.F($"▶ 추천 진행 ×{AutoStepCount}") + (key.Length > 0 ? $" [{key}]" : "");
         var size = style.CalcSize(new GUIContent(text));
         float w = size.x + 20, h = size.y + 12;
-        var autoDefault = new Vector2(Screen.width * 0.5f - w / 2, Screen.height * 0.07f);
+        autoDefault.x -= w / 2;
         DragButton(AutoKey, autoDefault, w, h, text, style,
             AutoSteps > 0 ? new Color(0.85f, 0.55f, 0.1f) : new Color(0.14f, 0.6f, 0.25f), () => _autoRequest = true);
         if (AutoSteps > 0)
             return;
+#endif
         var nKey = HotkeysEnabled ? KeyLabel("recommend", "N") : "";
-        var nText = "▶ 추천 1번" + (nKey.Length > 0 ? $" [{nKey}]" : "");
-        var nw = style.CalcSize(new GUIContent(nText)).x + 20;
+        var nText = Lang.T("▶ 추천 1번") + (nKey.Length > 0 ? $" [{nKey}]" : "");
+        var nSize = style.CalcSize(new GUIContent(nText));
+        var nw = nSize.x + 20;
         // 처음 자리: 진행 버튼 처음 자리의 왼쪽.
-        DragButton(RecommendKey, new Vector2(Mathf.Max(0, autoDefault.x - nw - 6), autoDefault.y), nw, h, nText, style,
+        DragButton(RecommendKey, new Vector2(Mathf.Max(0, autoDefault.x - nw - 6), autoDefault.y), nw, nSize.y + 12, nText, style,
             new Color(0.12f, 0.45f, 0.75f), () => _recommendRequest = true);
     }
 
@@ -1203,7 +1272,7 @@ internal sealed class ScoreOverlay
         }
         catch (IOException ex)
         {
-            _warn("조합 계산 요청 실패: " + ex.Message);
+            _warn(Lang.T("조합 계산 요청 실패: ") + ex.Message);
         }
     }
 
@@ -1219,7 +1288,7 @@ internal sealed class ScoreOverlay
         }
         catch (IOException ex)
         {
-            _warn("조합 고르기 실패: " + ex.Message);
+            _warn(Lang.T("조합 고르기 실패: ") + ex.Message);
         }
     }
 
@@ -1231,18 +1300,18 @@ internal sealed class ScoreOverlay
         EnsureStyles();
         var style = new GUIStyle(_title!) { alignment = TextAnchor.MiddleCenter, wordWrap = false };
         var at = new Vector2(Screen.width * 0.99f, Screen.height * 0.955f);
-        foreach (var (command, key, name) in new[] { (RunMenu.Command.Quit, "quit", "게임 종료"), (RunMenu.Command.Concede, "concede", "항복") })
+        foreach (var (command, key, name) in new[] { (RunMenu.Command.Quit, "quit", Lang.T("게임 종료")), (RunMenu.Command.Concede, "concede", Lang.T("항복")) })
         {
             var armed = menu.Armed == command;
             var blocked = command == RunMenu.Command.Concede && !menu.CanConcede;
             var hotkey = HotkeysEnabled ? KeyLabel(key, "") : "";
-            var text = armed ? $"한 번 더 누르면 {name}" : name + (hotkey.Length > 0 ? $" [{hotkey}]" : "");
+            var text = armed ? Lang.F($"한 번 더 누르면 {name}") : name + (hotkey.Length > 0 ? $" [{hotkey}]" : "");
             var size = style.CalcSize(new GUIContent(text));
             float w = size.x + 20, h = size.y + 12;
             DragButton(key + "-button", new Vector2(at.x - w, at.y), w, h, text, style,
                 armed ? new Color(0.9f, 0.2f, 0.2f) : blocked ? new Color(0.35f, 0.35f, 0.35f) : new Color(0.5f, 0.25f, 0.25f), () => menu.Press(command));
             // 확인 글로 넓어져도 옆 단추가 밀리지 않게 평소 폭으로 자리를 잡는다.
-            at.x -= style.CalcSize(new GUIContent("한 번 더 누르면 " + name)).x + 26;
+            at.x -= style.CalcSize(new GUIContent(Lang.T("한 번 더 누르면 ") + name)).x + 26;
         }
     }
 
@@ -1260,16 +1329,16 @@ internal sealed class ScoreOverlay
         var asked = _comboAskedAt >= 0;
         var running = ComboRunning;
         var comboKey = HotkeysEnabled ? KeyLabel("combo", "C") : "";
-        var text = running ? "조합 계산 중…" : "◆ 조합 계산" + (comboKey.Length > 0 ? $" [{comboKey}]" : "");
+        var text = running ? Lang.T("조합 계산 중…") : Lang.T("◆ 조합 계산") + (comboKey.Length > 0 ? $" [{comboKey}]" : "");
         if (!running && asked)
-            text += "\n앱이 응답하지 않음(도우미 앱을 켜 주세요)";
+            text += Lang.T("\n앱이 응답하지 않음(도우미 앱을 켜 주세요)");
         else if (!running && _comboText.Length > 0)
         {
             var arrangeKey = HotkeysEnabled ? KeyLabel("arrange", "M") : "";
             text += "\n" + _comboText.Replace(" · ", "\n") +
                     (_comboPicks.Count == 0 ? "" : _comboPicked > 0
-                        ? $"\n추천 {_comboPicked} 고름 → 추천대로 배치" + (arrangeKey.Length > 0 ? $" [{arrangeKey}]" : "")
-                        : "\n아래에서 고르세요");
+                        ? Lang.F($"\n추천 {_comboPicked} 고름 → 추천대로 배치") + (arrangeKey.Length > 0 ? $" [{arrangeKey}]" : "")
+                        : Lang.T("\n아래에서 고르세요"));
         }
         var style = new GUIStyle(_title!) { alignment = TextAnchor.MiddleCenter, wordWrap = false };
         var size = style.CalcSize(new GUIContent(text));
@@ -1284,7 +1353,7 @@ internal sealed class ScoreOverlay
             ? new Vector2(Mathf.Clamp(moved.x, 0, Screen.width - w), Mathf.Clamp(moved.y, 0, Screen.height - h))
             : new Vector2(Screen.width * 0.6f, Screen.height * 0.07f);
         var pickStyle = new GUIStyle(style) { alignment = TextAnchor.MiddleLeft, padding = new RectOffset(8, 8, 4, 4) };
-        var labels = _comboPicks.Select((p, i) => (_comboPicked == i + 1 ? "✔ " : "") + $"추천 {i + 1}{PickKey(i + 1)}\n" + p).ToList();
+        var labels = _comboPicks.Select((p, i) => (_comboPicked == i + 1 ? "✔ " : "") + Lang.F($"추천 {i + 1}{PickKey(i + 1)}\n") + p).ToList();
         var sizes = labels.Select(l => pickStyle.CalcSize(new GUIContent(l))).ToList();
         var total = sizes.Sum(s => s.y + 10);
         var y = at.y + h + 4;
@@ -1395,7 +1464,7 @@ internal sealed class ScoreOverlay
             return;
         EnsureStyles();
         var key = HotkeysEnabled ? KeyLabel("arrange", "M") : "";
-        var text = Arranging ? "배치 중…" : "⇄ 추천대로\n배치" + (key.Length > 0 ? $" [{key}]" : "");
+        var text = Arranging ? Lang.T("배치 중…") : Lang.T("⇄ 추천대로\n배치") + (key.Length > 0 ? $" [{key}]" : "");
         var style = new GUIStyle(_title!) { alignment = TextAnchor.MiddleCenter, wordWrap = false };
         var size = style.CalcSize(new GUIContent(text));
         float w = size.x + 20, h = size.y + 14;
@@ -1455,6 +1524,22 @@ internal sealed class ScoreOverlay
         GUI.Label(box, text, style);
     }
 
+    /// <summary>첫 화면의 "선택한 캐릭터" 두 줄: 영웅 변경 · 수집품 버튼 아래. 첫 화면에서는 창 제목 글자가 안 나와 직접 그린다.</summary>
+    private void DrawHeroPick(Panel panel)
+    {
+        if (Event.current.type != EventType.Repaint)
+            return;
+        var head = new GUIContent(panel.Title);
+        var body = new GUIContent(panel.Body);
+        var headSize = _title!.CalcSize(head);
+        var bodySize = panel.Body.Length > 0 ? _summary!.CalcSize(body) : Vector2.zero;
+        var box = new Rect(Screen.width * 0.021f, Screen.height * 0.395f, Mathf.Max(headSize.x, bodySize.x) + 20, headSize.y + bodySize.y + 14);
+        Fill(box, new Color(0.06f, 0.06f, 0.08f, 0.85f));
+        GUI.Label(new Rect(box.x + 10, box.y + 6, headSize.x, headSize.y), head, _title);
+        if (bodySize.y > 0)
+            GUI.Label(new Rect(box.x + 10, box.y + 8 + headSize.y, bodySize.x, bodySize.y), body, _summary);
+    }
+
     private void DrawPanels()
     {
         // 창 배경 불투명도가 바뀌면 배경 텍스처를 다시 만든다.
@@ -1469,6 +1554,11 @@ internal sealed class ScoreOverlay
         for (var i = 0; i < _panels.Count; i++)
         {
             var panel = _panels[i];
+            if (panel.Key == "hero")
+            {
+                DrawHeroPick(panel);
+                continue;
+            }
             if (!_layout.TryGetValue(panel.Key, out var rect))
                 rect = DefaultRect(panel.Key, i);
             // 배치 창은 그림 크기 설정만큼 넓힌다(화면 밖으로 나가면 안쪽으로 당긴다).
@@ -1530,7 +1620,7 @@ internal sealed class ScoreOverlay
             var title = panel.Title;
             // 제목 글자가 없는 창(배치)도 접으면 무슨 창인지 보이게.
             if (title.Length == 0 && _collapsed.Contains(panel.Key))
-                title = panel.Key == "placement" ? "배치 추천" : panel.Key;
+                title = panel.Key == "placement" ? Lang.T("배치 추천") : panel.Key;
             var style = _window!;
             if (Bare(panel))
             {
@@ -1665,12 +1755,12 @@ internal sealed class ScoreOverlay
             var bh = BoardHeight(_boardInner);
             var boardRect = new Rect(x, area.y + label, _boardInner, bh);
             DrawBoard(boardRect, cards);
-            BoardTag(boardRect, title, title == "지금" ? new Color(0.62f, 0.65f, 0.68f) : new Color(1f, 0.71f, 0.33f));
+            BoardTag(boardRect, title, title == Lang.T("지금") ? new Color(0.62f, 0.65f, 0.68f) : new Color(1f, 0.71f, 0.33f));
             DrawStats(new Rect(x, area.y + label + bh + 4, _boardInner, StatsHeight(_boardInner, stats)), stats);
         }
-        Column(area.x, "지금", _boardNow, _boardStatsNow);
+        Column(area.x, Lang.T("지금"), _boardNow, _boardStatsNow);
         var x1 = area.x + _boardInner + 10;
-        Column(x1, "추천", _board, _boardStats);
+        Column(x1, Lang.T("추천"), _board, _boardStats);
         var x2 = x1 + _boardInner + 10;
         DrawCurves(new Rect(x2, area.y, Mathf.Max(60f, area.xMax - x2), height));
     }
@@ -1815,19 +1905,19 @@ internal sealed class ScoreOverlay
         if (panel.Body.Length > 0 && !collapsed)
         {
             var shown = _expanded.Contains(panel.Key);
-            items.Add((shown ? "설명 접기" : "설명 보기", () =>
+            items.Add((shown ? Lang.T("설명 접기") : Lang.T("설명 보기"), () =>
             {
                 if (!_expanded.Remove(panel.Key))
                     _expanded.Add(panel.Key);
             }));
         }
         if (panel.Key is "placement" or "options" && _copy.Length > 0)
-            items.Add(("보고서 복사", () =>
+            items.Add((Lang.T("보고서 복사"), () =>
             {
                 GUIUtility.systemCopyBuffer = _copy;
                 _copiedAt = Time.realtimeSinceStartup;
             }));
-        items.Add((collapsed ? "창 펼치기" : "창 접기", () =>
+        items.Add((collapsed ? Lang.T("창 펼치기") : Lang.T("창 접기"), () =>
         {
             if (!_collapsed.Remove(panel.Key))
                 _collapsed.Add(panel.Key);
@@ -1864,11 +1954,11 @@ internal sealed class ScoreOverlay
                 var hover = r.Contains(Event.current.mousePosition);
                 if (hover && Event.current.type == EventType.Repaint)
                     Fill(r, new Color(0.2f, 0.35f, 0.6f, 0.9f));
-                var label = items[k].Label == "보고서 복사" && Time.realtimeSinceStartup - _copiedAt < 1.5f ? "복사됨 ✓" : items[k].Label;
+                var label = items[k].Label == Lang.T("보고서 복사") && Time.realtimeSinceStartup - _copiedAt < 1.5f ? Lang.T("복사됨 ✓") : items[k].Label;
                 if (GUI.Button(r, $"<color={(hover ? "#FFFFFF" : "#C9D1D9")}>{label}</color>", style))
                 {
                     items[k].Act();
-                    if (items[k].Label != "보고서 복사")
+                    if (items[k].Label != Lang.T("보고서 복사"))
                         _menuKey = null;
                 }
             }
@@ -1911,12 +2001,12 @@ internal sealed class ScoreOverlay
             // (사용자 "뭐 계산중인지 나오게, 누르면 어떤 항목인지도").
             var more = _busyDetail.Length > 0 ? (_busyOpen ? " ▴" : " ▾") : "";
             var hover = _busyDetail.Length > 0 && labelRect.Contains(Event.current.mousePosition);
-            label = $"<color=#E3B341>계산 중</color>{(_busyHead.Length > 0 ? $" <color={(hover ? "#FFFFFF" : "#C9D1D9")}>· {_busyHead}{more}</color>" : "")}";
+            label = Lang.F($"<color=#E3B341>계산 중</color>{(_busyHead.Length > 0 ? $" <color={(hover ? "#FFFFFF" : "#C9D1D9")}>· {_busyHead}{more}</color>" : "")}");
             if (_busyDetail.Length > 0 && GUI.Button(labelRect, GUIContent.none, GUIStyle.none))
                 _busyOpen = !_busyOpen;
         }
         else
-            label = "<color=#AAAAAA>2초 뒤 계산</color>";
+            label = Lang.T("<color=#AAAAAA>2초 뒤 계산</color>");
         if (Event.current.type != EventType.Repaint)
             return;
         if (_busy == "sim")
@@ -1986,7 +2076,7 @@ internal sealed class ScoreOverlay
             var nowRow = GUILayoutUtility.GetRect(10, BoardHeight(_boardInner), GUILayout.ExpandWidth(true));
             var nowRect = new Rect(nowRow.x, nowRow.y, _boardInner, nowRow.height);
             DrawBoard(nowRect, _boardNow);
-            BoardTag(nowRect, "지금", new Color(0.62f, 0.65f, 0.68f));
+            BoardTag(nowRect, Lang.T("지금"), new Color(0.62f, 0.65f, 0.68f));
             DrawStats(GUILayoutUtility.GetRect(w, StatsHeight(w, _boardStatsNow), GUILayout.ExpandWidth(true)), _boardStatsNow);
             GUILayout.Space(4);
         }
@@ -1996,7 +2086,7 @@ internal sealed class ScoreOverlay
             var boardRect = new Rect(row.x, row.y, _boardInner, BoardHeight(_boardInner));
             DrawBoard(boardRect);
             if (Compare)
-                BoardTag(boardRect, "추천", new Color(1f, 0.71f, 0.33f));
+                BoardTag(boardRect, Lang.T("추천"), new Color(1f, 0.71f, 0.33f));
             if (SideCurves)
             {
                 // 그림 | 누적 피해 그래프 | 30초 내역(피해 · 화상 …) 한 줄(사용자 "피해도 그래프 오른쪽으로").
@@ -2050,7 +2140,7 @@ internal sealed class ScoreOverlay
         var open = _expanded.Contains(panel.Key) || (panel.Key == "placement" && _board.Count == 0);
         if (panel.Key == "sell" && (_sellPlan.Count == 2 || Selling))
         {
-            var label = Selling ? "진행 중…" : SellButtonText;
+            var label = Selling ? Lang.T("진행 중…") : SellButtonText;
             var bw = _window!.CalcSize(new GUIContent(SellButtonText)).x + 8;
             // 제목 오른쪽(사용자 "실행버튼이 타이틀 오른쪽에 나오게"). 왼쪽에 두고 빈칸으로 밀었더니 제목을 덮었다.
             var bx = Mathf.Min(_window.CalcSize(new GUIContent(panel.Title)).x + 10, size.x - TitleIconsWidth(panel) - bw - 4);
@@ -2424,7 +2514,7 @@ internal sealed class ScoreOverlay
     /// 상점 아이템이면 산다(사용자 "여기도 1, 2, 3 눌러서 사고 싶은거 사게"), 스킬이면 고르고, 조우면 들어간다.
     /// </summary>
     /// <summary>추천 배치에 "↓ 보관함으로" 내릴 카드가 있는지(N 으로 보관함을 열지 정할 때).</summary>
-    public bool WantsStorage => _badges.Any(b => b.Rank.Contains("보관함"));
+    public bool WantsStorage => _badges.Any(b => b.Rank.Contains(Lang.T("보관함")));
 
     /// <summary>자리가 없을 때 먼저 팔 내 아이템(InstanceId, 앱이 정한 순서: 보관함 · 값 낮은 것부터).</summary>
     public List<string> SellOrder { get; private set; } = new();
@@ -2434,6 +2524,9 @@ internal sealed class ScoreOverlay
 
     /// <summary>자리를 내려고 파는 것들의 보관 가치 합이 넘으면 안 되는 값(새로 받을 것의 점수).</summary>
     public double RoomBudget { get; private set; }
+
+    /// <summary>1순위를 놓을 자리가 없을 때 대신 고를 것과 그 점수(지금 골드로 되는 것만).</summary>
+    public Dictionary<string, double> Fallbacks { get; private set; } = new();
 
     /// <summary>골드가 모자란 1순위의 id, 그다음 사기 전에 팔 보관함 물건들(없으면 빈 목록).</summary>
     public List<string> FundOrder { get; private set; } = new();
@@ -2492,9 +2585,10 @@ internal sealed class ScoreOverlay
             // 받침대 명령은 게임 화면을 거치지 않고 바로 서버로 간다: 응답 대기 · 연출 중이면 보내지 않고, 같은 받침대에는 한 번만.
             // (두 번째가 레벨업 화면에서 들어가 "Invalid action 'CommitToPedestal' attempted in state 'LevelUp'" 이 났다.)
             var run = TheBazaar.Data.Run;
-            var turn = $"{run?.Day}|{run?.Hour}";
+            // 레벨업 보상으로 같은 시각에 받침대가 이어 나오기도 한다: 조우까지 보고 가린다(12-26 14:16 둘째 받침대를 같은 것으로 보고 멈췄다).
+            var turn = $"{run?.Day}|{run?.Hour}|{TheBazaar.Data.CurrentState?.CurrentEncounterId}";
             if (TheBazaar.AppState.IsWaitingForServerResponse || global::BoardManager.Instance is not { AllowInteraction: true } ||
-                (turn == _pedestalTurn && Time.unscaledTime - _pedestalSentAt < 30f))
+                Time.unscaledTime - _pedestalSentAt < (turn == _pedestalTurn ? 30f : 12f))
                 return false;
             _pedestalTurn = turn;
             _pedestalSentAt = Time.unscaledTime;
@@ -2611,16 +2705,16 @@ internal sealed class ScoreOverlay
         else if (_exitButton != null && _exitButton.isActiveAndEnabled && s_exitCanInteract?.Invoke(_exitButton, null) is true)
         {
             if (ExitBest)
-                KeyChip(RendererRect(camera, _exitButton), $"{JoinKeys(KeyLabel("recommend", "N"), KeyLabel("exit", "D"))} 나가기 추천", recommended: true);
+                KeyChip(RendererRect(camera, _exitButton), Lang.F($"{JoinKeys(KeyLabel("recommend", "N"), KeyLabel("exit", "D"))} 나가기 추천"), recommended: true);
             else
                 KeyChip(RendererRect(camera, _exitButton), KeyLabel("exit", "D"));
         }
         if (_rerollButton != null && _rerollButton.isActiveAndEnabled)
         {
             if (RerollBest.Length > 0)
-                KeyChip(RendererRect(camera, _rerollButton), $"{JoinKeys(KeyLabel("recommend", "N"), KeyLabel("reroll", "F"))} 리롤 추천 {RerollBest}", recommended: true);
+                KeyChip(RendererRect(camera, _rerollButton), Lang.F($"{JoinKeys(KeyLabel("recommend", "N"), KeyLabel("reroll", "F"))} 리롤 추천 {RerollBest}"), recommended: true);
             else
-                KeyChip(RendererRect(camera, _rerollButton), _rerollNo.Length > 0 ? "리롤 불가: " + _rerollNo : KeyLabel("reroll", "F"));
+                KeyChip(RendererRect(camera, _rerollButton), _rerollNo.Length > 0 ? Lang.T("리롤 불가: ") + _rerollNo : KeyLabel("reroll", "F"));
         }
         var state = TheBazaar.Data.CurrentState?.StateName;
         var storage = global::BoardManager.Instance?.activeStorageToy;

@@ -37,11 +37,26 @@ internal sealed class MenuHotkey
         try
         {
             // 오버레이 "추천대로 배치" 버튼으로 시작한 자리 옮기기는 키 설정과 상관없이 이어 간다.
+            // 단축키를 꺼도 판 이어 하기가 메뉴를 알아야 해서 맨 먼저.
+            // 메인 메뉴 찾기는 0.5초마다(매 프레임 FindObjectOfType 는 무겁다).
+            if (Time.unscaledTime >= _menuFindAt)
+            {
+                _menuFindAt = Time.unscaledTime + 0.5f;
+                _mainMenu = Resolve() ? UnityEngine.Object.FindObjectOfType(_viewType!) as Component : null;
+            }
+            var mainMenu = _mainMenu;
+            if (mainMenu == null || !mainMenu.gameObject.activeInHierarchy)
+                mainMenu = null;
+            // 메인 메뉴: 재개 키(Q · D) 또는 추천 키(N) = 재개(사용자 "여기도 n 누르면 재개").
+            PlayButton = mainMenu is not null && _playField!.GetValue(mainMenu) is Button play && play.gameObject.activeInHierarchy ? play : null;
             QueueTick();
             ArrangeTick();
             SellTick();
             RoomSelectTick();
             AutoTick();
+#if AUTOPLAY
+            RunsTick(mainMenu);
+#endif
             var keyboard = Keyboard.current;
             if (keyboard is null || _overlay is { HotkeysEnabled: false })
                 return;
@@ -66,17 +81,6 @@ internal sealed class MenuHotkey
                 _pendingAt = Time.unscaledTime;
                 return;
             }
-            // 메인 메뉴 찾기는 0.5초마다(매 프레임 FindObjectOfType 는 무겁다).
-            if (Time.unscaledTime >= _menuFindAt)
-            {
-                _menuFindAt = Time.unscaledTime + 0.5f;
-                _mainMenu = Resolve() ? UnityEngine.Object.FindObjectOfType(_viewType!) as Component : null;
-            }
-            var mainMenu = _mainMenu;
-            if (mainMenu == null || !mainMenu.gameObject.activeInHierarchy)
-                mainMenu = null;
-            // 메인 메뉴: 재개 키(Q · D) 또는 추천 키(N) = 재개(사용자 "여기도 n 누르면 재개").
-            PlayButton = mainMenu is not null && _playField!.GetValue(mainMenu) is Button play && play.gameObject.activeInHierarchy ? play : null;
             if (mainMenu is not null)
             {
                 // 게임을 켰을 때 하던 런이 있으면(버튼이 "재개") 한 번 자동으로 누른다(사용자 "게임 실행했을 때 이전 게임 플레이 중이면 재개 자동으로").
@@ -95,6 +99,13 @@ internal sealed class MenuHotkey
                         }
                     }
                 }
+#if AUTOPLAY
+                if (Pressed(keyboard, "autostop"))
+                {
+                    _runs.Stop("단축키로 멈춤");
+                    return;
+                }
+#endif
                 if (Pressed(keyboard, "resume") || Pressed(keyboard, "recommend"))
                     PressPlay(mainMenu);
                 return;
@@ -108,6 +119,7 @@ internal sealed class MenuHotkey
                 FollowRecommendation(auto: false);
                 return;
             }
+#if AUTOPLAY
             // S: 이어서 진행하는 중이면 멈추기만(사용자 "자동 진행중에 멈추는 단축키 추가 s").
             if (Pressed(keyboard, "autostop"))
             {
@@ -121,6 +133,7 @@ internal sealed class MenuHotkey
                 _overlay?.RequestAuto();
                 return;
             }
+#endif
             for (var i = 0; i < 10; i++)
             {
                 if (Pressed(keyboard, $"choice{i + 1}"))
@@ -150,6 +163,13 @@ internal sealed class MenuHotkey
             if (Pressed(keyboard, "arrange"))
             {
                 _overlay?.RequestArrange();
+                return;
+            }
+            // V: 팔기 추천 실행(창의 버튼과 같음, 사용자 "팔기 추천 실행도 단축키 달아줘").
+            if (Pressed(keyboard, "sell"))
+            {
+                if (_overlay is { Selling: false, SellPlanKey.Length: > 0 } && !TheBazaar.Data.IsInCombat)
+                    _overlay.RequestSell();
                 return;
             }
             // C: 조합 계산, Z · X: 나온 추천 1 · 2 고르기(사용자 "조합계산도 단축키 지정할 수 있게").
@@ -244,9 +264,9 @@ internal sealed class MenuHotkey
             return true;
         }
         // 자동 진행: 고르기 전에 추천 배치부터(같은 추천은 한 번만). 예전엔 고를 것이 늘 먼저라 추천 배치를 두고 옛 배치로 싸웠다.
-        if (auto && _overlay is { CanArrange: true, Arranging: false } && _overlay.ArrangeOrderKey != _autoArranged && MayArrange())
+        if (auto && _overlay is { CanArrange: true, Arranging: false } && ArrangeTurn() is var turnKey && turnKey != _autoArranged && MayArrange())
         {
-            _autoArranged = _overlay.ArrangeOrderKey;
+            _autoArranged = turnKey;
             _overlay.RequestArrange();
             return true;
         }
@@ -256,7 +276,7 @@ internal sealed class MenuHotkey
             TheBazaar.Data.Run?.Player?.Stash is { } stashNow && Ordered(stashNow).Any(c => c.InstanceId.Value == raise))
         {
             if (TheBazaar.Data.IsStorageOpen)
-                return Time.unscaledTime - _stashOpenedAt > 1f && SelectWithRoom(1, auto);
+                return Time.unscaledTime - _stashOpenedAt > 1f && SelectBest(auto);
             var turn = $"{TheBazaar.Data.Run?.Day}|{TheBazaar.Data.Run?.Hour}";
             if (turn != _pedestalStashTurn)
                 (_pedestalStashTurn, _pedestalStashOpens) = (turn, 0);
@@ -280,7 +300,7 @@ internal sealed class MenuHotkey
         // 나가기 단추가 아직 안 눌리는 때면 기다린다(예전엔 그대로 내려가 살 만하지 않은 1순위를 샀다).
         if (_overlay is { ExitBest: true })
             return ExitEncounter();
-        if (SelectWithRoom(1, auto))
+        if (SelectBest(auto))
             return true;
         if (auto && _overlay is { CanArrange: true, Arranging: false } && MayArrange())
         {
@@ -294,6 +314,34 @@ internal sealed class MenuHotkey
             return true;
         }
         return false;
+    }
+
+    /// <summary>1순위를 고르고, 추천을 따른 것이라고 남긴다(직접 고른 것과 구분).</summary>
+    private bool SelectBest(bool auto)
+    {
+        _takenRank = 1;
+        if (!SelectWithRoom(1, auto))
+            return false;
+        // 1순위를 놓을 자리가 없어 다음 순위를 골랐으면 그것으로, 아무것도 못 골라 나갔으면(0) 남기지 않는다.
+        if (_takenRank > 0)
+            PickSource.Mark(_overlay?.BadgeId(_takenRank), auto);
+        return true;
+    }
+
+    private int _takenRank = 1;
+
+    /// <summary>자동 진행에서 이 순위를 놓을 자리가 끝내 없을 때: 놓을 수 있는 다음 순위를 고르고, 그것도 없으면 나간다.</summary>
+    private bool NextOrExit(int rank)
+    {
+        for (var next = rank + 1; next <= 10; next++)
+            if (_overlay?.BadgeId(next) is { } id && _overlay.Fallbacks.ContainsKey(id))
+            {
+                _warn($"추천 진행: {rank}순위를 놓을 자리가 없어 {next}순위 {id}");
+                _takenRank = next;
+                return SelectWithRoom(next, auto: true);
+            }
+        _takenRank = 0;
+        return ExitEncounter();
     }
 
     /// <summary>배치 · 팔기가 끝나지 않았거나 서버 응답을 기다리는 중: 이때 고르면 명령이 버려지거나, 덜 옮긴 옛 배치로 전투에 들어간다.</summary>
@@ -372,9 +420,23 @@ internal sealed class MenuHotkey
             _roomShiftSize = 0;
             // 골드는 채워도 자리가 안 나면 자리까지 나게 더 판다: 15판 6일차에 1골드 모자란 비밀의 책(5점)을 자리가 없어 두 번 두고 나갔다.
             if (auto && !offered.Fuses && FreeSpot(board, offered.Size) < 0 && toSell.All(inStash.ContainsKey))
-                toSell = RoomPlan.WithRoom(SocketIds(stash), Unlocked(stash), offered.Size, toSell, SaleCosts(auto), _overlay.RoomBudget) ?? toSell;
+            {
+                var (cells, open, costsNow) = (SocketIds(stash), Unlocked(stash), SaleCosts(auto));
+                if (RoomPlan.WithRoom(cells, open, offered.Size, toSell, costsNow, _overlay.RoomBudget) is { } joined)
+                    toSell = joined;
+                // 팔 것이 핵심 카드 사이에 흩어져 있으면 팔고 몰아서 낸다: 22판 8일차에 다섯 칸어치를 팔 수 있는데도
+                // 이어진 세 칸이 없다며 무스의 지팡이(24.7점)를 두고 나갔다.
+                else if (RoomPlan.WithLooseRoom(cells, open, offered.Size, toSell, costsNow, _overlay.RoomBudget) is { } loose)
+                {
+                    toSell = loose;
+                    _roomShiftStash = true;
+                    _roomShiftSize = offered.Size;
+                    _roomShiftLast = "";
+                    _roomShifts = 0;
+                }
+            }
             if (toSell.All(inStash.ContainsKey) &&
-                (offered.Fuses || FreeSpot(board, offered.Size) >= 0 || RoomPlan.Fits(SocketIds(stash), Unlocked(stash), offered.Size, toSell)))
+                (_roomShiftSize > 0 || offered.Fuses || FreeSpot(board, offered.Size) >= 0 || RoomPlan.Fits(SocketIds(stash), Unlocked(stash), offered.Size, toSell)))
             {
                 _warn($"팔아서 사기: {string.Join(", ", toSell)} 팔고 {offered.Id} 사기");
                 state.SellCardCommand(inStash[toSell[0]]);
@@ -387,8 +449,8 @@ internal sealed class MenuHotkey
             }
             if (auto)
             {
-                _warn($"추천 진행: {offered.Id} 팔아서 살 자리가 없어 나가기");
-                return ExitEncounter();
+                _warn($"추천 진행: {offered.Id} 팔아서 살 자리가 없음");
+                return NextOrExit(rank);
             }
         }
         if (player is null || state == null || board is null || offered.Fuses ||
@@ -401,6 +463,13 @@ internal sealed class MenuHotkey
         // 여러 개를 팔아야 할 수도 있다: 한 칸짜리로 꽉 찬 보관함에 두 칸짜리를 받을 때. 보관함 · 보드 중 값이 덜 드는 쪽.
         var costs = SaleCosts(auto);
         var budget = auto ? _overlay.RoomBudget : 0;
+        if (auto && rank > 1)
+        {
+            // 다음 순위는 제 점수까지만 판다. 보드에서 밀려날 것의 값은 1순위를 샀을 때 이야기라 쓰지 않는다.
+            budget = _overlay.Fallbacks.TryGetValue(offered.Id, out var worth) ? worth : 0;
+            foreach (var id in Ordered(player.Hand).Select(c => c.InstanceId.Value).Where(id => !_overlay.SellOrder.Contains(id)))
+                costs.Remove(id);
+        }
         var plan = new[] { stash, board }.Where(c => c is not null)
             .Select(c => RoomPlan.Cheapest(SocketIds(c!), Unlocked(c!), offered.Size, costs, budget))
             .Where(x => x is { Sell.Count: > 0 }).OrderBy(x => x!.Value.Cost).ThenBy(x => x!.Value.Sell.Count).FirstOrDefault();
@@ -432,8 +501,8 @@ internal sealed class MenuHotkey
         // 자동 진행: 자리를 못 만들면 눌러도 거절만 되풀이되니 나간다.
         if (auto)
         {
-            _warn($"추천 진행: {offered.Id} 받을 자리를 못 만들어 나가기");
-            return ExitEncounter();
+            _warn($"추천 진행: {offered.Id} 받을 자리를 못 만듦");
+            return NextOrExit(rank);
         }
         return _overlay.SelectByRank(rank);
     }
@@ -520,6 +589,12 @@ internal sealed class MenuHotkey
     private float _autoNextAt, _autoActedAt;
     private bool _autoInRun;
     private string _autoArranged = "", _autoSold = "";
+
+    /// <summary>
+    /// 추천 배치 + 지금 보드. 추천만 견주던 때, 촉매로 바꾸느라 흐트러진 보드의 추천이 앞서 맞춘 배치와 같아서 건너뛰고
+    /// 알루델 대신 묘비석을 올린 채 싸웠다(12-25 50판 4일차 몬스터전). 되풀이는 <see cref="MayArrange"/> 가 막는다.
+    /// </summary>
+    private string ArrangeTurn() => $"{_overlay?.ArrangeOrderKey}<{(TheBazaar.Data.Run?.Player?.Hand is { } hand ? string.Join("|", Ordered(hand).Select(c => c.InstanceId.Value)) : "")}";
     private float _sellPendingUntil = -1f;
     private float _busyUntil = -1f;
     private string _emptyExit = "";
@@ -538,16 +613,19 @@ internal sealed class MenuHotkey
     {
         if (_overlay is null)
             return;
+        PickSource.AutoOn = _overlay.AutoSteps > 0;
         // 오버레이 "추천 1번" 버튼 = N 키.
         if (_overlay.TakeRecommendRequest() && _overlay.AutoSteps == 0)
         {
             FollowRecommendation(auto: false);
             return;
         }
+#if AUTOPLAY
         if (_overlay.TakeAutoRequest())
         {
             if (_overlay.AutoSteps > 0)
             {
+                _warn($"추천 진행: 진행 단추 · K 키로 멈춤({_overlay.AutoTotal - _overlay.AutoSteps}/{_overlay.AutoTotal}번째)");
                 _overlay.AutoSteps = 0;
                 return;
             }
@@ -580,6 +658,10 @@ internal sealed class MenuHotkey
             _overlay.AutoSteps = 0;
             return;
         }
+        // 고를 것이 있는 화면으로 넘어갔으면 "이 빈 상점은 나갔다"를 지운다. 전에는 런이 바뀌어도 남아, 33판 1일차 1시에 다 사고 나온 상인을
+        // 36판 1일차 1시에 또 만나자 이미 나간 곳으로 보고 15초 뒤 멈췄다.
+        if (_emptyExit.Length > 0 && TheBazaar.Data.CurrentState?.SelectionSet is { Count: > 0 })
+            _emptyExit = "";
         if (Time.unscaledTime < _autoNextAt)
             return;
         // 전투(재생) 중에는 기다리기만 한다(끝나면 "계속"이 다음 번).
@@ -588,6 +670,7 @@ internal sealed class MenuHotkey
         if (Time.unscaledTime - _autoActedAt > 15f)
         {
             _warn("추천 진행: 15초 동안 진행할 게 없어 멈춤");
+            _warn(StuckReport());
             _overlay.AutoSteps = 0;
             return;
         }
@@ -613,13 +696,13 @@ internal sealed class MenuHotkey
             _autoNextAt = Time.unscaledTime + 1.5f;
             return;
         }
-        // 앱이 계산 중이면 15초 멈춤을 세지 않는다(많아야 60초): 승급 · 전투 고르기 계산이 15초를 넘겨 두 번 멈췄다(12-23).
+        // 앱이 계산 중이면 15초 멈춤을 세지 않는다(많아야 150초: 무거운 솥 덱은 75초를 넘겨 멈췄다, 12-26): 승급 · 전투 고르기 계산이 15초를 넘겨 두 번 멈췄다(12-23).
         if (!_overlay.Busy)
             _busyUntil = -1f;
         else
         {
             if (_busyUntil < 0)
-                _busyUntil = Time.unscaledTime + 60f;
+                _busyUntil = Time.unscaledTime + 150f;
             if (Time.unscaledTime < _busyUntil)
                 _autoActedAt = Time.unscaledTime;
         }
@@ -672,7 +755,8 @@ internal sealed class MenuHotkey
         if (FollowRecommendation(auto: true))
         {
             _sameTries++;
-            _overlay.AutoSteps--;
+            if (--_overlay.AutoSteps == 0)
+                _warn($"추천 진행: {_overlay.AutoTotal}번을 다 해서 멈춤");
             _autoActedAt = Time.unscaledTime;
             _autoOverlayAt = _overlay.OverlayTime;
             // 게임 애니메이션 · 상태 전송이 끝나고 앱이 다시 계산할 틈.
@@ -680,7 +764,28 @@ internal sealed class MenuHotkey
         }
         else
             _autoNextAt = Time.unscaledTime + 1f;
+#endif
     }
+
+#if AUTOPLAY
+    /// <summary>무엇을 기다리다 멈췄는지. 24판 3일차에 받침대에서 명령을 하나도 보내지 않고 멈췄는데 이유가 남아 있지 않았다.</summary>
+    private string StuckReport()
+    {
+        try
+        {
+            var board = global::BoardManager.Instance;
+            return $"멈춘 상태: 화면 {TheBazaar.AppState.CurrentState?.GetType().Name}, 서버 응답 대기 {TheBazaar.AppState.IsWaitingForServerResponse}, " +
+                   $"조작 가능 {(board != null ? board.AllowInteraction.ToString() : "보드 없음")}, 보관함 열림 {TheBazaar.Data.IsStorageOpen}, " +
+                   $"배치 중 {_arrangeTarget is not null}/{_overlay?.Arranging}, 팔기 중 {_sellTarget is not null}/{_overlay?.Selling}, 옮기기 {_moves.Count}, 자리 마련 {_roomSelectId ?? "-"}, " +
+                   $"계산 중 {_overlay?.Busy}, 받침대 대기 {_overlay?.PedestalSettling}, 계속 대기 {s_continueNotReady}, 1순위 {_overlay?.BadgeId(1) ?? "-"}, " +
+                   $"나가기 1순위 {_overlay?.ExitBest}, 리롤 1순위 {_overlay?.RerollBest}";
+        }
+        catch (Exception e)
+        {
+            return "멈춘 상태: 읽지 못함 " + e.GetType().Name;
+        }
+    }
+#endif
 
     private static bool PressReroll()
     {
@@ -707,6 +812,50 @@ internal sealed class MenuHotkey
         return null;
     }
 
+#if AUTOPLAY
+    private readonly RunLoop _runs = new();
+    private string _runsShown = "";
+
+    /// <summary>한 판에 자동 진행이 누르는 횟수의 한도(한 판은 대개 250~400번).</summary>
+    private const int RunSteps = 1000;
+
+    /// <summary>앱의 "시작" 버튼(run-request.txt)으로 받은 판 수만큼 이어서. 상태는 run-status.txt 로 앱에 알린다.</summary>
+    private void RunsTick(Component? mainMenu)
+    {
+        if (_overlay is null)
+            return;
+        var active = TheBazaar.Data.HasActiveRun;
+        if (_overlay.TakeRunsRequest() is int runs)
+        {
+            _warn(runs > 0 ? $"판 이어 하기: {runs}판 시작" : "판 이어 하기: 앱에서 멈춤");
+            if (runs == 0)
+                _overlay.StopAuto();
+            _runs.Request(runs, Time.unscaledTime, ServerErrorWatch.Count);
+        }
+        var before = _runs.Active;
+        var act = _runs.Tick(Time.unscaledTime, PlayButton != null, active, active && TheBazaar.Data.CurrentState is not null, _overlay.AutoSteps > 0,
+            TheBazaar.Data.SelectedPlayMode == BazaarGameShared.Domain.Core.Types.EPlayMode.Tournament, ServerErrorWatch.Count);
+        if (act == RunLoop.Act.PressPlay && mainMenu != null)
+        {
+            _warn($"판 이어 하기: {_runs.Done + 1}/{_runs.Total}판 시작 누름({TheBazaar.Data.SelectedPlayMode})");
+            PressPlay(mainMenu);
+        }
+        else if (act == RunLoop.Act.BeginAuto)
+        {
+            _overlay.AutoSteps = _overlay.AutoTotal = RunSteps;
+            _autoInRun = true;
+            _autoNextAt = _autoActedAt = Time.unscaledTime;
+            _autoOverlayAt = default;
+        }
+        if (before && !_runs.Active)
+            _warn("판 이어 하기: " + _runs.Note);
+        _overlay.RunsText = _runs.Active ? Lang.F($"{Math.Min(_runs.Done + 1, _runs.Total)}/{_runs.Total}판") : "";
+        var shown = $"{(_runs.Active ? 1 : 0)}\t{_runs.Done}\t{_runs.Total}\t{_runs.Note}";
+        if (shown != _runsShown && _overlay.WriteRunsStatus(shown))
+            _runsShown = shown;
+    }
+#endif
+
     private void PressPlay(Component view)
     {
         if (_playField!.GetValue(view) is not Button button || !button.gameObject.activeInHierarchy || !button.IsInteractable())
@@ -719,7 +868,7 @@ internal sealed class MenuHotkey
         ["recommend"] = new[] { "N" },
         ["choice1"] = new[] { "Q" }, ["choice2"] = new[] { "W" }, ["choice3"] = new[] { "E" }, ["choice4"] = new[] { "R" }, ["choice5"] = new[] { "T" },
         ["choice6"] = new[] { "Y" }, ["choice7"] = new[] { "U" }, ["choice8"] = new[] { "I" }, ["choice9"] = new[] { "O" }, ["choice10"] = new[] { "P" },
-        ["reroll"] = new[] { "F" }, ["exit"] = new[] { "D" }, ["storage"] = new[] { "A" }, ["arrange"] = new[] { "M" }, ["combo"] = new[] { "C" }, ["combo1"] = new[] { "Z" }, ["combo2"] = new[] { "X" }, ["auto"] = new[] { "K" }, ["autostop"] = new[] { "S" }, ["resume"] = new[] { "Q", "D" }, ["quit"] = new string[0], ["concede"] = new string[0],
+        ["reroll"] = new[] { "F" }, ["exit"] = new[] { "D" }, ["storage"] = new[] { "A" }, ["arrange"] = new[] { "M" }, ["sell"] = new[] { "V" }, ["combo"] = new[] { "C" }, ["combo1"] = new[] { "Z" }, ["combo2"] = new[] { "X" }, ["auto"] = new[] { "K" }, ["autostop"] = new[] { "S" }, ["resume"] = new[] { "Q", "D" }, ["quit"] = new string[0], ["concede"] = new string[0],
     };
     private readonly Dictionary<string, Key> _keyCache = new();
 
@@ -985,16 +1134,42 @@ internal sealed class MenuHotkey
         {
             if (player.Stash?.Container is not BazaarGameShared.Domain.Cards.SocketedContainer stash || FreeRun(stash, (int)outgoing.Size) is var free && free < 0)
             {
+                // 팔지 않고 맞바꿔서 되는 순서가 있으면 그 첫 걸음만 보내고, 반영되면 다시 본다(두 칸짜리 하나 ↔ 한 칸짜리 둘도).
+                if (player.Stash?.Container is BazaarGameShared.Domain.Cards.SocketedContainer packed &&
+                    SwapPlan.Find(SocketIds(container), Unlocked(container), SocketIds(packed), Unlocked(packed), _arrangeTarget) is { Count: > 0 } swaps &&
+                    items.Concat(stashItems).FirstOrDefault(c => c.InstanceId.Value == swaps[0].Id) is { } first)
+                {
+                    state.MoveCardCommand(first, Sockets(swaps[0].Left, (int)first.Size), swaps[0].ToBoard
+                        ? BazaarGameShared.Domain.Core.Types.EInventorySection.Hand : BazaarGameShared.Domain.Core.Types.EInventorySection.Stash);
+                    Moved();
+                    return;
+                }
                 // 보관함이 꽉 찼으면 올라올 같은 크기 아이템을 그 자리에 놓아 맞바꾼다(게임이 한 번에 바꿈, 사용자 "칸이 같은 거 하나랑 자리를 바꾸면 되는데").
                 var swapIn = stashItems.FirstOrDefault(c => !ids.Contains(c.InstanceId.Value) && _arrangeTarget.Contains(c.InstanceId.Value) && c.Size == outgoing.Size);
                 if (swapIn is null)
                 {
                     // 자동 진행: 보관 가치가 가장 낮은 자리를 비운다(한 번 배치에 세 개까지, 하나씩). 추천 배치에 들어가는 것은 팔지 않는다.
-                    if (_overlay is { AutoSteps: > 0 } && player.Stash?.Container is BazaarGameShared.Domain.Cards.SocketedContainer full &&
-                        RoomPlan.Cheapest(SocketIds(full), Unlocked(full), (int)outgoing.Size,
+                    var room = _overlay is { AutoSteps: > 0 } && player.Stash?.Container is BazaarGameShared.Domain.Cards.SocketedContainer full
+                        ? RoomPlan.Cheapest(SocketIds(full), Unlocked(full), (int)outgoing.Size,
                             SaleCosts(auto: true).Where(x => !_arrangeTarget.Contains(x.Key)).ToDictionary(x => x.Key, x => x.Value),
-                            _overlay.RoomBudget, RoomPlan.MaxSales - _arrangeSold) is { Sell.Count: > 0 } room &&
-                        stashItems.FirstOrDefault(c => c.InstanceId.Value == room.Sell[0]) is { } victim)
+                            _overlay.RoomBudget, RoomPlan.MaxSales - _arrangeSold)
+                        : null;
+                    // 보관함에서 비울 것이 없거나 더 아까우면, 어차피 보드에서 빠질 이 아이템을 판다.
+                    // 빠질 것이 여럿이면 모두 팔아도 될 때만: 하나만 팔고 막히면 보드만 약해진다.
+                    var leaving = items.Where(c => !_arrangeTarget.Contains(c.InstanceId.Value)).ToList();
+                    if (_overlay is { AutoSteps: > 0 } && _arrangeSold + leaving.Count <= RoomPlan.MaxSales &&
+                        leaving.All(c => _overlay.RoomCosts.TryGetValue("leave:" + c.InstanceId.Value, out var each) && each <= _overlay.RoomBudget) &&
+                        RoomPlan.SellLeaving(_overlay.RoomCosts.TryGetValue("leave:" + outgoing.InstanceId.Value, out var leave) ? leave : null,
+                            room?.Cost, _overlay.RoomBudget))
+                    {
+                        _arrangeSold++;
+                        state.SellCardCommand(outgoing);
+                        _warn($"추천대로 배치: 둘 자리가 없어 빠질 {outgoing.InstanceId.Value} 을 팜");
+                        Moved();
+                        return;
+                    }
+                    if (room is { Sell.Count: > 0 } chosen &&
+                        stashItems.FirstOrDefault(c => c.InstanceId.Value == chosen.Sell[0]) is { } victim)
                     {
                         _arrangeSold++;
                         state.SellCardCommand(victim);
@@ -1091,6 +1266,7 @@ internal sealed class MenuHotkey
     private float _sellNextAt, _sellDeadline;
     private string? _sellLast;
     private int _sellSteps;
+    private bool _sellRetried;
 
     /// <summary>
     /// "팔기 추천" 실행(사용자 "누르면 팔기 추천처럼 인벤토리 열어서 팔기 진행"): 보관함을 열고, 대상이 보드 맨 왼쪽이 아니면 맨 왼쪽에 끼워 넣는다
@@ -1106,6 +1282,7 @@ internal sealed class MenuHotkey
         {
             _sellTarget = request;
             _sellSteps = 0;
+            _sellRetried = false;
             _sellLast = null;
             _sellSettled = null;
             _sellNextAt = 0;
@@ -1153,7 +1330,17 @@ internal sealed class MenuHotkey
         if (signature == _sellLast)
         {
             if (Time.unscaledTime > _sellDeadline)
-                Stop("게임에 반영되지 않아 멈춤");
+            {
+                // 게임이 보관함 여닫기 · 옮기기를 가끔 무시한다. 자동 진행은 같은 팔기를 다시 부르지 않아 전리품이 남았다: 한 번만 더 해 본다.
+                if (_sellRetried)
+                    Stop("게임에 반영되지 않아 멈춤");
+                else
+                {
+                    _sellRetried = true;
+                    _sellLast = null;
+                    _warn("팔기 추천 실행: 게임에 반영되지 않아 한 번 더 시도(보관함 " + (TheBazaar.Data.IsStorageOpen ? "열림" : "닫힘") + ")");
+                }
+            }
             return;
         }
         if (_sellSteps >= 8)

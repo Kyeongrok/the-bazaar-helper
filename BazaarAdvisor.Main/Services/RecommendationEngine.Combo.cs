@@ -29,7 +29,7 @@ public sealed partial class RecommendationEngine
     public ComboResult FindStrongest(GameSnapshot snapshot, Func<string, string>? cardName = null, double budgetSeconds = 20)
     {
         if (_simulator is null)
-            return ComboResult.None("카드 데이터가 없어 계산할 수 없음", 0, false);
+            return ComboResult.None(Lang.T("카드 데이터가 없어 계산할 수 없음"), 0, false);
         var previous = (t_boardSlots, BattleSimulator.AmbientPlayer, BattleSimulator.AmbientDay, BattleSimulator.AmbientStove, BattleSimulator.PositionFreeRandom);
         AnalysisTimer.Begin();
         try
@@ -42,7 +42,7 @@ public sealed partial class RecommendationEngine
             var shifted = Shifted(snapshot, offset);
             BattleSimulator.AmbientStove = BattleSimulator.StoveSocket(shifted);
             BattleSimulator.PositionFreeRandom = true;
-            return AnalysisTimer.Measure("조합 계산", () => FindStrongestCore(shifted, _simulator, cardName ?? (n => n), budgetSeconds));
+            return AnalysisTimer.Measure(Lang.T("조합 계산"), () => FindStrongestCore(shifted, _simulator, cardName ?? (n => n), budgetSeconds));
         }
         finally
         {
@@ -65,7 +65,7 @@ public sealed partial class RecommendationEngine
                 .Select(c => new Candidate(c, c.Id ?? c.DisplayName, Width(c.Size), true, 0)))
             .ToList();
         if (all.Count == 0)
-            return ComboResult.None("보드와 보관함에 아이템이 없음", 0, true);
+            return ComboResult.None(Lang.T("보드와 보관함에 아이템이 없음"), 0, true);
 
         BattleResult Run(List<Candidate> order) => simulator.Run(order.Select(c => c.Card), snapshot.Skills);
         var current = Run(now);
@@ -90,7 +90,7 @@ public sealed partial class RecommendationEngine
                 complete = false;
                 break;
             }
-            AnalysisTimer.Note($"조합 {i:N0}/{sets.Count:N0}개");
+            AnalysisTimer.Note(Lang.F($"조합 {i:N0}/{sets.Count:N0}개"));
             var chunk = sets.Skip(i).Take(200).ToList();
             var points = BattleSimulator.Map(chunk, s => Score(Run(s)));
             scored.AddRange(chunk.Select((s, k) => (s, points[k])));
@@ -109,7 +109,7 @@ public sealed partial class RecommendationEngine
                 complete = false;
                 break;
             }
-            AnalysisTimer.Note($"순서 맞추기 {i + 1}/{finalists.Count}");
+            AnalysisTimer.Note(Lang.F($"순서 맞추기 {i + 1}/{finalists.Count}"));
             ordered.Add(ComboOrder(finalists[i], Run, Score, simulator, snapshot.Skills));
         }
 
@@ -117,12 +117,12 @@ public sealed partial class RecommendationEngine
         var better = ordered.Select(x => (x.Order, Result: Run(x.Order), x.Score))
             .Where(x => x.Result.WeightedDamage > current.WeightedDamage + 1 && x.Result.TotalDamage > current.TotalDamage + 1 && x.Result.Power > current.Power + 0.5)
             .OrderByDescending(x => x.Score).ToList();
-        var scope = complete ? $"조합 {tried:N0}개 전부 확인" : $"조합 {tried:N0}개 확인(시간 제한)";
+        var scope = complete ? Lang.F($"조합 {tried:N0}개 전부 확인") : Lang.F($"조합 {tried:N0}개 확인(시간 제한)");
         if (better.Count == 0)
-            return ComboResult.None($"더 센 조합 없음 · {scope}", tried, complete);
+            return ComboResult.None(Lang.F($"더 센 조합 없음 · {scope}"), tried, complete);
         static double Percent(double a, double b) => a <= 0 ? 100 : (b / a - 1) * 100;
-        AnalysisTimer.Note("과거 상대와 붙여 보기");
-        var nowWins = GauntletWins(simulator, snapshot, now.Select(c => c.Card).ToList(), "지금 보드");
+        AnalysisTimer.Note(Lang.T("과거 상대와 붙여 보기"));
+        var nowWins = GauntletWins(simulator, snapshot, now.Select(c => c.Card).ToList(), Lang.T("지금 보드"));
         // 덜 이기는 조합은 숨기지 않고 ⚠ 로 뒤에 둔다: 고르는 것은 사용자(사용자 "내가 고를 수 있게").
         var riskyChoices = new List<ComboChoice>();
         var choices = new List<ComboChoice>();
@@ -137,27 +137,27 @@ public sealed partial class RecommendationEngine
             if (shown.Contains(set))
                 continue;
             fights++;
-            var wins = nowWins is null ? null : GauntletWins(simulator, snapshot, pick.Order.Select(c => c.Card).ToList(), "찾은 조합");
+            var wins = nowWins is null ? null : GauntletWins(simulator, snapshot, pick.Order.Select(c => c.Card).ToList(), Lang.T("찾은 조합"));
             var risky = wins is { } w && nowWins is { } n && w.Wins < n.Wins;
-            var gain = $"{current.Seconds}초 총 피해 {current.TotalDamage:N0} → {pick.Result.TotalDamage:N0} (+{Percent(current.TotalDamage, pick.Result.TotalDamage):0}%)";
-            var fought = wins is { } w2 && nowWins is { } n2 ? $"과거 상대 {n2.Count}명에게 {n2.Wins}승 → {w2.Wins}승" : null;
-            var notes = new List<string> { $"조합 계산: {gain} · {scope}" };
+            var gain = Lang.F($"{current.Seconds}초 총 피해 {current.TotalDamage:N0} → {pick.Result.TotalDamage:N0} (+{Percent(current.TotalDamage, pick.Result.TotalDamage):0}%)");
+            var fought = wins is { } w2 && nowWins is { } n2 ? Lang.F($"과거 상대 {n2.Count}명에게 {n2.Wins}승 → {w2.Wins}승") : null;
+            var notes = new List<string> { Lang.F($"조합 계산: {gain} · {scope}") };
             if (fought is not null)
-                notes.Add("조합 계산: " + fought);
+                notes.Add(Lang.T("조합 계산: ") + fought);
             var slots = Pack(pick.Order);
             var used = pick.Order.Select(c => c.Card).ToHashSet();
             var up = pick.Order.Where(c => c.InStash).Select(c => c.Card).ToList();
             var down = now.Where(c => !used.Contains(c.Card)).Select(c => c.Card).ToList();
             shown.Add(set);
-            var lines = new List<string> { $"딜 {current.TotalDamage:N0} → {pick.Result.TotalDamage:N0} (+{Percent(current.TotalDamage, pick.Result.TotalDamage):0}%)" };
+            var lines = new List<string> { Lang.F($"딜 {current.TotalDamage:N0} → {pick.Result.TotalDamage:N0} (+{Percent(current.TotalDamage, pick.Result.TotalDamage):0}%)") };
             if (fought is not null)
-                lines.Add((risky ? "⚠ 덜 이김: " : "") + fought);
+                lines.Add((risky ? Lang.T("⚠ 덜 이김: ") : "") + fought);
             if (up.Count > 0)
                 lines.Add("+ " + string.Join(", ", up.Select(c => cardName(c.DisplayName))));
             if (down.Count > 0)
                 lines.Add("− " + string.Join(", ", down.Select(c => cardName(c.DisplayName))));
             if (up.Count + down.Count == 0)
-                lines.Add("자리만 바꿈");
+                lines.Add(Lang.T("자리만 바꿈"));
             (risky ? riskyChoices : choices).Add(new ComboChoice(new PlacementPlan
             {
                 Slots = BoardSlots,
@@ -170,15 +170,15 @@ public sealed partial class RecommendationEngine
                 }).ToList(),
                 FromStash = up,
                 ToStash = down,
-                Reasons = up.ToDictionary(c => c, _ => "조합 계산에서 찾음").Concat(down.ToDictionary(c => c, _ => "더 센 조합에 안 들어감"))
+                Reasons = up.ToDictionary(c => c, _ => Lang.T("조합 계산에서 찾음")).Concat(down.ToDictionary(c => c, _ => Lang.T("더 센 조합에 안 들어감")))
                     .ToDictionary(x => x.Key, x => x.Value),
                 Notes = notes,
             }, lines, risky));
         }
         choices.AddRange(riskyChoices.Take(ComboChoices - choices.Count));
         if (choices.Count > 0)
-            return new ComboResult(choices, $"더 센 조합 {choices.Count}개 · {scope}", tried, complete);
-        return ComboResult.None($"더 센 조합 없음 · {scope}", tried, complete);
+            return new ComboResult(choices, Lang.F($"더 센 조합 {choices.Count}개 · {scope}"), tried, complete);
+        return ComboResult.None(Lang.F($"더 센 조합 없음 · {scope}"), tried, complete);
     }
 
     /// <summary>칸 안에 들어가고 더 넣을 아이템이 없는 조합들(순서는 지금 보드 순서 → 보관함). 20만 개를 넘으면 거기까지만.</summary>

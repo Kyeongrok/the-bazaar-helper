@@ -354,7 +354,7 @@ public sealed class PowerTuner
                 using var doc = JsonDocument.Parse(line);
                 var j = doc.RootElement;
                 if (!j.TryGetProperty("win", out var w) || (lossesOnly ? w.ValueKind != JsonValueKind.False : w.ValueKind is not (JsonValueKind.True or JsonValueKind.False)) ||
-                    !j.TryGetProperty("opponent", out var o) || o.ValueKind != JsonValueKind.Object)
+                    !j.TryGetProperty("opponent", out var o) || o.ValueKind != JsonValueKind.Object || RecommendationEngine.WrongOpponent(j))
                     continue;
                 List<CardInfo> Cards(JsonElement e, string p, string type) =>
                     e.TryGetProperty(p, out var a) && a.ValueKind == JsonValueKind.Array

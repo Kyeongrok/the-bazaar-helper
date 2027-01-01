@@ -49,11 +49,38 @@ public sealed class NumericSpinner : Grid
             }
         };
         _box.PreviewTextInput += (_, e) => e.Handled = !e.Text.All(c => char.IsDigit(c) || c is '-' or '.');
+        _box.TextChanged += (_, _) =>
+        {
+            if (double.TryParse(_box.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var typed))
+                SetCurrentValue(ValueProperty, Math.Clamp(typed, Minimum, Maximum));
+        };
+        // 비웠거나 범위를 벗어난 글자는 칸을 떠날 때 실제 값으로 되돌린다(값을 묶어 쓸 때만).
+        _box.LostKeyboardFocus += (_, _) =>
+        {
+            if (System.Windows.Data.BindingOperations.IsDataBound(this, ValueProperty))
+                _box.Text = Value.ToString("0", CultureInfo.InvariantCulture);
+        };
         MouseWheel += (_, e) =>
         {
             Bump(e.Delta > 0 ? 1 : -1);
             e.Handled = true;
         };
+    }
+
+    /// <summary>묶어 쓰는 숫자 값(Text 와 같은 칸).</summary>
+    public static readonly DependencyProperty ValueProperty = DependencyProperty.Register(nameof(Value), typeof(double), typeof(NumericSpinner),
+        new FrameworkPropertyMetadata(double.NaN, FrameworkPropertyMetadataOptions.BindsTwoWayByDefault, (d, e) =>
+        {
+            var box = ((NumericSpinner)d)._box;
+            var value = (double)e.NewValue;
+            if (!box.IsKeyboardFocused && !double.IsNaN(value))
+                box.Text = value.ToString("0", CultureInfo.InvariantCulture);
+        }));
+
+    public double Value
+    {
+        get => (double)GetValue(ValueProperty);
+        set => SetValue(ValueProperty, value);
     }
 
     public string Text

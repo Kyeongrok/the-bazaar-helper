@@ -40,6 +40,13 @@ public sealed partial class RecommendationEngine
                 if (stillWanted?.Invoke() == false)
                     return null;
                 var card = option.Card;
+                // 전투에서 하는 일이 없는 아이템(상인에게 파는 꾸러미 …)은 보관함에 두니 승률이 그대로다. 보드에 올린 셈으로 치던 때
+                // 10일차 Silvia's Package 가 77% → 6% 로 깎여 점수 13.1 인데도 2.2 짜리에 밀렸다(12-26).
+                if (card.IsItem && NoCombatRole(card, sim.Database))
+                {
+                    by[card] = now.Chance;
+                    continue;
+                }
                 var (next, skills) = card.IsSkill ? (board, WithSkill(snapshot.Skills, card))
                     : Merged(board, card) is { } merged ? (merged, snapshot.Skills)
                     : (BestWithItem(board, snapshot.Skills, card).Board, snapshot.Skills);
@@ -55,6 +62,66 @@ public sealed partial class RecommendationEngine
             BattleSimulator.AmbientDay = previousDay;
             t_boardSlots = previous;
         }
+    }
+
+    /// <summary>1순위보다 이길 확률이 이만큼 높아야 순위를 바꾼다(모의 판에서 시험한 문턱).</summary>
+    internal const double OddsLead = 0.005;
+
+    /// <summary>
+    /// 살 만한 것(점수 0 초과) 가운데 과거 상대에게 이길 확률이 가장 높은 것을 1순위로 올린다. 나머지 순서는 그대로 한 칸씩 밀린다.
+    /// 1순위의 확률을 모르면(이벤트 · 상인) 그대로 둔다. 바꿨으면 true.
+    /// </summary>
+    public static bool PreferByOdds(IReadOnlyList<OptionAdvice> options, WinOdds odds)
+    {
+        var can = options.Where(o => o.Affordable && o.Score > 0).OrderBy(o => o.Rank).ToList();
+        if (can.Count < 2 || !odds.ByOption.TryGetValue(can[0].Card, out var first))
+            return false;
+        var best = can.Where(o => odds.ByOption.ContainsKey(o.Card)).MaxBy(o => odds.ByOption[o.Card])!;
+        if (odds.ByOption[best.Card] <= first + OddsLead)
+            return false;
+        var (from, to) = (best.Rank, can[0].Rank);
+        foreach (var o in options.Where(o => o.Rank >= to && o.Rank < from))
+            o.Rank++;
+        best.Rank = to;
+        // "추천" 표시도 새 1순위로 옮긴다.
+        (best.Verdict, can[0].Verdict) = (can[0].Verdict, best.Verdict);
+        return true;
+    }
+
+    /// <summary>전투력이 안 올라도 이만큼 이길 확률이 오르면 쓴다(상대 40명 평균). 배치 교체 기준(WorthSwapping)과 같은 2%p.</summary>
+    internal const double OddsWorth = 0.02;
+    /// <summary>12명으로 거를 때의 문턱: 12명 평균은 들쭉날쭉해, 여기서도 3%p 를 요구하면 40명으로는 넘을 것이 떨어졌다(22장면 중 1건). 
+    /// 0 으로 두던 때 51판 4일차에 4골드 물약(최근 12명 ±0 · 40명 +7%p)을 놓쳤다. 최근 94장: 0 이면 +2%p 이상인 59장 중 3장을 놓치고, −2%p 면 하나도 안 놓치며 40명까지 가는 것은 76 → 85장.</summary>
+    internal const double OddsGate = -0.02;
+    private const int OddsFirst = 12;
+    private const int OddsTries = 4;
+
+    /// <summary>
+    /// 카드 하나씩을 보드에 넣어(전투력이 가장 덜 떨어지는 자리) 이길 확률이 가장 많이 오르는 것. <see cref="OddsWorth"/> 에 못 미치면 null.
+    /// 전투력만 보면 이길 확률이 43% → 54% 인 4골드 발톱도 0점이었다(12-25 43판 10일차, 그날 상점에서 아이템을 하나도 안 삼). 과거 대인전 182판 중 37판에 그런 카드가 있었고,
+    /// 상대를 반으로 나눠 반에서 +3%p 이상이면 나머지 반에서도 평균 +5.5%p · 손해 8%. 한 장에 40명은 1.7초라 12명으로 먼저 거른다.
+    /// </summary>
+    internal (CardInfo Card, List<CardInfo> Board, double Now, double Then)? OddsPick(GameSnapshot snapshot, List<CardInfo> board, IEnumerable<CardInfo> cards)
+    {
+        if (_simulator is not { } sim || board.Count == 0)
+            return null;
+        var tries = cards.Where(c => !NoCombatRole(c, sim.Database)).Select(c => (Card: c, Best: BestWithItem(board, snapshot.Skills, c)))
+            .Where(x => x.Best.Board.Contains(x.Card)).OrderByDescending(x => x.Best.Result.Power).Take(OddsTries).ToList();
+        if (tries.Count == 0 || Rate(sim, snapshot, board, snapshot.Skills, OddsFirst) is not { } quick)
+            return null;
+        (CardInfo, List<CardInfo>, double, double)? pick = null;
+        double? now = null;
+        foreach (var (card, best) in tries)
+        {
+            if (Rate(sim, snapshot, best.Board, snapshot.Skills, OddsFirst) is not { } first || first.Chance - quick.Chance < OddsGate)
+                continue;
+            now ??= Rate(sim, snapshot, board, snapshot.Skills)?.Chance;
+            if (now is not { } n || Rate(sim, snapshot, best.Board, snapshot.Skills) is not { } then || then.Chance - n < OddsWorth)
+                continue;
+            if (pick is not { } p || then.Chance > p.Item4)
+                pick = (card, best.Board, n, then.Chance);
+        }
+        return pick;
     }
 
     private static bool Owns(GameSnapshot s, CardInfo card) =>
@@ -73,6 +140,6 @@ public sealed partial class RecommendationEngine
         return next;
     }
 
-    internal static (double Chance, int Count)? Rate(BattleSimulator simulator, GameSnapshot snapshot, IReadOnlyList<CardInfo> board, IReadOnlyList<CardInfo> skills) =>
-        Gauntlet(simulator, snapshot, board, skills, "승률", playersOnly: true) is { } fights ? (fights.Average(f => f?.WinChance ?? 0.5), fights.Length) : null;
+    internal static (double Chance, int Count)? Rate(BattleSimulator simulator, GameSnapshot snapshot, IReadOnlyList<CardInfo> board, IReadOnlyList<CardInfo> skills, int most = GauntletMax) =>
+        Gauntlet(simulator, snapshot, board, skills, Lang.T("승률"), playersOnly: true, most) is { } fights ? (fights.Average(f => f?.WinChance ?? 0.5), fights.Length) : null;
 }

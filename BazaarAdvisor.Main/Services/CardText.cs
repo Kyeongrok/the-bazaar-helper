@@ -18,7 +18,7 @@ public static partial class CardText
             return Array.Empty<string>();
         var attrs = entry.Attributes(card.Tier, card.Enchantment);
         return entry.Tooltips
-            .Select(t => Fill(Translate(t, translate), entry, attrs))
+            .Select(t => Fill(NameGains(t, Translate(t, translate), entry), entry, attrs))
             .Where(t => t.Length > 0)
             .Distinct()
             .ToList();
@@ -57,10 +57,10 @@ public static partial class CardText
             var kindText = string.Join("·", kinds.Select(KindLabel));
             if (events < 0.5)
             {
-                lines.Add($"내 보드엔 {kindText} 카드가 없어 {label}{Josa.IGa(label)} 오르지 않음");
+                lines.Add(Lang.F($"내 보드엔 {kindText} 카드가 없어 {label}{Josa.IGa(label)} 오르지 않음"));
                 continue;
             }
-            lines.Add($"내 보드: 30초 동안 {kindText} 약 {events:0}회 → 이 카드 {label}{Josa.IGa(label)} 한 번에 최대 +{perTrigger * events:0}까지 커짐");
+            lines.Add(Lang.F($"내 보드: 30초 동안 {kindText} 약 {events:0}회 → 이 카드 {label}{Josa.IGa(label)} 한 번에 최대 +{perTrigger * events:0}까지 커짐"));
         }
         return lines.Count == 0 ? null : string.Join("\n", lines);
     }
@@ -82,6 +82,30 @@ public static partial class CardText
         return alt != other ? alt : english;
     }
 
+    /// <summary>
+    /// 원문이 "this gains {ability.1}"처럼 무엇이 오르는지 말하지 않는 문장(게임은 화면에서 따로 붙인다)에 이름을 채운다:
+    /// "25 획득합니다" → "피해 25 획득합니다". 이름이 이미 문장에 있거나 번역이 없으면 그대로.
+    /// </summary>
+    private static string NameGains(string english, string shown, CardEntry entry)
+    {
+        if (shown == english)
+            return shown;
+        foreach (Match m in BareGain().Matches(english))
+        {
+            var key = m.Groups[1].Value;
+            if (!entry.Effects.TryGetValue(key, out var effect) || effect.ModifiesAttribute is not { } attribute)
+                continue;
+            var label = AttributeLabel(attribute);
+            var at = shown.IndexOf("{" + key + "}", StringComparison.Ordinal);
+            if (label == attribute || at < 0)
+                continue;
+            var near = shown[Math.Max(0, at - label.Length - 3)..Math.Min(shown.Length, at + key.Length + 5 + label.Length)];
+            if (!near.Contains(label, StringComparison.Ordinal))
+                shown = shown.Insert(at > 0 && shown[at - 1] == '+' ? at - 1 : at, label + " ");
+        }
+        return shown;
+    }
+
     private static string Fill(string text, CardEntry entry, Dictionary<string, double> attrs) =>
         Placeholder().Replace(text, m =>
         {
@@ -89,15 +113,21 @@ public static partial class CardText
             var suffix = m.Groups[2].Value;       // "" / targets / mod
             if (!entry.Effects.TryGetValue(key, out var effect))
                 return "?";
+            // 재사용 대기시간을 바꾸는 오라는 밀리초인데 시간 표시가 없다: "3000초" 대신 3초.
+            bool Seconds(double v)
+            {
+                var after = text.AsSpan(m.Index + m.Length).TrimStart();
+                return v >= 100 && (after.StartsWith("초") || after.StartsWith("second"));
+            }
             if (suffix == "targets")
                 return effect.TargetsAttribute is not null && attrs.TryGetValue(effect.TargetsAttribute, out var t) ? $"{t:0}" : "1";
             var mod = effect.ModFixed ?? (effect.ModAttribute is not null && attrs.TryGetValue(effect.ModAttribute, out var mv) ? mv : null);
             if (suffix == "mod")
-                return mod is { } m1 ? $"{m1:0.##}" : "?";
+                return mod is { } m1 ? $"{(Seconds(m1) ? m1 / 1000 : m1):0.##}" : "?";
             var value = Value(effect, attrs);
             if (value is null)
-                return effect.PerCount && mod is { } m2 ? $"{m2:0.##}×개수" : "?";
-            return effect.IsTime ? $"{value / 1000.0:0.#}" : $"{value:0.##}";
+                return effect.PerCount && mod is { } m2 ? Lang.F($"{m2:0.##}×개수") : "?";
+            return effect.IsTime || Seconds(value.Value) ? $"{value / 1000.0:0.#}" : $"{value:0.##}";
         });
 
     private static double? Value(CardEffect effect, Dictionary<string, double> attrs)
@@ -125,29 +155,33 @@ public static partial class CardText
 
     private static string KindLabel(string kind) => kind switch
     {
-        "Poison" => "독",
-        "Burn" => "화상",
-        "Freeze" => "빙결",
-        "Slow" => "감속",
-        "Haste" => "가속",
-        "Charge" => "충전",
-        "Shield" => "보호막",
-        "Heal" => "회복",
-        "Regen" => "재생",
+        "Poison" => Lang.T("독"),
+        "Burn" => Lang.T("화상"),
+        "Freeze" => Lang.T("빙결"),
+        "Slow" => Lang.T("감속"),
+        "Haste" => Lang.T("가속"),
+        "Charge" => Lang.T("충전"),
+        "Shield" => Lang.T("보호막"),
+        "Heal" => Lang.T("회복"),
+        "Regen" => Lang.T("재생"),
         _ => kind,
     };
 
     private static string AttributeLabel(string attribute) => attribute switch
     {
-        "DamageAmount" => "피해",
-        "PoisonApplyAmount" => "독",
-        "BurnApplyAmount" => "화상",
-        "ShieldApplyAmount" => "보호막",
-        "HealAmount" => "회복",
-        "RegenApplyAmount" => "재생",
-        "CritChance" => "치명타 확률",
+        "DamageAmount" => Lang.T("피해"),
+        "PoisonApplyAmount" => Lang.T("독"),
+        "BurnApplyAmount" => Lang.T("화상"),
+        "ShieldApplyAmount" => Lang.T("보호막"),
+        "HealAmount" => Lang.T("회복"),
+        "RegenApplyAmount" => Lang.T("재생"),
+        "CritChance" => Lang.T("치명타 확률"),
         _ => attribute,
     };
+
+    /// <summary>뒤에 이름이 붙지 않은 값: 문장 끝, 구두점, "and {…}", "for …" 앞.</summary>
+    [GeneratedRegex(@"\{((?:ability|aura)\.[A-Za-z0-9]+)\}(?=\s*(?:$|[.,;]|and \{|for ))")]
+    private static partial Regex BareGain();
 
     [GeneratedRegex(@"\{((?:ability|aura)\.[A-Za-z0-9]+)(?:\.(targets|mod))?\}")]
     private static partial Regex Placeholder();

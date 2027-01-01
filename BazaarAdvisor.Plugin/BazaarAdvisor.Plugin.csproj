@@ -15,6 +15,13 @@
     </PropertyGroup>
 
     <ItemGroup>
+        <!--  자동 진행을 뺀 빌드에는 판 이어 하기도 없다.  -->
+        <Compile Remove="RunLoop.cs" Condition="'$(AutoPlay)' != 'true'" />
+        <Compile Include="..\BazaarAdvisor.Main\Lang\Lang.cs" Link="Lang.cs" />
+        <EmbeddedResource Include="..\BazaarAdvisor.Main\Lang\*.tsv" LogicalName="Lang.%(Filename)%(Extension)" />
+    </ItemGroup>
+
+    <ItemGroup>
         <Reference Include="mscorlib" HintPath="$(BazaarManaged)\mscorlib.dll" Private="false" />
         <Reference Include="netstandard" HintPath="$(BazaarManaged)\netstandard.dll" Private="false" />
         <Reference Include="System" HintPath="$(BazaarManaged)\System.dll" Private="false" />

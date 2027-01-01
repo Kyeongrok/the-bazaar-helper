@@ -62,6 +62,9 @@ public sealed class OfferRecord
     [JsonPropertyName("stash")] public List<OwnedCard> Stash { get; set; } = new();
     [JsonPropertyName("skills")] public List<OwnedCard> Skills { get; set; } = new();
 
+    /// <summary>이 화면이 끝날 때 자동 진행 중이었는지(모르면 null). 아무것도 안 사고 나간 것이 누구 선택인지 본다.</summary>
+    [JsonPropertyName("auto")] public bool? Auto { get; set; }
+
     /// <summary>화면이 끝난 까닭: next(다음 선택지) · reroll · combat · runEnd · appExit.</summary>
     [JsonPropertyName("end")] public string End { get; set; } = "";
 }
@@ -95,6 +98,9 @@ public sealed class OfferedCard
 
     /// <summary>고른 차례(1부터). 안 골랐으면 null.</summary>
     [JsonPropertyName("picked")] public int? Picked { get; set; }
+
+    /// <summary>누가 골랐나: manual(직접) · key(추천 1번 키) · auto(자동 진행). 옛 플러그인이면 null.</summary>
+    [JsonPropertyName("by")] public string? PickedBy { get; set; }
 
     /// <summary>같은 카드인지 보는 열쇠. id 가 없으면(옛 플러그인) 카드 종류 · 등급.</summary>
     internal static string KeyOf(CardInfo c) => c.Id ?? $"{c.TemplateId}/{c.Tier}";
@@ -171,6 +177,11 @@ public sealed class ChoiceLog : IDisposable
         _cards = cards;
         _previous = ReadLast();
     }
+
+    /// <summary>런이 끝나 마지막 화면까지 적었을 때.</summary>
+    public event Action? RunEnded;
+
+    public string FilePath => _path;
 
     public void Observe(GameSnapshot s)
     {
@@ -330,6 +341,11 @@ public sealed class ChoiceLog : IDisposable
     private void FindPicks(GameSnapshot s)
     {
         var open = _open!;
+        open.Auto = s.AutoOn ?? open.Auto;
+        // 전리품은 내 것이 된 뒤에도 선택지 목록에 잠깐 남아, 누가 골랐는지는 다음 상태에야 온다: 자동이 고른 것이 "직접"으로 적혔다(21판).
+        if (s.PickedBy is { Count: > 0 } late)
+            foreach (var c in open.Cards.Where(c => c.PickedBy == "manual"))
+                c.PickedBy = late.GetValueOrDefault(c.Key) ?? c.PickedBy;
         var now = new Dictionary<string, CardInfo>();
         foreach (var c in Owned(s))
             now.TryAdd(OfferedCard.KeyOf(c), c);
@@ -339,7 +355,10 @@ public sealed class ChoiceLog : IDisposable
         {
             bool picked;
             if (card.Type?.Contains("Encounter") == true)
-                picked = s.EncounterId is not null && s.EncounterId != open.EncounterId && (s.EncounterId == card.TemplateId || s.EncounterId == card.Id);
+                // 들어가지 않고 바로 효과를 받는 방(재생 팅크 · 간식 시간 …)은 조우가 안 바뀐다: 자동 · 추천 키로 눌러 선택지에서 빠졌으면 고른 것.
+                // 전에는 방 선택 2224번 중 161번이 "고른 것 없음"으로 남았다. 직접 고른 것은 표시가 오지 않아 여전히 모른다.
+                picked = s.EncounterId is not null && s.EncounterId != open.EncounterId && (s.EncounterId == card.TemplateId || s.EncounterId == card.Id)
+                         || s.PickedBy?.ContainsKey(card.Key) == true && !shown.Contains(card.Key);
             else if (s.InCombat)
                 picked = false;
             else if (now.TryGetValue(card.Key, out var mine))
@@ -352,7 +371,10 @@ public sealed class ChoiceLog : IDisposable
                          || now.Any(o => o.Value.TemplateId is not null && o.Value.TemplateId == card.TemplateId
                                          && _ownedAtOpen.TryGetValue(o.Key, out var old) && old != Signature(o.Value));
             if (picked)
+            {
                 card.Picked = next++;
+                card.PickedBy = s.PickedBy is not { } by ? null : by.GetValueOrDefault(card.Key) ?? "manual";
+            }
         }
     }
 
@@ -362,6 +384,7 @@ public sealed class ChoiceLog : IDisposable
             return;
         _open = null;
         open.End = end;
+        var ended = end == "runEnd";
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
@@ -371,6 +394,8 @@ public sealed class ChoiceLog : IDisposable
         {
             // 기록 실패로 추천을 막지 않는다.
         }
+        if (ended)
+            RunEnded?.Invoke();
     }
 
     private OfferRecord? ReadLast()

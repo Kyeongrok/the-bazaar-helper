@@ -1,0 +1,9 @@
+<Project>
+    <!--  자동 진행(추천 진행 · 판 이어 하기)은 기본으로 빠진다. 릴리즈에는 넣지 않는다.
+          테스트용 PC 에서만 AutoPlay.local.props(git 제외)에 <AutoPlay>true</AutoPlay> 를 두어 켠다.  -->
+    <Import Project="AutoPlay.local.props" Condition="'$(AutoPlay)' == '' And Exists('$(MSBuildThisFileDirectory)AutoPlay.local.props')" />
+    <PropertyGroup>
+        <AutoPlay Condition="'$(AutoPlay)' == ''">false</AutoPlay>
+        <DefineConstants Condition="'$(AutoPlay)' == 'true'">$(DefineConstants);AUTOPLAY</DefineConstants>
+    </PropertyGroup>
+</Project>

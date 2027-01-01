@@ -126,7 +126,7 @@ public sealed partial class RecommendationEngine
             _likelyCache = (key, top);
             return top;
         }
-        catch
+        catch when (!BattleSimulator.Stopped)
         {
             return Array.Empty<LikelyItem>();
         }

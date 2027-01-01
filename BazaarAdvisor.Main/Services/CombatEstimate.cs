@@ -16,16 +16,16 @@ public static class CombatEstimate
     /// <summary>보여 줄 수치: 게임 속성 이름, 대상 수 속성, 한글 이름, 단위가 시간(ms)인지.</summary>
     private static readonly Stat[] Stats =
     {
-        new("DamageAmount", null, "피해", false),
-        new("PoisonApplyAmount", null, "독", false),
-        new("BurnApplyAmount", null, "화상", false),
-        new("ShieldApplyAmount", null, "보호막", false),
-        new("HealAmount", null, "회복", false),
-        new("RegenApplyAmount", null, "재생", false),
-        new("FreezeAmount", "FreezeTargets", "빙결", true),
-        new("SlowAmount", "SlowTargets", "감속", true),
-        new("HasteAmount", "HasteTargets", "가속", true),
-        new("ChargeAmount", "ChargeTargets", "충전", true),
+        new("DamageAmount", null, Lang.T("피해"), false),
+        new("PoisonApplyAmount", null, Lang.T("독"), false),
+        new("BurnApplyAmount", null, Lang.T("화상"), false),
+        new("ShieldApplyAmount", null, Lang.T("보호막"), false),
+        new("HealAmount", null, Lang.T("회복"), false),
+        new("RegenApplyAmount", null, Lang.T("재생"), false),
+        new("FreezeAmount", "FreezeTargets", Lang.T("빙결"), true),
+        new("SlowAmount", "SlowTargets", Lang.T("감속"), true),
+        new("HasteAmount", "HasteTargets", Lang.T("가속"), true),
+        new("ChargeAmount", "ChargeTargets", Lang.T("충전"), true),
     };
 
     /// <summary>카드 여러 장의 30초 합계(한글 이름 → 양). 시간 효과는 초 단위.</summary>
@@ -83,7 +83,7 @@ public static class CombatEstimate
         if (attrs is null)
             return "";
         if (!attrs.TryGetValue("CooldownMax", out var cooldown) || cooldown <= 0)
-            return "패시브";
+            return Lang.T("패시브");
 
         var parts = new List<string>();
         foreach (var stat in Stats)
@@ -91,12 +91,12 @@ public static class CombatEstimate
             if (!attrs.TryGetValue(stat.Key, out var amount) || amount <= 0)
                 continue;
             var targets = stat.Targets is not null && attrs.TryGetValue(stat.Targets, out var t) && t > 1 ? $" ×{t:0}" : "";
-            parts.Add(stat.IsTime ? $"{stat.Label} {amount / 1000.0:0.#}초{targets}" : $"{stat.Label} {amount:0}");
+            parts.Add(stat.IsTime ? Lang.F($"{stat.Label} {amount / 1000.0:0.#}초{targets}") : $"{stat.Label} {amount:0}");
         }
-        var multicast = attrs.TryGetValue("Multicast", out var m) && m > 1 ? $" ×{m:0}회" : "";
-        var ammo = attrs.TryGetValue("AmmoMax", out var a) && a > 0 ? $" (탄약 {a:0})" : "";
-        var head = parts.Count == 0 ? "효과" : string.Join(" · ", parts);
-        return $"{head}{multicast} / {cooldown / 1000.0:0.#}초{ammo}";
+        var multicast = attrs.TryGetValue("Multicast", out var m) && m > 1 ? Lang.F($" ×{m:0}회") : "";
+        var ammo = attrs.TryGetValue("AmmoMax", out var a) && a > 0 ? Lang.F($" (탄약 {a:0})") : "";
+        var head = parts.Count == 0 ? Lang.T("효과") : string.Join(" · ", parts);
+        return Lang.F($"{head}{multicast} / {cooldown / 1000.0:0.#}초{ammo}");
     }
 
     /// <summary>두 합계의 차이를 "독 +8 · 피해 −120" 식으로. 변화가 없으면 빈 문자열.</summary>
@@ -110,7 +110,7 @@ public static class CombatEstimate
                 continue;
             var sign = delta > 0 ? "+" : "−";
             var size = Math.Abs(delta);
-            parts.Add(stat.IsTime ? $"{stat.Label} {sign}{size:0.#}초" : $"{stat.Label} {sign}{size:0}");
+            parts.Add(stat.IsTime ? Lang.F($"{stat.Label} {sign}{size:0.#}초") : $"{stat.Label} {sign}{size:0}");
         }
         return string.Join(" · ", parts);
     }
@@ -124,7 +124,7 @@ public static class CombatEstimate
             var value = totals.GetValueOrDefault(stat.Label);
             if (value < (stat.IsTime ? 0.05 : 0.5))
                 continue;
-            parts.Add(stat.IsTime ? $"{stat.Label} {value:0.#}초" : $"{stat.Label} {value:0}");
+            parts.Add(stat.IsTime ? Lang.F($"{stat.Label} {value:0.#}초") : $"{stat.Label} {value:0}");
         }
         return string.Join(" · ", parts);
     }

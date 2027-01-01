@@ -42,10 +42,16 @@ internal static class StateSerializer
         w.BeginObject();
         w.Prop("schema", 1);
 
-        var run = Data.Run;
-        var state = Data.CurrentState;
+        // 첫 화면에서는 끝난 런이 Data.Run 에 남아 있다(1일차로 보임): 런이 아니라 고른 캐릭터만 보낸다.
+        var menu = HeroPick.AtMenu();
+        var run = menu ? null : Data.Run;
+        var state = menu ? null : Data.CurrentState;
         var player = run?.Player;
         w.Prop("inRun", run != null && player != null);
+        w.Prop("atMenu", menu);
+        if (menu && HeroPick.Selected() is { } picked)
+            w.Prop("hero", picked);
+        w.Prop("heroName", HeroPick.Name(run != null && player != null ? player.Hero.ToString() : null));
 
         if (run != null && player != null)
         {
@@ -178,6 +184,13 @@ internal static class StateSerializer
             }
             w.EndArray();
         }
+
+        w.Prop("autoOn", PickSource.AutoOn);
+        w.Key("pickedBy");
+        w.BeginObject();
+        foreach (var pick in PickSource.Done(state?.SelectionSet))
+            w.Prop(pick.Key, pick.Value);
+        w.EndObject();
 
         w.EndObject();
         return w.ToString();

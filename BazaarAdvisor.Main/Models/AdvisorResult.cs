@@ -25,11 +25,17 @@ public sealed class AdvisorResult
     /// <summary>찾아야 할 핵심 아이템의 영어 이름(그림을 찾을 때). 스킬은 뺀다.</summary>
     public IReadOnlyList<string> MissingCoreItems { get; init; } = Array.Empty<string>();
 
+    /// <summary>찾아야 할 핵심 스킬의 영어 이름(그림을 찾을 때).</summary>
+    public IReadOnlyList<string> MissingCoreSkills { get; init; } = Array.Empty<string>();
+
     /// <summary>오늘 나오면 좋은 것(내 영웅 풀 · 오늘 나올 만한 등급, 보드에 넣으면 전투력이 가장 많이 오르는 순).</summary>
     public IReadOnlyList<LikelyItem> LikelyGood { get; init; } = Array.Empty<LikelyItem>();
 
     /// <summary>보드 배치 추천(보드+보관함 아이템으로 보드 10칸을 채우는 방법).</summary>
     public PlacementPlan Placement { get; init; } = PlacementPlan.Empty;
+
+    /// <summary>6일차부터: 검 지팡이를 빼도 될 만큼 대신할 보드가 갖춰졌는지.</summary>
+    public bool CaneReady { get; init; }
 
     /// <summary>상점 리롤 평가(리롤할 수 있는 상인에서만). 없으면 null.</summary>
     public RerollAdvice? Reroll { get; init; }
@@ -86,6 +92,9 @@ public enum OptionVerdict
 
 public sealed class OptionAdvice
 {
+    /// <summary>점수를 따로 고칠 수 있는 복사본(카드는 같은 객체).</summary>
+    public OptionAdvice Copy() => (OptionAdvice)MemberwiseClone();
+
     public required CardInfo Card { get; init; }
 
     /// <summary>전투 선택지(몬스터)면 예상 전투(양쪽 체력 곡선 포함). 게임 화면 "몬스터별 예상 전투" 그래프.</summary>
@@ -137,6 +146,9 @@ public sealed class OptionAdvice
     /// <summary>보드에 안 놓고 보관함에 두기만 해도 얻는 전투력 몫(매일 납 · 촉매를 주는 증류기 …). 자리가 없으면 0.</summary>
     public double StashWorth { get; init; }
 
+    /// <summary>사면 비슷한 날 과거 상대에게 이길 확률이 오르는 만큼(확률로 골라낸 아이템만, 0~1).</summary>
+    public double OddsGain { get; set; }
+
     /// <summary>스킬: PowerGain 가운데 지금이 아니라 며칠 뒤 보드에서 나올 몫.</summary>
     public double LaterGain { get; init; }
 
@@ -163,6 +175,9 @@ public sealed class OptionAdvice
     /// <summary>Loot 이 나올 확률(상대가 가진 장수 ÷ 전체 장수).</summary>
     public double LootChance { get; init; }
 
+    /// <summary>Loot 말고 나올 확률이 가장 높은 전리품(아이템 · 스킬, 확률이 같으면 전투력 큰 것). 없으면 null.</summary>
+    public (CardInfo Card, double Value, double Chance)? NextLoot { get; init; }
+
     /// <summary>나올 수 있는 전리품 가짓수.</summary>
     public int LootKinds { get; init; }
 }
@@ -188,6 +203,9 @@ public sealed class OwnedAdvice
 
     /// <summary>보관 가치(점수, 파는 값은 빼지 않음). 지킬 것은 무한대. 보관함 아이템만.</summary>
     public double KeepWorth { get; set; } = double.PositiveInfinity;
+
+    /// <summary>추천 배치에서 빠지는 보드 아이템을 보관함 자리가 없을 때 팔아 버리는 값(점수). null 이면 팔지 않는다.</summary>
+    public double? LeaveCost { get; set; }
 
     /// <summary>보관함에 있는지.</summary>
     public bool InStash { get; init; }
@@ -222,11 +240,20 @@ public sealed class PlacementPlan
     /// <summary>지금 보드 아이템마다 빼면 줄어드는 전투력(이름 → 기여). 남을 강화하는 아이템(추 …)의 값도 보인다.</summary>
     public IReadOnlyDictionary<string, double> Contribution { get; init; } = new Dictionary<string, double>();
 
+    /// <summary>아이템을 넣고 빼면 비슷한 날짜 상대들을 이길 확률이 오르는 만큼(0.05 = 5%p). 붙여 보지 않았거나 바꾸지 않으면 null.</summary>
+    public double? WinGain { get; init; }
+
     /// <summary>추천 보드의 30초 전투 시뮬레이션.</summary>
     public BattleResult? Planned { get; init; }
 
     /// <summary>지금 보드가 이미 추천 배치와 같음.</summary>
     public bool Unchanged { get; init; }
+
+    /// <summary>
+    /// 옮기라고 보여 줄(자동 진행이 실행할) 배치인가: 전투력이 오르거나 이길 확률이 2%p 이상 오른다. 전투력만 보던 때는
+    /// 이길 확률로 고른 배치(전투력은 조금 낮음)가 화면에도 안 나오고 실행도 안 돼, 4골드에 산 회오리가 보관함에만 있었다(12-25 48판 6일차).
+    /// </summary>
+    public bool WorthMoving => !Unchanged && Current is { } now && Planned is { } next && (next.Power - now.Power >= 0.5 || WinGain >= 0.02);
 }
 
 public sealed class PlacedCard

@@ -88,7 +88,7 @@ public partial class SettingsDialog : Window
             .OfType<System.Windows.Controls.ComboBoxItem>()
             .FirstOrDefault(item => (string)item.Tag == settings.Language)
             ?? LanguageComboBox.Items[0];
-        StatePathText.Text = $"상태 파일: {statePath}";
+        StatePathText.Text = Lang.F($"상태 파일: {statePath}");
         RefreshPluginStatus();
         // 무엇이든 바꾸면 잠시 뒤 오버레이에 바로 반영한다(확인 전 미리 보기, 취소하면 호출한 쪽이 되돌린다).
         void Changed(object? _, RoutedEventArgs __)
@@ -155,7 +155,7 @@ public partial class SettingsDialog : Window
     {
         var dialog = new OpenFolderDialog
         {
-            Title = "The Bazaar 설치 폴더 선택",
+            Title = Lang.T("The Bazaar 설치 폴더 선택"),
             InitialDirectory = GameDirectoryTextBox.Text.Trim(),
         };
         if (dialog.ShowDialog(this) == true)
@@ -202,12 +202,12 @@ public partial class SettingsDialog : Window
         {
             _installer.Install(GameDirectoryTextBox.Text.Trim());
             RefreshPluginStatus();
-            MessageBox.Show(this, "플러그인을 설치했습니다. 게임을 (다시) 실행하면 상태가 전달됩니다.", "설치 완료",
+            MessageBox.Show(this, Lang.T("플러그인을 설치했습니다. 게임을 (다시) 실행하면 상태가 전달됩니다."), Lang.T("설치 완료"),
                 MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, ex.Message, "설치 실패", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(this, ex.Message, Lang.T("설치 실패"), MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 
@@ -235,7 +235,7 @@ public partial class SettingsDialog : Window
         _settings.OverlayOptionsPanel = OverlayOptionsPanelCheckBox.IsChecked == true;
         _settings.GameHotkeys = GameHotkeysCheckBox.IsChecked == true;
         if (int.TryParse(AutoStepCountBox.Text.Trim(), out var autoSteps))
-            _settings.AutoStepCount = Math.Clamp(autoSteps, 1, 200);
+            _settings.AutoStepCount = Math.Clamp(autoSteps, 1, 500);
         _settings.StartPlayMode = (StartPlayModeCombo.SelectedItem as System.Windows.Controls.ComboBoxItem)?.Tag as string ?? "";
         _settings.HotkeyBindings = _hotkeyBoxes.ToDictionary(b => b.Key, b => new[] { (string)b.Value.Primary.Tag, (string)b.Value.Secondary.Tag });
         _settings.HiddenHeaderItems = HeaderItemsPanel.Children.OfType<System.Windows.Controls.CheckBox>()
@@ -288,8 +288,8 @@ public partial class SettingsDialog : Window
 
     private static readonly (string Key, string Label)[] s_opacityPanels =
     {
-        ("options", "선택지 추천"), ("placement", "배치 추천"), ("opponent", "상대 · 전투 예측"),
-        ("build", "목표 빌드"), ("review", "복기"), ("sell", "팔기 추천"),
+        ("options", Lang.T("선택지 추천")), ("placement", Lang.T("배치 추천")), ("opponent", Lang.T("상대 · 전투 예측")),
+        ("build", Lang.T("목표 빌드")), ("review", Lang.T("복기")), ("sell", Lang.T("팔기 추천")),
     };
 
     private readonly Dictionary<string, System.Windows.Controls.Slider> _panelOpacitySliders = new();
@@ -383,7 +383,7 @@ public partial class SettingsDialog : Window
         HotkeyGrid.Children.Clear();
         HotkeyGrid.RowDefinitions.Clear();
         _hotkeyBoxes.Clear();
-        var header = new[] { "동작", "주 키", "보조 키", "설명" };
+        var header = new[] { Lang.T("동작"), Lang.T("주 키"), Lang.T("보조 키"), Lang.T("설명") };
         HotkeyGrid.RowDefinitions.Add(new System.Windows.Controls.RowDefinition { Height = GridLength.Auto });
         for (var c = 0; c < header.Length; c++)
         {
@@ -429,7 +429,7 @@ public partial class SettingsDialog : Window
             Padding = new Thickness(4, 2, 4, 2),
             HorizontalContentAlignment = HorizontalAlignment.Center,
             Cursor = System.Windows.Input.Cursors.Hand,
-            ToolTip = "누르고 쓸 키를 누르세요 (Delete · Backspace = 지우기)",
+            ToolTip = Lang.T("누르고 쓸 키를 누르세요 (Delete · Backspace = 지우기)"),
         };
         box.PreviewKeyDown += (_, e) =>
         {
@@ -465,7 +465,7 @@ public partial class SettingsDialog : Window
                 }
                 UpdateHotkeyConflicts();
                 if (freed.Count > 0)
-                    HotkeyConflictText.Text = $"{BazaarAdvisor.Forms.GameHotkeys.Display(name)} 키를 '{string.Join("', '", freed)}'에서 풀었습니다";
+                    HotkeyConflictText.Text = Lang.F($"{BazaarAdvisor.Forms.GameHotkeys.Display(name)} 키를 '{string.Join("', '", freed)}'에서 풀었습니다");
                 return;
             }
             UpdateHotkeyConflicts();
@@ -480,7 +480,7 @@ public partial class SettingsDialog : Window
             .SelectMany(b => new[] { (b.Key, Key: (string)b.Value.Primary.Tag), (b.Key, Key: (string)b.Value.Secondary.Tag) })
             .Where(x => x.Key.Length > 0).ToList();
         var dup = used.GroupBy(x => x.Key).Where(g => g.Count() > 1).Select(g => BazaarAdvisor.Forms.GameHotkeys.Display(g.Key)).ToList();
-        HotkeyConflictText.Text = dup.Count > 0 ? $"겹치는 키: {string.Join(", ", dup)} — 위 동작이 먼저 실행됩니다" : "";
+        HotkeyConflictText.Text = dup.Count > 0 ? Lang.F($"겹치는 키: {string.Join(", ", dup)} — 위 동작이 먼저 실행됩니다") : "";
     }
 
     private void OnHotkeysResetClick(object sender, RoutedEventArgs e) => BuildHotkeyRows(null);

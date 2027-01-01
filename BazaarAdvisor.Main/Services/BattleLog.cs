@@ -21,7 +21,7 @@ public sealed class BattleRecord
     [JsonPropertyName("healthMax")] public int HealthMax { get; set; }
 
     /// <summary>전투 시작 때 내 능력치(분노 최대치 RageMax · 재생 …): 시뮬과 실제를 비교할 때 같은 값으로 돌리려고.</summary>
-    [JsonPropertyName("attributes")] public Dictionary<string, int>? Attributes { get; set; }
+    [JsonPropertyName("attributes"), JsonConverter(typeof(SharedAttributesConverter))] public Dictionary<string, int>? Attributes { get; set; }
     [JsonPropertyName("board")] public List<BattleCard> Board { get; set; } = new();
     [JsonPropertyName("skills")] public List<BattleCard> Skills { get; set; } = new();
     [JsonPropertyName("opponent")] public BattleOpponent? Opponent { get; set; }
@@ -38,13 +38,13 @@ public sealed class BattleRecord
 
 public sealed class BattleOpponent
 {
-    [JsonPropertyName("name")] public string? Name { get; set; }
+    [JsonPropertyName("name"), JsonConverter(typeof(SharedStringConverter))] public string? Name { get; set; }
     [JsonPropertyName("hero")] public string? Hero { get; set; }
     [JsonPropertyName("level")] public int? Level { get; set; }
     [JsonPropertyName("healthMax")] public int HealthMax { get; set; }
 
     /// <summary>상대 플레이어 속성(분노 최대치 · 격노 시간 · 체력 재생). NPC 분노 최대치가 몬스터마다 달라 다시 돌려 볼 때 쓴다.</summary>
-    [JsonPropertyName("attributes")] public Dictionary<string, int>? Attributes { get; set; }
+    [JsonPropertyName("attributes"), JsonConverter(typeof(SharedAttributesConverter))] public Dictionary<string, int>? Attributes { get; set; }
 
     [JsonPropertyName("board")] public List<BattleCard> Board { get; set; } = new();
     [JsonPropertyName("skills")] public List<BattleCard> Skills { get; set; } = new();
@@ -60,7 +60,7 @@ public sealed class BattleActual
 
 public sealed class BattleActualCard
 {
-    [JsonPropertyName("name")] public string? Name { get; set; }
+    [JsonPropertyName("name"), JsonConverter(typeof(SharedStringConverter))] public string? Name { get; set; }
     [JsonPropertyName("mine")] public bool Mine { get; set; }
     [JsonPropertyName("damage")] public int Damage { get; set; }
     [JsonPropertyName("uses")] public int Uses { get; set; }
@@ -74,18 +74,18 @@ public sealed class BattleActualCard
 public sealed class BattleCard
 {
     [JsonPropertyName("id")] public string? Id { get; set; }
-    [JsonPropertyName("name")] public string? Name { get; set; }
-    [JsonPropertyName("templateId")] public string? TemplateId { get; set; }
-    [JsonPropertyName("tier")] public string? Tier { get; set; }
-    [JsonPropertyName("enchantment")] public string? Enchantment { get; set; }
-    [JsonPropertyName("size")] public string? Size { get; set; }
+    [JsonPropertyName("name"), JsonConverter(typeof(SharedStringConverter))] public string? Name { get; set; }
+    [JsonPropertyName("templateId"), JsonConverter(typeof(SharedStringConverter))] public string? TemplateId { get; set; }
+    [JsonPropertyName("tier"), JsonConverter(typeof(SharedStringConverter))] public string? Tier { get; set; }
+    [JsonPropertyName("enchantment"), JsonConverter(typeof(SharedStringConverter))] public string? Enchantment { get; set; }
+    [JsonPropertyName("size"), JsonConverter(typeof(SharedStringConverter))] public string? Size { get; set; }
     [JsonPropertyName("socket")] public int? Socket { get; set; }
 
     /// <summary>그때 카드의 실제 수치(피해 · 독 · 재사용 대기 …). 나중에 다시 시뮬레이션해 볼 때 쓴다.</summary>
-    [JsonPropertyName("attributes")] public Dictionary<string, int>? Attributes { get; set; }
+    [JsonPropertyName("attributes"), JsonConverter(typeof(SharedAttributesConverter))] public Dictionary<string, int>? Attributes { get; set; }
 
     /// <summary>그때 카드의 종류 태그(유압 프레스처럼 런 중 얻은 종류 포함 — "기술 아이템 충전" 같은 효과 대상이 달라진다).</summary>
-    [JsonPropertyName("tags")] public List<string>? Tags { get; set; }
+    [JsonPropertyName("tags"), JsonConverter(typeof(SharedListConverter))] public List<string>? Tags { get; set; }
 
     public static BattleCard Of(CardInfo c) => new()
     {

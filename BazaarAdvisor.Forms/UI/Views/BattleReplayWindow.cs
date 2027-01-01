@@ -11,6 +11,7 @@ namespace BazaarAdvisor.Forms.UI.Views;
 /// <summary>
 /// 전투 기록 한 판을 다시 본다: 위에 상대 보드, 아래에 내 보드를 그림으로 깔고,
 /// "시뮬레이션"을 누르면 같은 두 보드로 시뮬을 돌려 승패 · 쓰러지는 시각 · 체력 선 · 카드별 사용 횟수를 실제와 나란히 보인다.
+/// "이전" · "다음"(또는 ← · →)으로 앞뒤 전투로 넘어간다(사용자 "이전, 다음꺼 볼 수 있게").
 /// </summary>
 public sealed class BattleReplayWindow : Window
 {
@@ -27,39 +28,81 @@ public sealed class BattleReplayWindow : Window
     private const double SlotWidth = 64;
     private const double CardHeight = 96;
 
-    private readonly BattleRecord _record;
+    /// <summary>오래된 전투가 먼저.</summary>
+    private readonly IReadOnlyList<BattleRecord> _battles;
+    private int _at;
+    private BattleRecord _record;
     private readonly ICardDatabase _db;
     private readonly CardPresenter _presenter;
-    private readonly StackPanel _result = new() { Margin = new Thickness(0, 8, 0, 0) };
-    private readonly Button _simulate;
+    private StackPanel _result = new();
+    private Button _simulate = new();
 
-    public BattleReplayWindow(BattleRecord record, ICardDatabase db, CardPresenter presenter)
+    /// <param name="battles">넘겨 볼 전투들(오래된 것이 먼저).</param>
+    /// <param name="at">처음 보일 전투의 자리.</param>
+    public BattleReplayWindow(IReadOnlyList<BattleRecord> battles, int at, ICardDatabase db, CardPresenter presenter)
     {
-        _record = record;
+        _battles = battles;
         _db = db;
         _presenter = presenter;
-        var who = record.Opponent is null ? "상대 정보 없음"
-            : $"{(string.IsNullOrEmpty(record.Opponent.Name) ? "" : record.Opponent.Name + " ")}({record.Opponent.Hero})";
-        Title = $"전투 다시 보기 · {record.Day}일차 {record.Hour}시 · {who} · {(record.Win ? "승" : "패")}";
         Width = 1000;
         Height = 860;
         Background = Back;
         Foreground = TextBrush;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key is not (System.Windows.Input.Key.Left or System.Windows.Input.Key.Right))
+                return;
+            Open(_at + (e.Key == System.Windows.Input.Key.Left ? -1 : 1));
+            e.Handled = true;
+        };
+        _record = battles[at];
+        Open(at);
+    }
+
+    private Button StepButton(string text, int to, string tip)
+    {
+        var button = new Button
+        {
+            Content = text,
+            Margin = new Thickness(0, 0, 6, 0),
+            Padding = new Thickness(10, 4, 10, 4),
+            FontSize = 14,
+            IsEnabled = to >= 0 && to < _battles.Count,
+            ToolTip = tip,
+        };
+        button.Click += (_, _) => Open(to);
+        return button;
+    }
+
+    /// <summary>그 자리의 전투로 화면을 새로 그린다. 끝을 넘으면 그대로 둔다.</summary>
+    private void Open(int at)
+    {
+        if (at < 0 || at >= _battles.Count)
+            return;
+        _at = at;
+        var record = _record = _battles[at];
+        _result = new StackPanel { Margin = new Thickness(0, 8, 0, 0) };
+        var who = record.Opponent is null ? Lang.T("상대 정보 없음")
+            : $"{(string.IsNullOrEmpty(record.Opponent.Name) ? "" : record.Opponent.Name + " ")}({record.Opponent.Hero})";
+        Title = Lang.F($"전투 다시 보기 · {record.Day}일차 {record.Hour}시 · {who} · {(record.Win ? Lang.T("승") : Lang.T("패"))} · {record.Time:MM-dd HH:mm}");
 
         var root = new StackPanel { Margin = new Thickness(12) };
         var head = new StackPanel { Orientation = Orientation.Horizontal };
-        head.Children.Add(Line($"{record.Day}일차 {record.Hour}시 · {who} · 실제 {(record.Win ? "승" : "패")}" +
-                               (record.Actual is { Seconds: > 0 } a ? $" ({a.Seconds:0.#}초)" : ""),
+        // 버튼을 맨 앞에 두어, 제목 길이가 달라져도 같은 자리를 계속 누를 수 있게 한다.
+        head.Children.Add(StepButton(Lang.T("◀ 이전"), at - 1, Lang.T("이전 전투 (←)")));
+        head.Children.Add(StepButton(Lang.T("다음 ▶"), at + 1, Lang.T("다음 전투 (→)")));
+        head.Children.Add(Line(Lang.F($"{record.Day}일차 {record.Hour}시 · {who} · 실제 {(record.Win ? Lang.T("승") : Lang.T("패"))}") +
+                               (record.Actual is { Seconds: > 0 } a ? Lang.F($" ({a.Seconds:0.#}초)") : ""),
             record.Win ? Good : Bad, 16, bold: true));
         _simulate = new Button
         {
-            Content = "▶ 시뮬레이션",
+            Content = Lang.T("▶ 시뮬레이션"),
             Margin = new Thickness(16, 0, 0, 0),
             Padding = new Thickness(14, 4, 14, 4),
             FontSize = 14,
             IsEnabled = record.Opponent is { Board.Count: > 0 } && record.Board.Count > 0,
-            ToolTip = "이 두 보드로 시뮬을 돌려 실제 결과와 비교",
+            ToolTip = Lang.T("이 두 보드로 시뮬을 돌려 실제 결과와 비교"),
         };
         _simulate.Click += async (_, _) => await Simulate();
         head.Children.Add(_simulate);
@@ -67,21 +110,22 @@ public sealed class BattleReplayWindow : Window
 
         if (record.Opponent is { } opp)
         {
-            root.Children.Add(Line($"상대 보드 · HP {opp.HealthMax}", TheirBrush, 13, bold: true, top: 10));
+            root.Children.Add(Line(Lang.F($"상대 보드 · HP {opp.HealthMax}"), TheirBrush, 13, bold: true, top: 10));
             root.Children.Add(Board(opp.Board));
             if (opp.Skills.Count > 0)
                 root.Children.Add(Skills(opp.Skills));
         }
         else
-            root.Children.Add(Line("상대 보드가 기록되지 않은 판입니다.", Dim, 13, top: 10));
+            root.Children.Add(Line(Lang.T("상대 보드가 기록되지 않은 판입니다."), Dim, 13, top: 10));
 
-        root.Children.Add(Line($"내 보드 · HP {record.HealthMax}", MineBrush, 13, bold: true, top: 14));
+        root.Children.Add(Line(Lang.F($"내 보드 · HP {record.HealthMax}"), MineBrush, 13, bold: true, top: 14));
         root.Children.Add(Board(record.Board));
         if (record.Skills.Count > 0)
             root.Children.Add(Skills(record.Skills));
 
         root.Children.Add(_result);
         Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = root };
+        Focus(); // 누른 버튼이 사라져도 ← · → 키가 계속 듣게.
     }
 
     // ───────────── 보드 그림 ─────────────
@@ -160,12 +204,13 @@ public sealed class BattleReplayWindow : Window
     {
         if (_record.Opponent is not { } opp)
             return;
-        _simulate.IsEnabled = false;
+        var record = _record;
+        var simulate = _simulate;
+        simulate.IsEnabled = false;
         _result.Children.Clear();
-        _result.Children.Add(Line("시뮬레이션 중…", Dim, 13));
+        _result.Children.Add(Line(Lang.T("시뮬레이션 중…"), Dim, 13));
         try
         {
-            var record = _record;
             var (forecast, mine, theirs, seconds) = await Task.Run(() =>
             {
                 var sim = new BattleSimulator(_db);
@@ -205,16 +250,19 @@ public sealed class BattleReplayWindow : Window
                     BattleSimulator.AmbientDay = previousDay;
                 }
             });
-            ShowResult(forecast, mine, theirs, seconds);
+            if (ReferenceEquals(record, _record)) // 계산하는 사이 다른 전투로 넘어갔으면 버린다.
+                ShowResult(forecast, mine, theirs, seconds);
         }
         catch (Exception ex)
         {
+            if (!ReferenceEquals(record, _record))
+                return;
             _result.Children.Clear();
-            _result.Children.Add(Line("시뮬레이션 실패: " + ex.Message, Bad, 13));
+            _result.Children.Add(Line(Lang.T("시뮬레이션 실패: ") + ex.Message, Bad, 13));
         }
         finally
         {
-            _simulate.IsEnabled = true;
+            simulate.IsEnabled = true;
         }
     }
 
@@ -223,25 +271,25 @@ public sealed class BattleReplayWindow : Window
         _result.Children.Clear();
         if (f is null)
         {
-            _result.Children.Add(Line("상대 보드가 비어 있어 시뮬레이션할 수 없습니다.", Bad, 13));
+            _result.Children.Add(Line(Lang.T("상대 보드가 비어 있어 시뮬레이션할 수 없습니다."), Bad, 13));
             return;
         }
-        var predicted = f.Win switch { true => "이김", false => "짐", _ => "120초 안에 안 끝남" };
+        var predicted = f.Win switch { true => Lang.T("이김"), false => Lang.T("짐"), _ => Lang.T("120초 안에 안 끝남") };
         var right = f.Win == _record.Win;
-        _result.Children.Add(Line($"시뮬 결과: {predicted}" + (f.Win is null ? "" : right ? "  (실제와 같음)" : "  (실제와 다름 ✗)"),
+        _result.Children.Add(Line(Lang.F($"시뮬 결과: {predicted}") + (f.Win is null ? "" : right ? Lang.T("  (실제와 같음)") : Lang.T("  (실제와 다름 ✗)")),
             f.Win is null ? Dim : right ? Good : Bad, 15, bold: true, top: 8));
-        string When(double? t) => t is { } v ? $"{v:0.#}초" : "120초 안에 못 함";
-        _result.Children.Add(Line($"내가 상대를 쓰러뜨림: {When(f.MyKill)} · 상대가 나를 쓰러뜨림: {When(f.TheirKill)}" +
-                                  (_record.Actual is { Seconds: > 0 } a ? $" · 실제 {a.Seconds:0.#}초에 끝남" : ""), TextBrush, 13));
+        string When(double? t) => t is { } v ? Lang.F($"{v:0.#}초") : Lang.T("120초 안에 못 함");
+        _result.Children.Add(Line(Lang.F($"내가 상대를 쓰러뜨림: {When(f.MyKill)} · 상대가 나를 쓰러뜨림: {When(f.TheirKill)}") +
+                                  (_record.Actual is { Seconds: > 0 } a ? Lang.F($" · 실제 {a.Seconds:0.#}초에 끝남") : ""), TextBrush, 13));
         _result.Children.Add(Curves(f));
 
         // 카드별: 실제 사용 횟수 · 피해 vs 시뮬(같은 시간만큼).
-        _result.Children.Add(Line($"카드별 사용 횟수 · 피해 (실제 vs 시뮬, {seconds:0.#}초 기준)", Dim, 12, top: 10));
+        _result.Children.Add(Line(Lang.F($"카드별 사용 횟수 · 피해 (실제 vs 시뮬, {seconds:0.#}초 기준)"), Dim, 12, top: 10));
         var grid = new Grid { Margin = new Thickness(0, 2, 0, 0) };
         grid.ColumnDefinitions.Add(new ColumnDefinition());
         grid.ColumnDefinitions.Add(new ColumnDefinition());
-        var left = Side("나", _record.Board.Concat(_record.Skills), mine, true);
-        var rightPanel = Side("상대", _record.Opponent!.Board.Concat(_record.Opponent.Skills), theirs, false);
+        var left = Side(Lang.T("나"), _record.Board.Concat(_record.Skills), mine, true);
+        var rightPanel = Side(Lang.T("상대"), _record.Opponent!.Board.Concat(_record.Opponent.Skills), theirs, false);
         Grid.SetColumn(rightPanel, 1);
         grid.Children.Add(left);
         grid.Children.Add(rightPanel);
@@ -251,7 +299,7 @@ public sealed class BattleReplayWindow : Window
     private UIElement Side(string title, IEnumerable<BattleCard> cards, BattleResult sim, bool mineSide)
     {
         var panel = new StackPanel { Margin = new Thickness(0, 0, 12, 0) };
-        panel.Children.Add(Line($"{title}: 시뮬 총 피해 {sim.TotalDamage:0} · 버티기 {sim.Sustain:0}", mineSide ? MineBrush : TheirBrush, 13, bold: true));
+        panel.Children.Add(Line(Lang.F($"{title}: 시뮬 총 피해 {sim.TotalDamage:0} · 버티기 {sim.Sustain:0}"), mineSide ? MineBrush : TheirBrush, 13, bold: true));
         var actual = (_record.Actual?.Cards ?? new()).Where(c => c.Mine == mineSide).ToList();
         foreach (var name in cards.Select(c => c.Name ?? "?").Distinct())
         {
@@ -264,8 +312,8 @@ public sealed class BattleReplayWindow : Window
                 continue;
             var off = real.Count > 0 && Math.Abs(realUses - simUses) >= 2;
             var text = $"{_presenter.Name(name)}: " +
-                       (real.Count > 0 ? $"실제 {realUses}회" + (realDamage > 0 ? $" {realDamage}" : "") : "실제 기록 없음") +
-                       $"  /  시뮬 {simUses}회" + (simDamage >= 0.5 ? $" {simDamage:0}" : "");
+                       (real.Count > 0 ? Lang.F($"실제 {realUses}회") + (realDamage > 0 ? $" {realDamage}" : "") : Lang.T("실제 기록 없음")) +
+                       Lang.F($"  /  시뮬 {simUses}회") + (simDamage >= 0.5 ? $" {simDamage:0}" : "");
             panel.Children.Add(Line(text, off ? Bad : TextBrush, 12));
         }
         return panel;
@@ -282,12 +330,12 @@ public sealed class BattleReplayWindow : Window
         {
             var x = w * s / (end - 1);
             canvas.Children.Add(new System.Windows.Shapes.Line { X1 = x, X2 = x, Y1 = 0, Y2 = h, Stroke = new SolidColorBrush(Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF)) });
-            var label = new TextBlock { Text = $"{s}초", Foreground = Dim, FontSize = 11 };
+            var label = new TextBlock { Text = Lang.F($"{s}초"), Foreground = Dim, FontSize = 11 };
             Canvas.SetLeft(label, x - 12);
             Canvas.SetTop(label, h + 2);
             canvas.Children.Add(label);
         }
-        foreach (var (life, brush, name) in new[] { (f.MyLife, MineBrush, "내 체력"), (f.TheirLife, TheirBrush, "상대 체력") })
+        foreach (var (life, brush, name) in new[] { (f.MyLife, MineBrush, Lang.T("내 체력")), (f.TheirLife, TheirBrush, Lang.T("상대 체력")) })
         {
             var line = new Polyline { Stroke = brush, StrokeThickness = 2.5 };
             for (var i = 0; i < life.Count; i++)
@@ -295,8 +343,8 @@ public sealed class BattleReplayWindow : Window
             canvas.Children.Add(line);
         }
         var legend = new TextBlock { FontSize = 12, Margin = new Thickness(6, 2, 0, 0) };
-        legend.Inlines.Add(new System.Windows.Documents.Run("━ 내 체력  ") { Foreground = MineBrush });
-        legend.Inlines.Add(new System.Windows.Documents.Run("━ 상대 체력") { Foreground = TheirBrush });
+        legend.Inlines.Add(new System.Windows.Documents.Run(Lang.T("━ 내 체력  ")) { Foreground = MineBrush });
+        legend.Inlines.Add(new System.Windows.Documents.Run(Lang.T("━ 상대 체력")) { Foreground = TheirBrush });
         canvas.Children.Add(legend);
         return canvas;
     }

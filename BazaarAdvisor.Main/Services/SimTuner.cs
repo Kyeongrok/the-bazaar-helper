@@ -159,7 +159,7 @@ public sealed class SimTuner
             {
                 using var doc = JsonDocument.Parse(line);
                 var j = doc.RootElement;
-                if (!j.TryGetProperty("opponent", out var o) || o.ValueKind != JsonValueKind.Object ||
+                if (RecommendationEngine.WrongOpponent(j) || !j.TryGetProperty("opponent", out var o) || o.ValueKind != JsonValueKind.Object ||
                     !j.TryGetProperty("actual", out var a) || a.ValueKind != JsonValueKind.Object ||
                     !j.TryGetProperty("day", out var d) || d.ValueKind != JsonValueKind.Number ||
                     !a.TryGetProperty("seconds", out var s) || s.ValueKind != JsonValueKind.Number ||

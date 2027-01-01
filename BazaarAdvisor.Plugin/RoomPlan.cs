@@ -43,12 +43,24 @@ public static class RoomPlan
         return best;
     }
 
+    /// <summary>보드에서 빠질 아이템을 둘 자리가 없을 때, 보관함 것을 파는 대신(stashCost, 없으면 못 냄) 빠질 아이템 자체를 팔지.</summary>
+    public static bool SellLeaving(double? leaveCost, double? stashCost, double budget) =>
+        leaveCost is { } cost && cost <= budget && (stashCost is not { } other || cost < other);
+
     /// <summary>골드를 채우려고 팔 것(selling)에 더해, 자리까지 나게 더 팔 것을 붙인 목록. 못 내면 null.</summary>
     public static List<string>? WithRoom(IReadOnlyList<string?> sockets, Func<int, bool> open, int size, IReadOnlyCollection<string> selling,
         IReadOnlyDictionary<string, double> cost, double budget)
     {
         var after = sockets.Select(id => id is not null && selling.Contains(id) ? null : id).ToList();
         return Cheapest(after, open, size, cost, budget) is { } more ? selling.Concat(more.Sell).ToList() : null;
+    }
+
+    /// <summary>WithRoom 과 같되 떨어진 칸도 센다(팔고 나서 왼쪽으로 몰아야 자리가 난다). 못 내면 null.</summary>
+    public static List<string>? WithLooseRoom(IReadOnlyList<string?> sockets, Func<int, bool> open, int size, IReadOnlyCollection<string> selling,
+        IReadOnlyDictionary<string, double> cost, double budget)
+    {
+        var after = sockets.Select(id => id is not null && selling.Contains(id) ? null : id).ToList();
+        return CheapestLoose(after, open, size, cost, budget) is { } more ? selling.Concat(more.Sell).ToList() : null;
     }
 
     /// <summary>떨어진 칸이라도 팔고 나서 왼쪽으로 몰면 size 칸이 나는, 값이 가장 낮은 묶음(열린 칸이 이어진 보드용). 없으면 null.</summary>

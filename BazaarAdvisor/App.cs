@@ -47,6 +47,8 @@ public class App : Application
         // 설정은 시작할 때 한 번 읽어 앱 전체가 같은 인스턴스를 본다(설정 창에서 바꾸면 즉시 반영).
         var settings = AppSettings.Load();
         services.AddSingleton(settings);
+        // 헬퍼 글의 언어. 고정 표(static)가 만들어지기 전에 정해야 해서 여기서 한 번만 맞춘다(바꾸면 다시 켜야 적용).
+        Lang.Use(settings.Language);
 
         // 화면 언어: 게임이 받아 둔 번역 DB(LocalLow\Tempo Storm\The Bazaar\prod\cache\translations)를 읽는다.
         services.AddSingleton<ITranslator>(_ =>

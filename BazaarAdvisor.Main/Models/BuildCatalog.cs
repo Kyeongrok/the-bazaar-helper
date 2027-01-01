@@ -21,8 +21,8 @@ public sealed class BuildCatalog
     public static BuildCatalog Empty(string hero) => new()
     {
         Hero = hero,
-        Source = "가이드 없음 — 전투력으로만",
-        Builds = { new BuildGuide { Id = "none", Name = "(가이드 없음)", NameKo = "(가이드 없음)" } },
+        Source = Lang.T("가이드 없음 — 전투력으로만"),
+        Builds = { new BuildGuide { Id = "none", Name = Lang.T("(가이드 없음)"), NameKo = Lang.T("(가이드 없음)") } },
     };
 }
 
@@ -48,7 +48,10 @@ public sealed class BuildGuide
     /// <summary>화면에 보여 줄 한글 이름(없으면 Name).</summary>
     [JsonPropertyName("name_ko")] public string? NameKo { get; set; }
 
-    [JsonIgnore] public string DisplayName => string.IsNullOrWhiteSpace(NameKo) ? Name : NameKo!;
+    /// <summary>빌드 점수에 곱하는 믿음(마지막에 진 내 덱은 1보다 작다).</summary>
+    [JsonIgnore] public double Trust { get; set; } = 1;
+
+    [JsonIgnore] public string DisplayName => string.IsNullOrWhiteSpace(NameKo) || !Lang.IsKorean && Name.Length > 0 ? Name : NameKo!;
     [JsonPropertyName("url")] public string? Url { get; set; }
 
     /// <summary>가이드가 권하는 "이 날까지는 빌드에 들어가라" 기준. 지나면 목표 빌드 쪽으로 추천을 더 몰아 준다.</summary>
@@ -78,6 +81,12 @@ public sealed class BuildGuide
     [JsonPropertyName("adjacent")] public List<List<string>> Adjacent { get; set; } = new();
 
     [JsonPropertyName("tips")] public List<string> Tips { get; set; } = new();
+
+    /// <summary>화면 언어로 바꾼 팁. 내 보드 · 상대 보드에서 자동 저장한 빌드의 팁은 한국어 문장으로 저장돼 있어 다른 언어에서는 이름(날짜 포함)으로 갈음한다.</summary>
+    [JsonIgnore] public IEnumerable<string> ShownTips => Lang.IsKorean ? Tips
+        : Id.StartsWith("won-", StringComparison.Ordinal) || Id.StartsWith("mine-", StringComparison.Ordinal) || Id.StartsWith("beat-", StringComparison.Ordinal)
+            ? new[] { $"{Name} — " + Lang.T("전투 기록에서 자동 저장(아이템 순서 = 그때 배치).") }
+            : Tips.Select(Lang.T);
 
     /// <summary>상인/이벤트 이름에 이 단어가 있으면 이 빌드와 관련 있다고 본다(이름 기준 추정).</summary>
     [JsonPropertyName("keywords")] public List<string> Keywords { get; set; } = new();

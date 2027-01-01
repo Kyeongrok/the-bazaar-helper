@@ -28,8 +28,33 @@ public sealed class FightForecast
     /// <summary>
     /// 이길 확률(어림): 서로 쓰러뜨리는 시각의 차이 ÷ 빠른 쪽 시각. 실제 전투 기록에 맞춘 값 — NPC 전에서 여유 35% 넘으면 93~98% 이겼지만
     /// 10~35% 는 11판 중 8판(PvP 35판 중 25판), ±10% 는 33판 중 15판뿐이었다(사용자 "니가 이긴다고 해서 했는데 졌잖아").
+    /// 계산이 정확해진 뒤 플레이어전 879판으로 다시 맞춤(12-24): 옛 표는 20% 라던 싸움을 9%, 30% 를 11%, 58% 를 70% 이겼다.
+    /// 맞추는 데 안 쓴 판의 로그손실 0.394 → 0.376.
+    /// 접전은 더 가파르다(12-28): 조금 앞서면(0 ~ 5%) 65%, 조금 뒤지면(−5 ~ −10%) 14% 이겼는데 옛 표는 52% · 37% 라고 했다. 0 근처에 점을 둘로 나눔.
+    /// 플레이어전 1,548판을 앞뒤로 나눠 안 쓴 쪽 로그손실 −0.0035 ± 0.0023, 맞추는 데 안 쓴 몬스터전 1,663판 0.1099 → 0.1072(−0.0027 ± 0.0009).
     /// </summary>
-    public double WinChance
+    public double WinChance => AgainstMonster && Win == true ? MonsterOdds(ByMargin, LowestLife) : ByMargin;
+
+    /// <summary>몬스터(NPC)와의 싸움인지.</summary>
+    public bool AgainstMonster { get; init; }
+
+    /// <summary>내가 상대를 쓰러뜨릴 때까지 내 체력이 가장 낮았던 비율(0~1).</summary>
+    private double LowestLife => MyLife.Count == 0 ? 1 : MyLife.Take(Math.Max(1, (int)Math.Floor(MyKill ?? Horizon) + 1)).Min();
+
+    /// <summary>
+    /// 이긴다고 나온 몬스터전은 체력이 넉넉하면 거의 다 이기고(95% 라던 1,218판 실제 99.6%), 죽을 뻔한 싸움은 그보다 자주 진다
+    /// (불꽃 저글러: 체력 780 에 화상 747 을 버틴다고 95% 라 했지만 9판 중 3판 졌다). 1,608판을 앞뒤로 나눠 안 쓴 쪽 로그손실
+    /// 0.093 → 0.054 · 0.098 → 0.061. 플레이어전은 남은 체력을 넣어도 나아지지 않아(1,548판) 쓰지 않는다. 진다고 나온 55판은 그대로가 맞다(19% · 실제 20%).
+    /// </summary>
+    internal static double MonsterOdds(double odds, double lowestLife)
+    {
+        var logit = Math.Log(odds / (1 - odds)) + 1.0 + 2.5 * (Math.Clamp(lowestLife, 0, 1) - 0.6);
+        // 체력이 바닥까지 내려가는 싸움은 시각 차이가 커도 치명타 한 번에 뒤집힌다: 01-01 칼리코(최저 12%)를 94% 라 하고 졌다.
+        // 1,762판 중 최저 10% 밑 4판은 91% 라 했지만 다 졌다. 상한이 걸린 27판 평균 91 → 71%, 실제 74%. 앞뒤로 나눠 맞춰도 안 쓴 쪽 로그손실이 준다.
+        return Math.Clamp(Math.Min(1 / (1 + Math.Exp(-logit)), 0.3 + 2 * Math.Clamp(lowestLife, 0, 1)), 0.01, 0.995);
+    }
+
+    private double ByMargin
     {
         get
         {
@@ -37,7 +62,7 @@ public sealed class FightForecast
                 return 0.5;
             double mine = Math.Max(1, MyKill ?? Horizon), theirs = Math.Max(1, TheirKill ?? Horizon);
             var margin = (theirs - mine) / Math.Min(mine, theirs);
-            var points = new (double M, double P)[] { (-0.4, 0.2), (0.0, 0.48), (0.2, 0.72), (0.45, 0.9), (0.8, 0.94), (1.2, 0.98) };
+            var points = new (double M, double P)[] { (-1.2, 0.035), (-0.7, 0.08), (-0.2, 0.18), (-0.05, 0.28), (0.05, 0.66), (0.2, 0.86), (0.45, 0.90), (0.8, 0.95) };
             if (margin <= points[0].M)
                 return points[0].P;
             for (var i = 1; i < points.Length; i++)
@@ -66,6 +91,12 @@ public sealed class FightForecast
     /// 플레이어전 595건 적중 505 → 506, 끝나는 시각 오차 2.20 → 2.02초, 로그우도 −253.0 → −253.4(같음).
     /// </summary>
     private const double Cleanse = 0.05;
+
+    /// <summary>지는 쪽 시각이 이기는 쪽의 이 배를 넘으면 이길 확률이 더 바뀌지 않는다(<see cref="WinChance"/> 표의 가장 먼 점 −1.2).</summary>
+    private const double DecidedRatio = 2.2;
+
+    /// <summary>승률 계산도 늘 끝(120초)까지 돌린다(짧게 도는 계산과 답이 같은지 견주는 용도).</summary>
+    internal static bool FullHorizon { get; set; }
 
     /// <summary>
     /// 모래폭풍 누적 피해(초 단위, 0~120초). 게임 규칙(BazaarCardDealer.SimulateCombat, 기본 모드 설정):
@@ -125,15 +156,21 @@ public sealed class FightForecast
         var monster = db.FindMonster(entry?.MonsterId);
         if (monster is null || monster.Items.Count == 0)
             return null;
+        if (MonsterHealth is { } known && known.TryGetValue(monster.Name, out var real) && real > 0)
+            monster = monster with { HealthMax = real };
         return Predict(simulator, snapshot, monster, MonsterStats);
     }
 
-    private static readonly IReadOnlyDictionary<string, int> MonsterStats = new Dictionary<string, int> { ["RageMax"] = 50 };
+    /// <summary>싸워 본 몬스터의 실제 최대 체력(이름별, 가장 최근 기록). 서버 값이 설치된 게임 데이터와 다른 것이 있다(12-25, 90종 중 3종):
+    /// 폭력배는 데이터 2,550 · 실제 5,760 — 고를 때는 14초에 이긴다고 하고 전투가 시작되면 진다고 했다. 다섯 번 골라 다섯 번 졌다.</summary>
+    internal static IReadOnlyDictionary<string, int>? MonsterHealth { get; set; }
+
+    private static readonly IReadOnlyDictionary<string, int> MonsterStats = new Dictionary<string, int> { ["RageMax"] = 50, [BattleSimulator.MonsterFightKey] = 1 };
 
     /// <summary>전투 중 상대(플레이어 또는 NPC)의 실제 보드로 예측한다. 보드가 아직 안 왔으면 null.</summary>
     /// <param name="calibrate">false 면 카드의 LiveBonus 를 다시 맞추지 않는다(패배 회고: 실제 보드로 한 번 맞춘 뒤 가상 보드를 여러 번 돌릴 때).</param>
     /// <param name="winOnly">true 면 승패 · 쓰러지는 시각만 쓴다: 화면용 "상대 30초 피해" 시뮬을 건너뛴다(과거 상대와 붙여 보기 · 패배 돌아보기 — 상대마다 1번씩 아낌).</param>
-    public static FightForecast? Predict(BattleSimulator simulator, GameSnapshot snapshot, OpponentInfo? opponent, bool calibrate = true, bool winOnly = false)
+    public static FightForecast? Predict(BattleSimulator simulator, GameSnapshot snapshot, OpponentInfo? opponent, bool calibrate = true, bool winOnly = false, bool oddsOnly = false)
     {
         var items = opponent?.Board.Where(c => c.IsItem).OrderBy(c => c.Socket ?? 99).ToList();
         if (opponent is null || items is null || items.Count == 0)
@@ -147,15 +184,59 @@ public sealed class FightForecast
             : opponent.Attributes.TryGetValue("Health", out var h) ? h : 0;
         // NPC(몬스터) 전투(State "Combat")면 몬스터 분노 최대치 50, 플레이어면 시뮬 기본(영웅 100).
         var stats = opponent.Attributes;
-        if (snapshot.State == "Combat" && !stats.ContainsKey("RageMax"))
-            stats = new Dictionary<string, int>(stats) { ["RageMax"] = 50 };
-        return Predict(simulator, snapshot,
-            new Monster(opponent.Name ?? opponent.Hero ?? "상대", hp, opponent.Level ?? 0, items, opponent.Skills),
-            stats, winOnly);
+        if (snapshot.State == "Combat")
+        {
+            var beast = new Dictionary<string, int>(stats) { [BattleSimulator.MonsterFightKey] = 1 };
+            beast.TryAdd("RageMax", 50);
+            stats = beast;
+        }
+        var foe = new Monster(opponent.Name ?? opponent.Hero ?? Lang.T("상대"), hp, opponent.Level ?? 0, items, opponent.Skills);
+        // 이길 확률은 이기는 쪽 시각의 2.2배(WinChance 표의 끝)보다 뒤를 보지 않는다. 그래서 짧게 돌려 보고 모자랄 때만 더 길게 돌린다:
+        // 뒷날 전투는 대개 10초 안팎에 끝나는데 늘 120초를 돌려 추천이 늦었다(12-26 사용자 "뒷날 가면 계산이 너무 느린데").
+        if (oddsOnly && !FullHorizon)
+            foreach (var span in new[] { 30.0, 60.0 })
+            {
+                var quick = Predict(simulator, snapshot, foe, stats, true, span);
+                var needs = Math.Min(quick.MyKill ?? double.MaxValue, quick.TheirKill ?? double.MaxValue) * DecidedRatio;
+                if (needs <= span)
+                    return quick;
+                // 30초 안에 아무도 안 쓰러지면(또는 27초 뒤면) 60초로도 결론이 안 난다: 바로 끝까지 돌린다.
+                if (needs > 60)
+                    break;
+            }
+        return Predict(simulator, snapshot, foe, stats, winOnly);
+    }
+
+    /// <summary>
+    /// 상대(defender)가 실제로 중독된 구간: 내가 건 독 + 상대의 자해 독 − 상대 회복이 지운 것. "적이 중독인 동안" 효과가 없으면 null.
+    /// 독 카드만 있으면 내내 중독으로 보던 때, 12-25 51판 7일차 Eridann 전(독 8, 상대 회복 1,869)에서 바실리스크 송곳니(+75%) · 독성(+15%) 극대화가
+    /// 내내 켜져 실제로는 한 번도 안 터진 극대화로 진 싸움을 12초에 이긴다고 했다.
+    /// </summary>
+    private static IReadOnlyList<(double From, double To)>? PoisonedSpans(BattleResult attacker, BattleResult defender)
+    {
+        if (!attacker.ReactsToEnemyPoison)
+            return null;
+        var spans = new List<(double From, double To)>();
+        double level = 0, since = -1;
+        foreach (var (time, change) in attacker.PoisonChanges.Where(c => c.Enemy != 0).Select(c => (c.Time, c.Enemy))
+                     .Concat(defender.PoisonChanges.Where(c => c.Self != 0).Select(c => (c.Time, c.Self))).OrderBy(c => c.Item1))
+        {
+            level = Math.Max(0, level + change);
+            if (level > 0 && since < 0)
+                since = time;
+            else if (level <= 0 && since >= 0)
+            {
+                spans.Add((since, time));
+                since = -1;
+            }
+        }
+        if (since >= 0)
+            spans.Add((since, Horizon + 1));
+        return spans;
     }
 
     private static FightForecast Predict(BattleSimulator simulator, GameSnapshot snapshot, Monster monster,
-        IReadOnlyDictionary<string, int> theirStats, bool winOnly = false)
+        IReadOnlyDictionary<string, int> theirStats, bool winOnly = false, double horizon = Horizon)
     {
         var myBoard = snapshot.Board.Where(c => c.IsItem).OrderBy(c => c.Socket ?? 99).ToList();
         // 서로의 능력치를 넘긴다: 낫 "상대 최대 체력의 k% 피해"처럼 상대 체력에 비례하는 효과가 있다.
@@ -169,21 +250,23 @@ public sealed class FightForecast
         // 서로의 카드: 상대 오라 중 내 쪽에도 걸리는 것(애넥시안 사보타주 …)을 넣는다.
         var theirCards = monster.Items.Concat(monster.Skills).ToList();
         var myCards = myBoard.Concat(snapshot.Skills).ToList();
-        var mine = simulator.Run(myBoard, snapshot.Skills, Horizon, player: snapshot.Attributes, opponent: theirFull, enemyCards: theirCards);
-        var theirs = simulator.Run(monster.Items, monster.Skills, Horizon, player: theirFull, opponent: myStats, enemyCards: myCards);
+        var split = winOnly && horizon > 60;
+        var (mine, theirs) = BattleSimulator.Both(
+            () => simulator.Run(myBoard, snapshot.Skills, horizon, player: snapshot.Attributes, opponent: theirFull, enemyCards: theirCards),
+            () => simulator.Run(monster.Items, monster.Skills, horizon, player: theirFull, opponent: myStats, enemyCards: myCards), split);
         // "적이 아이템을 쓸 때"(세이렌 · 덫 덩굴 …) 반응도 서로 쓴 시각을 넘겨 맞춘다.
         // 서로 영향을 줄 것(빙결 · 감속 · 파괴, "적이 쓸 때" 반응)이 있을 때만 한 번 더 돌린다(계산 시간).
         if (mine.ControlEvents.Count > 0 || theirs.ControlEvents.Count > 0 || mine.ReactsToEnemy || theirs.ReactsToEnemy ||
-            mine.ReactsToHits || theirs.ReactsToHits)
+            mine.ReactsToHits || theirs.ReactsToHits || mine.ReactsToEnemyPoison || theirs.ReactsToEnemyPoison)
         {
-            var nextMine = simulator.Run(myBoard, snapshot.Skills, Horizon, player: snapshot.Attributes, opponent: theirFull,
-                incoming: theirs.ControlEvents, enemyUses: theirs.UseTimes, enemyFastest: theirs.UseFastest, enemyUseTags: theirs.UseTags, enemyHastes: theirs.HasteTimes, enemyCards: theirCards,
-                enemyHits: mine.ReactsToHits ? theirs.HitTimes : null);
-            var nextTheirs = simulator.Run(monster.Items, monster.Skills, Horizon, player: theirFull, opponent: myStats,
-                incoming: mine.ControlEvents, enemyUses: mine.UseTimes, enemyFastest: mine.UseFastest, enemyUseTags: mine.UseTags, enemyHastes: mine.HasteTimes, enemyCards: myCards,
-                enemyHits: theirs.ReactsToHits ? mine.HitTimes : null);
-            mine = nextMine;
-            theirs = nextTheirs;
+            var (m, t) = (mine, theirs);
+            (mine, theirs) = BattleSimulator.Both(
+                () => simulator.Run(myBoard, snapshot.Skills, horizon, player: snapshot.Attributes, opponent: theirFull,
+                    incoming: t.ControlEvents, enemyUses: t.UseTimes, enemyFastest: t.UseFastest, enemyUseTags: t.UseTags, enemyHastes: t.HasteTimes, enemyCards: theirCards,
+                    enemyHits: m.ReactsToHits ? t.HitTimes : null, enemyPoisoned: PoisonedSpans(m, t)),
+                () => simulator.Run(monster.Items, monster.Skills, horizon, player: theirFull, opponent: myStats,
+                    incoming: m.ControlEvents, enemyUses: m.UseTimes, enemyFastest: m.UseFastest, enemyUseTags: m.UseTags, enemyHastes: m.HasteTimes, enemyCards: myCards,
+                    enemyHits: t.ReactsToHits ? m.HitTimes : null, enemyPoisoned: PoisonedSpans(t, m)), split);
         }
 
         var myHp = snapshot.HealthMax > 0 ? snapshot.HealthMax : snapshot.Health;
@@ -193,9 +276,11 @@ public sealed class FightForecast
         Func<int, double> theirCut = _ => 0;
 
         double? KillTime(BattleResult attacker, Func<int, double> attackerCut, BattleResult defender, Func<int, double> defenderCut, int hp,
-            List<double>? trace = null)
+            List<double>? trace = null, List<double>? shieldDamage = null, List<bool>? shielded = null)
         {
             trace?.Add(1);
+            shieldDamage?.Add(0);
+            shielded?.Add(false);
             if (hp <= 0)
                 return null;
             // 폭풍은 누가 열든 양쪽 모두에게 분다.
@@ -203,6 +288,7 @@ public sealed class FightForecast
             // 초마다 체력을 따라간다: 받은 피해를 빼고 회복·보호막을 더하되 최대 체력은 넘지 않는다
             // (흡혈처럼 큰 회복을 그냥 쌓으면 체력이 무한히 느는 것으로 잘못 본다).
             var life = (double)hp;
+            var top = (double)hp; // 지금 최대 체력(축소 물약이 깎는다)
             // 보호막은 체력과 따로: 최대 체력에 막히지 않고 쌓였다가 피해를 먼저 받는다.
             var shield = 0.0;
             var revives = new Queue<double>(defender.Revives);
@@ -210,7 +296,7 @@ public sealed class FightForecast
             var safeUntil = 0;
             // 걸린 화상 · 독: 회복에 정화되지 않았을 때(plain)와 정화될 때(live). 두 값의 비로 화상 · 독 피해를 줄인다.
             double plainBurn = 0, liveBurn = 0, plainPoison = 0, livePoison = 0;
-            for (var s = 1; s <= Horizon; s++)
+            for (var s = 1; s <= horizon; s++)
             {
                 var status = attacker.StatusDuring(s);
                 var healing = defender.StatusDuring(s);
@@ -235,6 +321,9 @@ public sealed class FightForecast
                 var guard = defender.Guards.Sum(g =>
                     Math.Max(0, Math.Min(s, g.Start + g.Seconds) - Math.Max(s - 1, g.Start)) * g.Percent);
                 damage *= 1 - Math.Clamp(guard, 0, 1);
+                // 보호막이 있었다면 깎았을 양의 누적(화상은 절반만 깎고 독은 지나간다).
+                shieldDamage?.Add(shieldDamage[^1] + Math.Max(0, damage - (burnHit / 2 + poisonHit) * (1 - Math.Clamp(guard, 0, 1))));
+                var before = life;
                 if (s > safeUntil)
                 {
                     var burnPart = burnHit * (1 - Math.Clamp(guard, 0, 1));
@@ -246,29 +335,41 @@ public sealed class FightForecast
                     shield -= burnAbsorbed / 2;
                     life -= direct - absorbed + burnPart - burnAbsorbed + poisonPart;
                 }
+                shielded?.Add(shield > 0);
+                // 이 1초 안의 어느 순간에 쓰러지는지: 정수 초로만 보면 12.1초와 12.9초가 같아 접전을 반반으로 봤다.
+                // 플레이어전 1063판 적중 915 → 924, 로그손실 0.3547 → 0.3501(차이 −0.0046 ±0.0014, 12-26).
+                var part = before > 0 && before > life ? Math.Clamp(before / (before - life), 0, 1) : 1;
+                foreach (var cut in attacker.MaxCuts)
+                    if (cut.Time > s - 1 && cut.Time <= s)
+                        top = Math.Max(1, top - cut.Amount);
+                // 늘어난 최대 체력만큼 상한도 오른다: 안 올리던 때 상대가 최대 체력을 늘리는 70판에서 내 승률을 12.5%p 높게 봤다(12-26).
+                foreach (var gain in defender.MaxGains)
+                    if (gain.Time > s - 1 && gain.Time <= s)
+                        top += gain.Amount;
+                life = Math.Min(life, top);
                 if (life <= 0)
                 {
                     // 처음 쓰러질 때 되살아나는 카드: 회복하고 그 초는 피해를 받지 않는다(메멘토 모리 "1초 무적"과 같게).
                     if (revives.Count == 0)
                     {
                         trace?.Add(0);
-                        return s;
+                        return s - 1 + part;
                     }
                     var amount = revives.Dequeue();
-                    life = Math.Min(hp, amount > 0 ? amount : hp);
+                    life = Math.Min(top, amount > 0 ? amount : top);
                     safeUntil = s + 1;
                 }
                 // 체력이 기준 아래면 그 보호막·회복이 들어간다(한 번만인 것은 한 번, 아니면 그 초마다).
                 for (var i = 0; i < low.Count; i++)
                 {
                     var x = low[i];
-                    if (x.Used || life >= hp * x.Fraction)
+                    if (x.Used || life >= top * x.Fraction)
                         continue;
                     life += x.Amount;
                     low[i] = x with { Used = x.Once };
                 }
-                life = Math.Min(hp, life + heal);
-                trace?.Add(Math.Clamp(life / hp, 0, 1));
+                life = Math.Min(top, life + heal);
+                trace?.Add(Math.Clamp(life / top, 0, 1));
                 shield += shieldGain;
             }
             return null;
@@ -278,18 +379,21 @@ public sealed class FightForecast
         // 지금 결과로 양쪽 체력을 초마다 따라간 뒤, 그 체력을 넘겨 한 번 더 돌린다.
         var myLife = new List<double>();
         var theirLife = new List<double>();
-        KillTime(theirs, myCut, mine, theirCut, myHp, myLife);
-        KillTime(mine, theirCut, theirs, myCut, monster.HealthMax, theirLife);
-        if ((mine.ReactsToHealth || theirs.ReactsToHealth) && (myLife.Any(x => x < 0.999) || theirLife.Any(x => x < 0.999)))
+        var onMyShield = new List<double>();
+        var onTheirShield = new List<double>();
+        List<bool> myShielded = new(), theirShielded = new();
+        KillTime(theirs, myCut, mine, theirCut, myHp, myLife, onMyShield, myShielded);
+        KillTime(mine, theirCut, theirs, myCut, monster.HealthMax, theirLife, onTheirShield, theirShielded);
+        if (mine.ReadsShield || theirs.ReadsShield ||
+            (mine.ReactsToHealth || theirs.ReactsToHealth) && (myLife.Any(x => x < 0.999) || theirLife.Any(x => x < 0.999)))
         {
-            var nextMine = simulator.Run(myBoard, snapshot.Skills, Horizon, player: snapshot.Attributes, opponent: theirFull,
-                incoming: theirs.ControlEvents, enemyUses: theirs.UseTimes, selfHealth: myLife, enemyHealth: theirLife, enemyFastest: theirs.UseFastest, enemyUseTags: theirs.UseTags, enemyHastes: theirs.HasteTimes, enemyCards: theirCards,
-                enemyHits: mine.ReactsToHits ? theirs.HitTimes : null);
-            var nextTheirs = simulator.Run(monster.Items, monster.Skills, Horizon, player: theirFull, opponent: myStats,
-                incoming: mine.ControlEvents, enemyUses: mine.UseTimes, selfHealth: theirLife, enemyHealth: myLife, enemyFastest: mine.UseFastest, enemyUseTags: mine.UseTags, enemyHastes: mine.HasteTimes, enemyCards: myCards,
-                enemyHits: theirs.ReactsToHits ? mine.HitTimes : null);
-            mine = nextMine;
-            theirs = nextTheirs;
+            var (m, t) = (mine, theirs);
+            (mine, theirs) = BattleSimulator.Both(() => simulator.Run(myBoard, snapshot.Skills, horizon, player: snapshot.Attributes, opponent: theirFull,
+                incoming: t.ControlEvents, enemyUses: t.UseTimes, selfHealth: myLife, enemyHealth: theirLife, enemyFastest: t.UseFastest, enemyUseTags: t.UseTags, enemyHastes: t.HasteTimes, enemyCards: theirCards,
+                enemyHits: m.ReactsToHits ? t.HitTimes : null, enemyPoisoned: PoisonedSpans(m, t), shieldDamage: m.ReadsShield ? onMyShield : null, enemyShielded: m.ReactsToHealth ? theirShielded : null),
+            () => simulator.Run(monster.Items, monster.Skills, horizon, player: theirFull, opponent: myStats,
+                incoming: m.ControlEvents, enemyUses: m.UseTimes, selfHealth: theirLife, enemyHealth: myLife, enemyFastest: m.UseFastest, enemyUseTags: m.UseTags, enemyHastes: m.HasteTimes, enemyCards: myCards,
+                enemyHits: t.ReactsToHits ? m.HitTimes : null, enemyPoisoned: PoisonedSpans(t, m), shieldDamage: t.ReadsShield ? onTheirShield : null, enemyShielded: t.ReactsToHealth ? myShielded : null), split);
         }
 
         var myLifeFinal = new List<double>();
@@ -299,6 +403,7 @@ public sealed class FightForecast
         return new FightForecast
         {
             Monster = monster,
+            AgainstMonster = theirStats.ContainsKey(BattleSimulator.MonsterFightKey),
             MyLife = myLifeFinal,
             TheirLife = theirLifeFinal,
             Mine = mine,
@@ -312,37 +417,37 @@ public sealed class FightForecast
     /// <summary>한 줄 요약: "이김 (14초 처치)".</summary>
     public string Short() => Win switch
     {
-        true when Close => $"접전 · 이길 확률 약 {WinChance * 100:0}% (내가 {MyKill:0}초, 상대 {TheirKill:0}초)",
-        true => $"이김 ({MyKill:0}초 처치)",
-        false => $"질 위험 (상대가 {TheirKill:0}초에 처치)",
-        _ => "결판 안 남",
+        true when Close => Lang.F($"접전 · 이길 확률 약 {WinChance * 100:0}% (내가 {MyKill:0.0}초, 상대 {TheirKill:0.0}초)"),
+        true => Lang.F($"이김 ({Math.Ceiling(MyKill ?? 0):0}초 처치)"),
+        false => Lang.F($"질 위험 (상대가 {Math.Ceiling(TheirKill ?? 0):0}초에 처치)"),
+        _ => Lang.T("결판 안 남"),
     };
 
     public string Headline() => Win switch
     {
-        true when Close => $"접전 · 이길 확률 약 {WinChance * 100:0}% — 내가 {MyKill:0}초, 상대는 {TheirKill:0}초에 처치",
-        true => $"이김 예상 · 내가 {MyKill:0}초에 처치" + (TheirKill is { } t ? $", 상대는 {t:0}초 걸림" : ", 상대는 나를 못 쓰러뜨림"),
-        false => $"질 위험 · 상대가 {TheirKill:0}초에 나를 처치" + (MyKill is { } m ? $", 나는 {m:0}초 걸림" : $", 나는 {Horizon:0}초 안에 못 쓰러뜨림"),
-        _ => $"{Horizon:0}초 안에 결판 안 남 (모래폭풍 싸움)",
+        true when Close => Lang.F($"접전 · 이길 확률 약 {WinChance * 100:0}% — 내가 {MyKill:0.0}초, 상대는 {TheirKill:0.0}초에 처치"),
+        true => Lang.F($"이김 예상 · 내가 {Math.Ceiling(MyKill ?? 0):0}초에 처치") + (TheirKill is { } t ? Lang.F($", 상대는 {Math.Ceiling(t):0}초 걸림") : Lang.T(", 상대는 나를 못 쓰러뜨림")),
+        false => Lang.F($"질 위험 · 상대가 {Math.Ceiling(TheirKill ?? 0):0}초에 나를 처치") + (MyKill is { } m ? Lang.F($", 나는 {Math.Ceiling(m):0}초 걸림") : Lang.F($", 나는 {Horizon:0}초 안에 못 쓰러뜨림")),
+        _ => Lang.F($"{Horizon:0}초 안에 결판 안 남 (모래폭풍 싸움)"),
     };
 
     public string EnemyLine()
     {
         double T(string k) => Theirs30.Totals.TryGetValue(k, out var v) ? v : 0;
         var parts = new List<string>();
-        foreach (var (label, key) in new[] { ("피해", "피해"), ("독", "독 피해"), ("화상", "화상 피해") })
+        foreach (var (label, key) in new[] { (Lang.T("피해"), "피해"), (Lang.T("독"), "독 피해"), (Lang.T("화상"), "화상 피해") })
             if (T(key) >= 0.5)
                 parts.Add($"{label} {T(key):0}");
         var sustain = Theirs.SustainAt(30);
         var control = Theirs.ControlAt(30);
-        return $"상대 HP {Monster.HealthMax} · 30초 피해 {TheirDamage30:0}" +
+        return Lang.F($"상대 HP {Monster.HealthMax} · 30초 피해 {TheirDamage30:0}") +
                (parts.Count > 0 ? $" ({string.Join(" · ", parts)})" : "") +
-               (sustain >= 0.5 ? $" · 버티기 {sustain:0}" : "") +
-               (control >= 0.05 ? $" · 묶기 {control:0.#}초" : "");
+               (sustain >= 0.5 ? Lang.F($" · 버티기 {sustain:0}") : "") +
+               (control >= 0.05 ? Lang.F($" · 묶기 {control:0.#}초") : "");
     }
 
     public string MineLine(int myHp) =>
-        $"나 HP {myHp} · 30초 피해 {Mine.DamageAt(30):0}" +
-        (Mine.SustainAt(30) >= 0.5 ? $" · 버티기 {Mine.SustainAt(30):0}" : "") +
-        (Mine.ControlAt(30) >= 0.05 ? $" · 묶기 {Mine.ControlAt(30):0.#}초" : "");
+        Lang.F($"나 HP {myHp} · 30초 피해 {Mine.DamageAt(30):0}") +
+        (Mine.SustainAt(30) >= 0.5 ? Lang.F($" · 버티기 {Mine.SustainAt(30):0}") : "") +
+        (Mine.ControlAt(30) >= 0.05 ? Lang.F($" · 묶기 {Mine.ControlAt(30):0.#}초") : "");
 }

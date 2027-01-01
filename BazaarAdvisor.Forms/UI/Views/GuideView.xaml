@@ -1,7 +1,7 @@
 <UserControl
     x:Class="BazaarAdvisor.Forms.UI.Views.GuideView"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:l="clr-namespace:BazaarAdvisor.Forms.UI">
     <UserControl.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
@@ -80,7 +80,7 @@
                         Padding="12,0"
                         HorizontalAlignment="Right"
                         Command="{Binding OpenUrlCommand}"
-                        Content="Mobalytics에서 보기"
+                        Content="{l:T 'Mobalytics에서 보기'}"
                         Style="{StaticResource SecondaryButtonStyle}" />
                 </Grid>
 

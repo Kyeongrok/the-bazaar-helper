@@ -46,7 +46,7 @@ public partial class GuideViewModel : ObservableObject
         Builds.Clear();
         if (catalog is null)
         {
-            SourceText = "빌드 가이드 파일이 없습니다.";
+            SourceText = Lang.T("빌드 가이드 파일이 없습니다.");
             return;
         }
 
@@ -100,23 +100,23 @@ public partial class GuideViewModel : ObservableObject
 
         string N(string english) => _presenter.Name(english);
 
-        Cards("핵심 아이템", value.Core);
-        Cards("핵심 스킬", value.SkillsKey, isSkill: true);
-        Cards("초반", value.Early);
-        Cards("중반", value.Mid);
-        Cards("후반", value.Late);
-        Cards("보조", value.Support);
-        Cards("쓸만한 스킬", value.SkillsOk, isSkill: true);
-        Cards("필러", value.Filler);
-        Text("시너지", value.Synergies.Where(p => p.Count == 2).Select(p => $"{N(p[0])} + {N(p[1])}"));
-        Text("붙여 둘 것", value.Adjacent.Where(p => p.Count == 2).Select(p => $"{N(p[0])} ↔ {N(p[1])}"));
-        Text("추천 인챈트", value.Enchants.Select(e =>
-            $"{(e.Key == "*" ? "아무 아이템" : N(e.Key))}: {string.Join("/", e.Value.Select(_presenter.Term))}"));
-        Text("업그레이드 우선", value.UpgradePriority.Select(N));
-        Text("결정 시점", new[] { $"{value.CommitByDay}일차까지" });
+        Cards(Lang.T("핵심 아이템"), value.Core);
+        Cards(Lang.T("핵심 스킬"), value.SkillsKey, isSkill: true);
+        Cards(Lang.T("초반"), value.Early);
+        Cards(Lang.T("중반"), value.Mid);
+        Cards(Lang.T("후반"), value.Late);
+        Cards(Lang.T("보조"), value.Support);
+        Cards(Lang.T("쓸만한 스킬"), value.SkillsOk, isSkill: true);
+        Cards(Lang.T("필러"), value.Filler);
+        Text(Lang.T("시너지"), value.Synergies.Where(p => p.Count == 2).Select(p => $"{N(p[0])} + {N(p[1])}"));
+        Text(Lang.T("붙여 둘 것"), value.Adjacent.Where(p => p.Count == 2).Select(p => $"{N(p[0])} ↔ {N(p[1])}"));
+        Text(Lang.T("추천 인챈트"), value.Enchants.Select(e =>
+            $"{(e.Key == "*" ? Lang.T("아무 아이템") : N(e.Key))}: {string.Join("/", e.Value.Select(_presenter.Term))}"));
+        Text(Lang.T("업그레이드 우선"), value.UpgradePriority.Select(N));
+        Text(Lang.T("결정 시점"), new[] { Lang.F($"{value.CommitByDay}일차까지") });
         var names = value.Core.Concat(value.Early).Concat(value.Mid).Concat(value.Late).Concat(value.Support)
             .Concat(value.Filler).Concat(value.SkillsKey).Concat(value.SkillsOk).ToList();
-        Text("팁", value.Tips.Select(t => "• " + _presenter.Localize(t, names)));
+        Text(Lang.T("팁"), value.ShownTips.Select(t => "• " + _presenter.Localize(t, names)));
     }
 
     [RelayCommand]

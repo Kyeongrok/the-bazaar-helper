@@ -8,3 +8,9 @@ publish/
 .idea/
 *.user
 *.suo
+
+# 게임이 없는 릴리즈 빌드가 쓰는 플러그인(전역 gitignore 의 *.dll 예외)
+!BazaarAdvisor.Plugin/prebuilt/BazaarAdvisor.Plugin.dll
+
+# 이 PC 의 테스트용 빌드에만 자동 진행을 넣는 스위치(Directory.Build.props)
+AutoPlay.local.props

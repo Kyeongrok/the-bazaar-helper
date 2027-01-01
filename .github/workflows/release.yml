@@ -1,0 +1,86 @@
+name: Release
+
+# v 로 시작하는 태그(예: v0.2.216)를 push 하면 단일 exe · zip · 설치판을 만들어 릴리즈에 올린다.
+# 손으로 돌리면 릴리즈는 안 만들고 Actions 산출물로만 올린다.
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "8.0.x"
+
+      # 게임 DLL 이 없어 플러그인은 미리 빌드한 것을 쓴다. 소스만 고치고 안 바꿨으면 여기서 멈춘다.
+      - name: Check prebuilt plugin
+        shell: pwsh
+        run: ./tools/plugin-prebuilt.ps1 -Check
+
+      - name: Version
+        id: version
+        shell: pwsh
+        run: |
+          $v = if ("${{ github.ref }}" -like 'refs/tags/v*') { "${{ github.ref_name }}".Substring(1) } else { '0.0.0' }
+          "version=$v" >> $env:GITHUB_OUTPUT
+
+      # 단일 exe 는 빌드 가이드(Data)와 플러그인(Plugin)까지 안에 담는다. 폴더판은 zip 과 설치판이 쓴다.
+      - name: Publish
+        shell: pwsh
+        run: |
+          $v = "${{ steps.version.outputs.version }}"
+          $common = 'BazaarAdvisor/BazaarAdvisor.csproj', '-c', 'Release', '-r', 'win-x64', '--self-contained', 'true', '-p:DebugType=none', '-p:AutoPlay=false', "-p:Version=$v"
+          dotnet publish @common -o publish
+          if ($LASTEXITCODE -ne 0) { throw 'publish 실패' }
+          dotnet publish @common -o publish-single -p:PublishSingleFile=true -p:IncludeAllContentForSelfExtract=true -p:EnableCompressionInSingleFile=true
+          if ($LASTEXITCODE -ne 0) { throw 'publish(단일 exe) 실패' }
+          foreach ($f in 'BazaarAdvisor.exe', 'Plugin/BazaarAdvisor.Plugin.dll', 'Data/mak_builds.json') {
+            if (-not (Test-Path "publish/$f")) { throw "publish 에 $f 가 없습니다" }
+          }
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Compress-Archive -Path publish/* -DestinationPath "dist/BazaarAdvisor-v$v-win-x64.zip"
+          Copy-Item publish-single/BazaarAdvisor.exe "dist/BazaarAdvisor-v$v-win-x64.exe"
+          Get-ChildItem dist | Select-Object Name, Length | Format-Table -AutoSize
+
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: BazaarAdvisor
+          path: dist/*.exe
+
+      - name: Create or update GitHub release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $assets = (Get-ChildItem dist).FullName
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) { gh release upload $tag $assets --clobber }
+          else { gh release create $tag $assets --title $tag --generate-notes }
+
+      # 설치판 + 자동 업데이트(Velopack). packId 는 BazaarAdvisor 로 하면 안 된다 — 기록이 쌓이는
+      # %LocalAppData%\BazaarAdvisor 에 설치되어 제거할 때 기록까지 지워진다.
+      - name: Installer
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          $repo = "https://github.com/${{ github.repository }}"
+          dotnet tool install -g vpk --version 0.0.1298
+          if ($LASTEXITCODE -ne 0) { throw 'vpk 설치 실패' }
+          # 이전 버전이 있으면 바뀐 부분만 받는 꾸러미를 만든다. 첫 설치판에는 없어서 실패해도 된다.
+          vpk download github --repoUrl $repo --token $env:GH_TOKEN --outputDir releases
+          vpk pack --packId BazaarHelper --packTitle "Bazaar Advisor" --packAuthors Kyeongrok --packVersion "${{ steps.version.outputs.version }}" --packDir publish --mainExe BazaarAdvisor.exe --icon BazaarAdvisor/app.ico --outputDir releases
+          if ($LASTEXITCODE -ne 0) { throw 'vpk pack 실패' }
+          vpk upload github --repoUrl $repo --token $env:GH_TOKEN --tag "${{ github.ref_name }}" --releaseName "${{ github.ref_name }}" --outputDir releases --publish --merge
+          if ($LASTEXITCODE -ne 0) { throw 'vpk upload 실패' }

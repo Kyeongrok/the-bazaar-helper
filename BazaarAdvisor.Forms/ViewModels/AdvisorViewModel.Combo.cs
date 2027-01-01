@@ -65,7 +65,7 @@ public partial class AdvisorViewModel
     {
         if (Snapshot is not { InRun: true } snapshot || snapshot.InCombat)
         {
-            SetCombo("none", "전투 중이거나 런 밖이라 계산할 수 없음");
+            SetCombo("none", Lang.T("전투 중이거나 런 밖이라 계산할 수 없음"));
             return;
         }
         string items = ComboItems(snapshot), from = ComboOrder(snapshot);
@@ -80,7 +80,7 @@ public partial class AdvisorViewModel
         }
         catch (Exception ex)
         {
-            error = "계산 오류: " + ex.Message;
+            error = Lang.T("계산 오류: ") + ex.Message;
         }
         finally
         {
@@ -95,7 +95,7 @@ public partial class AdvisorViewModel
         }
         if (Snapshot is not { } current || ComboItems(current) != items || ComboOrder(current) != from)
         {
-            SetCombo("none", "계산하는 동안 보드가 바뀜 — 다시 눌러 주세요");
+            SetCombo("none", Lang.T("계산하는 동안 보드가 바뀜 — 다시 눌러 주세요"));
             return;
         }
         _comboChoices = result.Choices;
@@ -190,15 +190,15 @@ public partial class AdvisorViewModel
             Board = board,
             FromStash = up,
             ToStash = down,
-            Reasons = up.Select(c => (c, "조합 계산에서 찾음")).Concat(down.Select(c => (c, "고른 조합에 안 들어감"))).ToDictionary(x => x.c, x => x.Item2),
-            Notes = done ? new[] { "조합 계산에서 고른 배치를 쓰는 중(아이템이 바뀌면 다시 추천)" } : plan.Notes,
+            Reasons = up.Select(c => (c, Lang.T("조합 계산에서 찾음"))).Concat(down.Select(c => (c, Lang.T("고른 조합에 안 들어감")))).ToDictionary(x => x.c, x => x.Item2),
+            Notes = done ? new[] { Lang.T("조합 계산에서 고른 배치를 쓰는 중(아이템이 바뀌면 다시 추천)") } : plan.Notes,
             Unchanged = done,
         };
     }
 
     /// <summary>가진 아이템 · 등급 · 인챈트 · 스킬 · 칸 수: 하나라도 바뀌면 찾은 조합이 더는 맞지 않는다.</summary>
     private static string ComboItems(GameSnapshot s) =>
-        ItemsSignature(s) + "|" + string.Join(",", s.Skills.Select(c => $"{c.TemplateId}/{c.Tier}").OrderBy(x => x)) + "|" + s.BoardSlots;
+        EventFeedback.Owned(s) + "|" + s.BoardSlots;
 
     private static string ComboOrder(GameSnapshot s) =>
         string.Join(",", s.Board.Where(c => c.IsItem).OrderBy(c => c.Socket ?? 99).Select(c => c.Id));

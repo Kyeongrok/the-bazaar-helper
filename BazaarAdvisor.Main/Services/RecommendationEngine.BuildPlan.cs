@@ -77,10 +77,19 @@ public sealed partial class RecommendationEngine
         return day < 2 || coreOwned < 2 || coreTotal <= 0 ? byDay : Math.Max(byDay, Math.Min(0.6, (double)coreOwned / coreTotal));
     }
 
+    /// <summary>
+    /// 지금 보드에 못 쓰는 목표 빌드 재료를 돈 주고 모아도 되나. 7일차부터는 사고도 큰 아이템 하나 값이 남을 때만:
+    /// 지난 자동 진행에서 이렇게 모은 것 중 나중에 보드에 오른 것이 4~6일차 36장 중 14장, 7일차부터는 58장(478골드) 중 8장(52골드)뿐이었다(12-25).
+    /// </summary>
+    internal static bool CollectNow(int day, int gold, int price) => day < CollectLateDay || gold - price >= CollectSpare;
+    internal const int CollectLateDay = 7;
+    private const int CollectSpare = 24;
+
     /// <summary>날마다 상점 아이템 등급 몫 · 골드가 남을 때 쓰는 값(EventValuer 안의 것, 테스트용으로 연다).</summary>
     internal static (string Tier, double Share)[] ShopTiersOn(int day) => EventValuer.ShopTiers(day);
     internal static double XpPowerAt(int level) => EventValuer.XpPower(level);
     internal static double ShopCostShare(int gold) => EventValuer.CostShare(gold);
+    internal static double ReceivedGoldShare(int gold, int day) => EventValuer.GainShare(gold, day);
 
     /// <summary>핵심이 본격적으로 나오는 날(상점에 골드 등급이 섞이기 시작).</summary>
     internal const int CoreDay = 6;
@@ -139,7 +148,7 @@ public sealed partial class RecommendationEngine
             if (penalty < 0.05)
                 continue;
             o.Score = Math.Round(o.Score - penalty, 2);
-            o.Reasons = o.Reasons.Append($"핵심 카드 살 돈(약 {reserve}G)을 축냄 −{penalty:0.0}" + (o.Score <= 0 ? " — 사지 말고 돈 아끼기" : "")).ToList();
+            o.Reasons = o.Reasons.Append(Lang.F($"핵심 카드 살 돈(약 {reserve}G)을 축냄 −{penalty:0.0}") + (o.Score <= 0 ? Lang.T(" — 사지 말고 돈 아끼기") : "")).ToList();
             changed = true;
         }
         if (changed)
@@ -169,7 +178,7 @@ public sealed partial class RecommendationEngine
         var fits = snapshot.Skills.Select(s => (Skill: s, Fit: leanings.Skill(target.Guide, s))).Where(x => x.Fit.Value >= 0.5)
             .OrderByDescending(x => x.Fit.Value).Take(3).ToList();
         if (fits.Count > 0)
-            yield return $"계획: {target.Guide.DisplayName} {target.Probability:P0} · 핵심 {target.CoreOwned}/{target.CoreTotal} — 맞는 스킬: " +
+            yield return Lang.F($"계획: {target.Guide.DisplayName} {target.Probability:P0} · 핵심 {target.CoreOwned}/{target.CoreTotal} — 맞는 스킬: ") +
                          string.Join(", ", fits.Select(x => $"{cardName(x.Skill.DisplayName)}({KindName(x.Fit.Mechanic!)})"));
     }
 }

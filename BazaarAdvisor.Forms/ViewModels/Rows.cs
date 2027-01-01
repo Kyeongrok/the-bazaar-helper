@@ -21,12 +21,12 @@ public sealed class BuildRow
             .Concat(score.Contributors.Select(n => (Name: n, Skill: false)))
             .DistinctBy(x => x.Name, StringComparer.OrdinalIgnoreCase);
         Cards = names.Select(x => new BuildCard(x.Name, have.Contains(x.Name), x.Skill, presenter)).ToList();
-        Name = score.Guide.DisplayName;
+        Name = presenter.BuildName(score.Guide.DisplayName);
         Percent = Math.Round(score.Probability * 100);
         PercentText = $"{Percent:0}%";
-        CoreText = $"핵심 {score.CoreOwned}/{score.CoreTotal}";
+        CoreText = Lang.F($"핵심 {score.CoreOwned}/{score.CoreTotal}");
         ContributorsText = score.Contributors.Count == 0
-            ? "보유 카드 없음"
+            ? Lang.T("보유 카드 없음")
             : string.Join(", ", score.Contributors.Select(presenter.Name));
         IsTarget = isTarget;
         BarBrush = isTarget ? "#0078D4" : "#4A4A4A";
@@ -56,7 +56,7 @@ public sealed class BuildCard
         Initial = HasImage || Name.Length == 0 ? "" : Name[..1];
         BorderBrush = owned ? "#2EA043" : "#4A4A4A";
         Opacity = owned ? 1.0 : 0.4;
-        ToolTip = $"{Name}{(isSkill ? " (스킬)" : "")} — {(owned ? "보유" : "없음")}";
+        ToolTip = $"{Name}{(isSkill ? Lang.T(" (스킬)") : "")} — {(owned ? Lang.T("보유") : Lang.T("없음"))}";
         DbUrl = CardPresenter.DbUrl(english, isSkill ? "Skill" : "Item");
     }
 
@@ -67,6 +67,31 @@ public sealed class BuildCard
     public string BorderBrush { get; init; }
     public double Opacity { get; }
     public string ToolTip { get; init; }
+    public string DbUrl { get; }
+}
+
+/// <summary>목표 빌드의 "찾아야 할 것" 그림 한 장: 아이템은 칸 수만큼 넓은 네모, 스킬은 동그라미. 마우스를 올리면 이름.</summary>
+public sealed class MissingCard
+{
+    private const double Side = 48;
+
+    public MissingCard(string english, bool isSkill, int slots, CardPresenter presenter)
+    {
+        var name = presenter.Name(english);
+        Image = presenter.Image(null, english);
+        // 그림이 아직 없으면 이름을 쓴다(무엇인지 모르는 빈 칸이 되지 않게).
+        Fallback = Image is null ? name : "";
+        Width = isSkill ? Side : Side * (slots switch { 1 => 0.75, 2 => 1.25, _ => 1.75 });
+        Corner = new System.Windows.CornerRadius(isSkill ? Side / 2 : 3);
+        ToolTip = name + (isSkill ? Lang.T(" (스킬)") : "") + (presenter.SubName(english) is { Length: > 0 } sub ? $"\n{sub}" : "");
+        DbUrl = CardPresenter.DbUrl(english, isSkill ? "Skill" : "Item");
+    }
+
+    public ImageSource? Image { get; }
+    public string Fallback { get; }
+    public double Width { get; }
+    public System.Windows.CornerRadius Corner { get; }
+    public string ToolTip { get; }
     public string DbUrl { get; }
 }
 
@@ -108,11 +133,11 @@ public sealed class OptionRow
         ScoreText = Math.Abs(advice.Score) >= 1 ? advice.Score.ToString("N0") : advice.Score.ToString("0.#");
         (VerdictText, VerdictBrush) = advice.Verdict switch
         {
-            OptionVerdict.Best => ("추천", "#2EA043"),
-            OptionVerdict.Good => ("좋음", "#0078D4"),
-            OptionVerdict.Okay => ("보통", "#9E6A03"),
-            OptionVerdict.Low => ("낮음", "#4A4A4A"),
-            _ => ("패스", "#3C3C3C"),
+            OptionVerdict.Best => (Lang.T("추천"), "#2EA043"),
+            OptionVerdict.Good => (Lang.T("좋음"), "#0078D4"),
+            OptionVerdict.Okay => (Lang.T("보통"), "#9E6A03"),
+            OptionVerdict.Low => (Lang.T("낮음"), "#4A4A4A"),
+            _ => (Lang.T("패스"), "#3C3C3C"),
         };
         BuildText = advice.BestBuild is null ? "" : $"→ {advice.BestBuild}";
         ReasonsText = string.Join("\n", advice.Reasons);
@@ -121,12 +146,12 @@ public sealed class OptionRow
             LootImage = presenter.Image(loot.ArtKey, loot.DisplayName);
             LootName = presenter.Name(loot.DisplayName);
             LootInitial = LootImage is null && LootName.Length > 0 ? LootName[..1] : "";
-            LootText = $"+{advice.LootValue:0} (나올 확률 {advice.LootChance:P0}, 기대 +{advice.LootExpected:0})";
+            LootText = Lang.F($"+{advice.LootValue:0} (나올 확률 {advice.LootChance:P0}, 기대 +{advice.LootExpected:0})");
             LootBrush = TierColor(loot.Tier);
             LootCorner = new System.Windows.CornerRadius(loot.IsSkill ? 14 : 3);
             HasLoot = true;
         }
-        Warning = !advice.Affordable ? "골드 부족" : advice.IsGuess ? "이름으로 추정" : "";
+        Warning = !advice.Affordable ? Lang.T("골드 부족") : advice.IsGuess ? Lang.T("이름으로 추정") : "";
         HasWarning = Warning.Length > 0;
         IsHighlighted = advice.Verdict == OptionVerdict.Best;
         BorderBrush = IsHighlighted ? "#2EA043" : "#3C3C3C";
@@ -145,9 +170,9 @@ public sealed class OptionRow
     public void MarkOnlyChoice()
     {
         ScoreText = "100%";
-        VerdictText = "추천";
+        VerdictText = Lang.T("추천");
         VerdictBrush = "#2EA043";
-        ReasonsText = "선택지가 하나뿐 — 이것을 고를 수밖에 없음" + (ReasonsText is "" or "이름으로는 판단할 근거가 없음" ? "" : "\n" + ReasonsText);
+        ReasonsText = Lang.T("선택지가 하나뿐 — 이것을 고를 수밖에 없음") + (ReasonsText == "" || ReasonsText == Lang.T("이름으로는 판단할 근거가 없음") ? "" : "\n" + ReasonsText);
         Warning = "";
         HasWarning = false;
     }
@@ -199,13 +224,13 @@ public sealed class OptionRow
 
     internal static string TypeLabel(string? type) => type switch
     {
-        "Item" => "아이템",
-        "Skill" => "스킬",
-        "CombatEncounter" => "전투",
+        "Item" => Lang.T("아이템"),
+        "Skill" => Lang.T("스킬"),
+        "CombatEncounter" => Lang.T("전투"),
         "PvpEncounter" => "PvP",
-        "EventEncounter" => "이벤트/상인",
-        "PedestalEncounter" => "페데스탈",
-        "EncounterStep" => "선택지",
+        "EventEncounter" => Lang.T("이벤트/상인"),
+        "PedestalEncounter" => Lang.T("페데스탈"),
+        "EncounterStep" => Lang.T("선택지"),
         _ => type ?? "",
     };
 
@@ -229,11 +254,11 @@ public sealed class OwnedRow
         Name = presenter.Name(card.DisplayName);
         Image = presenter.Image(card.ArtKey, card.DisplayName);
         HasImage = Image is not null;
-        WhereText = card.IsSkill ? "스킬" : card.Section == "Stash" ? presenter.Term("Stash") : "보드";
+        WhereText = card.IsSkill ? Lang.T("스킬") : card.Section == "Stash" ? presenter.Term("Stash") : Lang.T("보드");
         TierBrush = OptionRow.TierColor(card.Tier);
-        RoleText = advice.SellCandidate ? "팔아도 됨" : advice.RoleInTarget ?? (advice.Value > 0 ? "다른 빌드용" : "");
-        ToolTip = advice.SellCandidate ? $"{Name}: 팔아도 됨\n{advice.SellReason}"
-            : advice.SellReason.Length > 0 ? $"{Name}: 남기기\n{advice.SellReason}\n클릭하면 bazaardb.gg에서 보기" : "클릭하면 bazaardb.gg에서 보기";
+        RoleText = advice.SellCandidate ? Lang.T("팔아도 됨") : advice.RoleInTarget ?? (advice.Value > 0 ? Lang.T("다른 빌드용") : "");
+        ToolTip = advice.SellCandidate ? Lang.F($"{Name}: 팔아도 됨\n{advice.SellReason}")
+            : advice.SellReason.Length > 0 ? Lang.F($"{Name}: 남기기\n{advice.SellReason}\n클릭하면 bazaardb.gg에서 보기") : Lang.T("클릭하면 bazaardb.gg에서 보기");
         RoleBrush = advice.SellCandidate ? "#F47067" : advice.RoleInTarget is null ? "#777777" : "#2EA043";
         DbUrl = CardPresenter.DbUrl(card.DisplayName, card.Type);
     }
@@ -293,17 +318,17 @@ public sealed class PlacedRow
         ImageOffsetX = CardTiles.OffsetX(placed.Width);
         ImageOffsetY = CardTiles.OffsetY(placed.Width);
         BorderBrush = placed.FromStash ? "#2EA043" : placed.Moved ? "#0078D4" : OptionRow.TierColor(card.Tier);
-        MarkText = placed.FromStash ? "▲ 보관함에서" : placed.Moved ? "↔ 자리 이동" : placed.Role ?? "";
+        MarkText = placed.FromStash ? Lang.T("▲ 보관함에서") : placed.Moved ? Lang.T("↔ 자리 이동") : placed.Role ?? "";
         MarkBrush = placed.FromStash ? "#2EA043" : placed.Moved ? "#4FA3E0" : "#888888";
         DbUrl = CardPresenter.DbUrl(card.DisplayName, card.Type);
-        var mark = MarkText.Length > 0 ? MarkText : "가이드에 없는 아이템";
+        var mark = MarkText.Length > 0 ? MarkText : Lang.T("가이드에 없는 아이템");
         ToolTip = $"{description ?? Name}\n— {mark}";
         // 역할은 그림 위 작은 점으로(핵심 금색 · 초반/중반 하늘색 · 필러 회색 · 보관함 초록 · 이동 파랑). 이름은 마우스 오버.
         HasMark = MarkText.Length > 0;
         DotBrush = placed.FromStash ? "#2EA043" : placed.Moved ? "#4FA3E0" : (placed.Role ?? "") switch
         {
-            var r when r.Contains("핵심") => "#E3B341",
-            var r when r.Contains("필러") => "#8B949E",
+            var r when r.Contains(Lang.T("핵심")) => "#E3B341",
+            var r when r.Contains(Lang.T("필러")) => "#8B949E",
             var r when r.Length > 0 => "#58A6FF",
             _ => "#8B949E",
         };
@@ -322,7 +347,7 @@ public sealed class PlacedRow
         MarkText = "";
         MarkBrush = "#888888";
         DbUrl = "";
-        ToolTip = "빈칸";
+        ToolTip = Lang.T("빈칸");
         IsEmpty = true;
     }
 
@@ -360,7 +385,7 @@ public sealed class MoveRow
 {
     public MoveRow(bool up, string name, string stats, string reason)
     {
-        Arrow = up ? "▲ 올리기" : "▼ 내리기";
+        Arrow = up ? Lang.T("▲ 올리기") : Lang.T("▼ 내리기");
         Brush = up ? "#2EA043" : "#F47067";
         Name = name;
         Stats = stats;
@@ -404,29 +429,102 @@ public sealed record GuideSection(string Title, IReadOnlyList<GuideItem> Items, 
     public bool HasBody => Body.Length > 0;
 }
 
+/// <summary>전투 기록의 런 하나. 전투 줄은 처음 펼칠 때 만든다.</summary>
+public sealed partial class BattleRunRow : CommunityToolkit.Mvvm.ComponentModel.ObservableObject
+{
+    private readonly BattleRuns.Run _run;
+    private readonly CardPresenter _presenter;
+    private readonly Action<bool> _toggled;
+    private IReadOnlyList<BattleRow>? _rows;
+
+    public BattleRunRow(BattleRuns.Run run, CardPresenter presenter, bool expanded, Action<bool> toggled)
+    {
+        _run = run;
+        _presenter = presenter;
+        _toggled = toggled;
+        IsExpanded = expanded;
+        ScoreText = Lang.F($"{run.Wins}승 {run.Losses}패");
+        ScoreBrush = run.Wins >= 10 ? "#E8B64C" : run.Wins > run.Losses ? "#4CAF50" : "#E57373";
+        Title = Lang.F($"· {run.Hero} · {run.LastDay}일차 · 전투 {run.Battles.Count}번");
+        TimeText = $"{run.Start:MM-dd HH:mm} ~ {run.Battles[0].Time:HH:mm}";
+        Board = BoardCard.Row(run.Battles[0].Board, presenter);
+    }
+
+    public string ScoreText { get; }
+    public string ScoreBrush { get; }
+    public string Title { get; }
+    public string TimeText { get; }
+    /// <summary>마지막 전투 때 내 보드(그림).</summary>
+    public IReadOnlyList<BoardCard> Board { get; }
+    public bool IsExpanded { get; private set; }
+    public string Arrow => IsExpanded ? "▼" : "▶";
+
+    /// <summary>이 런의 전투(최신이 먼저). 접혀 있으면 null.</summary>
+    public IReadOnlyList<BattleRow>? Rows =>
+        IsExpanded ? _rows ??= _run.Battles.Select(b => new BattleRow(b, _presenter.Name, _presenter)).ToList() : _rows;
+
+    [CommunityToolkit.Mvvm.Input.RelayCommand]
+    private void Toggle()
+    {
+        IsExpanded = !IsExpanded;
+        _toggled(IsExpanded);
+        OnPropertyChanged(nameof(IsExpanded));
+        OnPropertyChanged(nameof(Arrow));
+        OnPropertyChanged(nameof(Rows));
+    }
+}
+
+/// <summary>전투 기록의 보드에 놓인 카드 한 장: 칸 수만큼 넓은 그림, 등급색 테두리(사용자 "내 보드 이미지로").</summary>
+public sealed class BoardCard
+{
+    private const double SlotWidth = 32;
+
+    private BoardCard(BattleCard card, CardPresenter presenter)
+    {
+        var name = presenter.Name(card.Name ?? "?");
+        Image = presenter.Image(null, card.Name);
+        // 그림이 없을 때만 이름을 쓴다.
+        Fallback = Image is null ? name : "";
+        Width = SlotWidth * (card.Size switch { "Medium" => 2, "Large" => 3, _ => 1 });
+        BorderBrush = OptionRow.TierColor(card.Tier);
+        ToolTip = string.IsNullOrEmpty(card.Enchantment) ? name : $"{name} [{presenter.Name(card.Enchantment)}]";
+    }
+
+    /// <summary>놓인 자리 순서대로.</summary>
+    public static IReadOnlyList<BoardCard> Row(IEnumerable<BattleCard> board, CardPresenter presenter) =>
+        board.OrderBy(c => c.Socket ?? 99).Select(c => new BoardCard(c, presenter)).ToList();
+
+    public ImageSource? Image { get; }
+    public string Fallback { get; }
+    public double Width { get; }
+    public string BorderBrush { get; }
+    public string ToolTip { get; }
+}
+
 /// <summary>전투 기록 한 줄.</summary>
 public sealed class BattleRow
 {
-    public BattleRow(BattleRecord r, Func<string, string> name, CardPresenter? presenter = null)
+    public BattleRow(BattleRecord r, Func<string, string> name, CardPresenter presenter)
     {
         Record = r;
         string Names(IEnumerable<BattleCard> cards) => string.Join(", ", cards.Select(c => name(c.Name ?? "?")));
-        ResultText = r.Win ? "승" : "패";
+        ResultText = r.Win ? Lang.T("승") : Lang.T("패");
         ResultBrush = r.Win ? "#4CAF50" : "#E57373";
         var who = r.Opponent is null
-            ? "상대 정보 없음(플러그인 업데이트 필요)"
+            ? Lang.T("상대 정보 없음(플러그인 업데이트 필요)")
             : (string.IsNullOrEmpty(r.Opponent.Name) ? "" : r.Opponent.Name + " ") + $"({r.Opponent.Hero}" +
               (r.Opponent.HealthMax > 0 ? $", HP {r.Opponent.HealthMax}" : "") + ")";
         var predicted = r.Predicted?.Win is { } pw
-            ? $" · 예측 {(pw ? "이김" : "짐")}{(pw == r.Win ? "" : " ✗")}"
+            ? Lang.F($" · 예측 {(pw ? Lang.T("이김") : Lang.T("짐"))}{(pw == r.Win ? "" : " ✗")}")
             : "";
         Title = r.Kind == "npc"
-            ? $"{r.Day}일차 {r.Hour}시 · NPC {who}{predicted}"
-            : $"{r.Day}일차 {r.Hour}시 · {who} · {r.Record}{predicted}";
+            ? Lang.F($"{r.Day}일차 {r.Hour}시 · NPC {who}{predicted}")
+            : Lang.F($"{r.Day}일차 {r.Hour}시 · {who} · {r.Record}{predicted}");
         TimeText = r.Time.ToString("MM-dd HH:mm");
-        MineText = (r.Recovered ? "내 보드(앱이 꺼져 있던 동안의 전투 · 그 뒤 보드): " : "내 보드: ") + Names(r.Board);
+        MineText = r.Recovered ? Lang.T("내 보드(앱이 꺼져 있던 동안의 전투 · 그 뒤 보드)") : Lang.T("내 보드");
+        Mine = BoardCard.Row(r.Board, presenter);
         // 상대 스킬은 이름 대신 둥근 아이콘(사용자 "스킬 이름 대신 아이콘으로, 동그라미로 감싼").
-        OpponentSkillIcons = presenter is null || r.Opponent is null
+        OpponentSkillIcons = r.Opponent is null
             ? Array.Empty<BuildCard>()
             : r.Opponent.Skills.Select(k => new BuildCard(k.Name ?? "?", true, true, presenter)
             {
@@ -434,9 +532,9 @@ public sealed class BattleRow
                 ToolTip = name(k.Name ?? "?"),
             }).ToList();
         HasOpponentSkillIcons = OpponentSkillIcons.Count > 0;
-        TheirsText = r.Opponent is null ? "" : "상대 보드: " + Names(r.Opponent.Board) +
-                     (r.Opponent.Skills.Count > 0 && !HasOpponentSkillIcons ? " · 스킬: " + Names(r.Opponent.Skills) : "");
-        PredictionText = r.Predicted is { } p ? $"30초 피해 예측: 나 {p.MyDamage30:0} / 상대 {p.TheirDamage30:0}" : "";
+        TheirsText = r.Opponent is null ? "" : Lang.T("상대 보드: ") + Names(r.Opponent.Board) +
+                     (r.Opponent.Skills.Count > 0 && !HasOpponentSkillIcons ? Lang.T(" · 스킬: ") + Names(r.Opponent.Skills) : "");
+        PredictionText = r.Predicted is { } p ? Lang.F($"30초 피해 예측: 나 {p.MyDamage30:0} / 상대 {p.TheirDamage30:0}") : "";
         if (r.Actual is { Seconds: > 0 } a)
         {
             // 실제(서버 계산)와 예측(30초 → 실제 걸린 시간으로 환산)을 카드별로 나란히.
@@ -445,14 +543,14 @@ public sealed class BattleRow
                 .Select(c =>
                 {
                     var predicted = r.Predicted?.MyByCard is { } by && c.Name is not null && by.TryGetValue(c.Name, out var v)
-                        ? $" · 예측 {v * scale:0}" : "";
-                    return $"{name(c.Name ?? "?")} {c.Damage}({c.Uses}회){predicted}";
+                        ? Lang.F($" · 예측 {v * scale:0}") : "";
+                    return Lang.F($"{name(c.Name ?? "?")} {c.Damage}({c.Uses}회){predicted}");
                 });
             var mineTotal = a.Cards.Where(c => c.Mine).Sum(c => c.Damage);
             var theirTotal = a.Cards.Where(c => !c.Mine).Sum(c => c.Damage);
-            ActualText = $"실제 {a.Seconds:0.#}초: 내 피해 {mineTotal}" +
-                         (r.Predicted is { } pr ? $"(예측 {pr.MyDamage30 * scale:0})" : "") +
-                         $" / 상대 {theirTotal}\n" + string.Join(", ", mine);
+            ActualText = Lang.F($"실제 {a.Seconds:0.#}초: 내 피해 {mineTotal}") +
+                         (r.Predicted is { } pr ? Lang.F($"(예측 {pr.MyDamage30 * scale:0})") : "") +
+                         Lang.F($" / 상대 {theirTotal}\n") + string.Join(", ", mine);
         }
     }
 
@@ -469,6 +567,7 @@ public sealed class BattleRow
     public string Title { get; }
     public string TimeText { get; }
     public string MineText { get; }
+    public IReadOnlyList<BoardCard> Mine { get; }
     public string TheirsText { get; }
     public string PredictionText { get; }
     public bool HasTheirs => TheirsText.Length > 0;

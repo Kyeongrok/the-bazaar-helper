@@ -77,9 +77,28 @@ internal sealed class CombatExporter
         var attrs = new Dictionary<string, Dictionary<string, (int First, int Last, int Changes)>>();
         // 대기가 언제 바뀌었나(프레임, 값): 융단 "극대화마다 −1초"가 전투 중 언제 쌓였는지 시뮬과 맞춰 본다.
         var cdTrace = new Dictionary<string, List<string>>();
+        // 양쪽 체력 · 최대 체력 · 보호막 · 화상 · 독 · 분노가 언제 어떻게 바뀌었나(프레임, 값): 흡혈 · 정화처럼 카드 통계에 안 남는 것을 시뮬과 맞춰 본다.
+        var life = new Dictionary<string, List<string>>();
+        void Life(string who, int frame, CombatSimPlayerUpdate? update)
+        {
+            if (update?.Attributes is null)
+                return;
+            foreach (var attr in update.Attributes)
+            {
+                var name = attr.Key.ToString();
+                if (name is not ("Health" or "HealthMax" or "Shield" or "Burn" or "Poison" or "Rage" or "Enraged"))
+                    continue;
+                if (!life.TryGetValue(who + name, out var list))
+                    life[who + name] = list = new List<string> { $"[-1,{attr.Value.PreviousValue}]" };
+                if (list.Count < 400)
+                    list.Add($"[{frame},{attr.Value.CurrentValue}]");
+            }
+        }
         for (var i = 0; i < sim.Frames.Count; i++)
         {
             var frame = sim.Frames[i];
+            Life("my", i, frame.PlayerUpdates);
+            Life("their", i, frame.OpponentUpdates);
             foreach (var e in frame.Events)
                 if (e is CombatSimEventCombatantDied died)
                     deaths.Add($"{{\"who\":{Str(died.CombatantId.ToString())},\"frame\":{i}}}");
@@ -142,6 +161,10 @@ internal sealed class CombatExporter
 
         sb.Append(",\"cdtrace\":{");
         sb.Append(string.Join(",", cdTrace.Select(t => $"{Str(t.Key)}:[{string.Join(",", t.Value)}]")));
+        sb.Append('}');
+
+        sb.Append(",\"life\":{");
+        sb.Append(string.Join(",", life.Select(t => $"{Str(t.Key)}:[{string.Join(",", t.Value)}]")));
         sb.Append('}');
 
         sb.Append(",\"attrs\":{");

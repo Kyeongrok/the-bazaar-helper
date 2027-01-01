@@ -25,6 +25,25 @@ public sealed partial class RecommendationEngine
 
     private static readonly JsonSerializerOptions s_gauntletJson = new() { PropertyNameCaseInsensitive = true };
 
+    /// <summary>
+    /// 대인전인데 상대 영웅이 "Common"(몬스터)인 기록: 12-19 에 직전 몬스터 보드가 상대로 잘못 붙은 11판(그 뒤로는 없음).
+    /// 보드와 승패가 서로 다른 전투의 것이라 과거 상대 · 자동 맞춤에 쓰면 안 된다(예측 적중 11판 중 2판).
+    /// </summary>
+    internal static bool WrongOpponent(JsonElement battle) =>
+        battle.TryGetProperty("kind", out var kind) && kind.ValueKind == JsonValueKind.String && kind.GetString() == "pvp" &&
+        battle.TryGetProperty("opponent", out var o) && o.ValueKind == JsonValueKind.Object &&
+        o.TryGetProperty("hero", out var hero) && hero.ValueKind == JsonValueKind.String && hero.GetString() == "Common";
+
+    /// <summary>몬스터 이름 → 가장 최근 전투에서 본 최대 체력.</summary>
+    internal static Dictionary<string, int> RealMonsterHealth(IEnumerable<(int Day, OpponentInfo Opponent, bool Player)> fights)
+    {
+        var known = new Dictionary<string, int>();
+        foreach (var (_, o, player) in fights)
+            if (!player && o.Name is { Length: > 0 } name && o.HealthMax > 0)
+                known[name] = o.HealthMax;
+        return known;
+    }
+
     internal static List<(int Day, OpponentInfo Opponent, bool Player)> GauntletOpponents(BattleSimulator simulator)
     {
         var path = GauntletPath ?? Path.Combine(GamePaths.AdvisorData, "battles.jsonl");
@@ -49,7 +68,7 @@ public sealed partial class RecommendationEngine
                         using var doc = JsonDocument.Parse(line);
                         var j = doc.RootElement;
                         if (!j.TryGetProperty("opponent", out var o) || o.ValueKind != JsonValueKind.Object
-                            || !o.TryGetProperty("board", out var ob) || ob.ValueKind != JsonValueKind.Array)
+                            || !o.TryGetProperty("board", out var ob) || ob.ValueKind != JsonValueKind.Array || WrongOpponent(j))
                             continue;
                         var day = j.TryGetProperty("day", out var dy) && dy.ValueKind == JsonValueKind.Number ? dy.GetInt32() : 0;
                         var hp = o.TryGetProperty("healthMax", out var oh) && oh.ValueKind == JsonValueKind.Number ? oh.GetInt32() : 0;
@@ -58,12 +77,17 @@ public sealed partial class RecommendationEngine
                         List<CardInfo> Cards(JsonElement e, string type) => e.ValueKind == JsonValueKind.Array
                             ? JsonSerializer.Deserialize<List<CardInfo>>(e.GetRawText(), s_gauntletJson)!.Select(x => { x.Type ??= type; return x; }).OrderBy(x => x.Socket ?? 99).ToList()
                             : new();
+                        // 체력만 넣던 때 상대의 체력 재생(9일차 뒤 평균 초당 25~48) · 골드가 빠져 과거 상대가 실제보다 약했다.
+                        var stats = o.TryGetProperty("attributes", out var oa) && oa.ValueKind == JsonValueKind.Object
+                            ? JsonSerializer.Deserialize<Dictionary<string, int>>(oa.GetRawText(), s_gauntletJson)! : new();
+                        stats["HealthMax"] = hp;
+                        stats["Health"] = hp;
                         var opp = new OpponentInfo
                         {
                             Name = o.TryGetProperty("name", out var on) ? on.GetString() : "?",
                             Board = Cards(ob, "Item"),
                             Skills = o.TryGetProperty("skills", out var osk) ? Cards(osk, "Skill") : new(),
-                            Attributes = new() { ["HealthMax"] = hp },
+                            Attributes = stats,
                         };
                         if (opp.Board.Count(x => x.IsItem) == 0)
                             continue;
@@ -76,6 +100,7 @@ public sealed partial class RecommendationEngine
                     }
                 }
                 s_gauntletCache = (path, stamp, list);
+                FightForecast.MonsterHealth = RealMonsterHealth(list);
                 return list;
             }
         }
@@ -101,7 +126,7 @@ public sealed partial class RecommendationEngine
     /// <summary>같은 상대들에게 plan · keep 이 이길 확률의 평균. 상대가 너무 적으면 null.</summary>
     internal static (double Plan, double Keep, int Count)? GauntletCompare(BattleSimulator simulator, GameSnapshot snapshot, IReadOnlyList<CardInfo> plan, IReadOnlyList<CardInfo> keep)
     {
-        if (Gauntlet(simulator, snapshot, plan, snapshot.Skills, "바꾼 아이템", playersOnly: true) is not { } a || Gauntlet(simulator, snapshot, keep, snapshot.Skills, "지금 아이템", playersOnly: true) is not { } b)
+        if (Gauntlet(simulator, snapshot, plan, snapshot.Skills, Lang.T("바꾼 아이템"), playersOnly: true) is not { } a || Gauntlet(simulator, snapshot, keep, snapshot.Skills, Lang.T("지금 아이템"), playersOnly: true) is not { } b)
             return null;
         return (a.Average(f => f?.WinChance ?? 0.5), b.Average(f => f?.WinChance ?? 0.5), a.Length);
     }
@@ -119,13 +144,15 @@ public sealed partial class RecommendationEngine
     }
 
     /// <summary>비슷한 날짜의 과거 상대마다 붙여 본 예측. 상대가 너무 적으면 null.</summary>
-    private static FightForecast?[]? Gauntlet(BattleSimulator simulator, GameSnapshot snapshot, IReadOnlyList<CardInfo> board, IReadOnlyList<CardInfo> skills, string? label, bool playersOnly = false)
+    private static BattleSimulator.Fought?[]? Gauntlet(BattleSimulator simulator, GameSnapshot snapshot, IReadOnlyList<CardInfo> board, IReadOnlyList<CardInfo> skills, string? label, bool playersOnly = false, int most = GauntletMax)
     {
         if (snapshot.Day <= 0 || board.Count == 0)
             return null;
         var opponents = PickOpponents(GauntletOpponents(simulator), snapshot.Day, playersOnly);
         if (opponents.Count < GauntletMin)
             return null;
+        if (opponents.Count > most)
+            opponents = opponents.Take(most).ToList();
         var cards = board.Select((c, i) => AtSocket(c, i)).ToList();
         var probe = new GameSnapshot
         {
@@ -139,12 +166,26 @@ public sealed partial class RecommendationEngine
             probe.Attributes["Health"] = probe.HealthMax;
         // "계산 중" 상세: 몇 번째 상대까지 붙였는지(사용자 "뭐 계산중인지 · 어떤 항목인지").
         var fought = 0;
+        var setup = simulator.SetupKey(probe);
         var names = string.Join(" · ", board.Select(c => c.DisplayName ?? "?"));
-        AnalysisTimer.Note($"{label ?? "보드"} ({names}) · 상대 0/{opponents.Count}명");
-        return BattleSimulator.Map(opponents, o =>
+        AnalysisTimer.Note(Lang.F($"{label ?? Lang.T("보드")} ({names}) · 상대 0/{opponents.Count}명"));
+        return BattleSimulator.Map(opponents.Select((o, i) => (Opponent: o, Luck: i % BattleSimulator.LuckCount)).ToList(), x =>
         {
-            var win = FightForecast.Predict(simulator, probe, o, calibrate: false, winOnly: true);
-            AnalysisTimer.Note($"{label ?? "보드"} ({names}) · 상대 {Interlocked.Increment(ref fought)}/{opponents.Count}명");
+            // 상대마다 다른 운: 40명을 평균하면 네 운이 고르게 섞이고, 보드끼리 비교할 땐 같은 상대에 같은 운이라 공평하다.
+            var luck = BattleSimulator.Luck;
+            BattleSimulator.Fought? win;
+            try
+            {
+                BattleSimulator.Luck = x.Luck;
+                // 같은 보드를 12명 · 40명 · "지금 승률"로 거듭 붙이던 것: 한 번 붙인 상대는 다시 돌리지 않는다.
+                win = simulator.FoughtOr(setup, probe, x.Opponent, x.Luck,
+                    () => FightForecast.Predict(simulator, probe, x.Opponent, calibrate: false, winOnly: true, oddsOnly: true));
+            }
+            finally
+            {
+                BattleSimulator.Luck = luck;
+            }
+            AnalysisTimer.Note(Lang.F($"{label ?? Lang.T("보드")} ({names}) · 상대 {Interlocked.Increment(ref fought)}/{opponents.Count}명"));
             return win;
         });
     }

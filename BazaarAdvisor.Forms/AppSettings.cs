@@ -20,8 +20,11 @@ public sealed class AppSettings
     /// <summary>게임 위에 창을 띄워 둘지. 게임을 창 모드로 하고 옆에 붙여 쓰기 좋다.</summary>
     public bool AlwaysOnTop { get; set; }
 
-    /// <summary>카드 이름 등 표시 언어. 게임의 번역 DB(ko-KR, ja-JP …)를 쓴다. "en"이면 영어 원문.</summary>
-    public string Language { get; set; } = "ko-KR";
+    /// <summary>화면 언어: ko-KR · en. 카드 이름은 게임의 번역 DB, 헬퍼 글은 Lang\*.tsv 를 쓴다. 처음 켤 때는 Windows 언어를 따른다.</summary>
+    public string Language { get; set; } = DefaultLanguage;
+
+    private static string DefaultLanguage =>
+        System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "ko" ? "ko-KR" : "en";
 
     /// <summary>창 배경 불투명도(0.2~1). 낮추면 게임이 비쳐 보여 "항상 위"로 얹어 두기 좋다.</summary>
     public double BackgroundOpacity { get; set; } = 1.0;
@@ -84,8 +87,11 @@ public sealed class AppSettings
     /// <summary>런을 시작할 때 미리 골라질 모드: Unranked · Ranked · Tournament. 빈 문자열이면 게임이 기억한 대로(마지막에 시작한 일반 · 랭크).</summary>
     public string StartPlayMode { get; set; } = "";
 
-    /// <summary>"추천 진행" 버튼 · K 키가 이어서 진행할 횟수(1~200, 사용자 "진행할 횟수 지정하는 기능을 설정에 넣으면 되지 기본값은 3이고").</summary>
+    /// <summary>"추천 진행" 버튼 · K 키가 이어서 진행할 횟수(1~500, 사용자 "진행할 횟수 지정하는 기능을 설정에 넣으면 되지 기본값은 3이고").</summary>
     public int AutoStepCount { get; set; } = 3;
+
+    /// <summary>메인 창 오른쪽 "시작"이 이어서 할 판 수(1~99).</summary>
+    public int RunCount { get; set; } = 1;
 
     /// <summary>단축키 지정: 동작 id(GameHotkeys.All) → [주 키, 보조 키](Unity Key 이름, 빈 문자열 = 없음). 없으면 기본 키.</summary>
     public Dictionary<string, string[]> HotkeyBindings { get; set; } = new();
@@ -144,7 +150,7 @@ public sealed class AppSettings
                     if (string.IsNullOrWhiteSpace(loaded.GameDirectory))
                         loaded.GameDirectory = PluginInstaller.DefaultGameDirectory;
                     if (string.IsNullOrWhiteSpace(loaded.Language))
-                        loaded.Language = "ko-KR";
+                        loaded.Language = DefaultLanguage;
                     loaded.BackgroundOpacity = Math.Clamp(loaded.BackgroundOpacity, MinimumBackgroundOpacity, 1.0);
                     if (loaded.ImageWidths is not { Length: 3 })
                         loaded.ImageWidths = new double[] { 72, 156, 240 };

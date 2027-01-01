@@ -15,7 +15,7 @@ public sealed partial class RecommendationEngine
     public const double PowerPerPoint = 100;
 
     /// <summary>앱이 효과를 계산하지 못한 선택지의 설명.</summary>
-    public const string UnknownEffect = "모름 — 앱이 효과를 계산하지 못한 선택지(0점은 낮다는 뜻이 아님)";
+    public static string UnknownEffect => Lang.T("모름 — 앱이 효과를 계산하지 못한 선택지(0점은 낮다는 뜻이 아님)");
 
     /// <summary>배치 다듬기에서 가이드 가치 · 시너지 쌍에 주는 몫(전투력 대비 동점 가르기).</summary>
     private const double GuideTieBreak = 0.01;
@@ -35,7 +35,7 @@ public sealed partial class RecommendationEngine
         {
             return FightForecast.Predict(_simulator, snapshot, snapshot.Opponent);
         }
-        catch
+        catch when (!BattleSimulator.Stopped)
         {
             return null;
         }
@@ -77,7 +77,7 @@ public sealed partial class RecommendationEngine
             });
             lock (s_combatCache)
                 if (s_combatCache.TryGetValue(key, out var cached))
-                    return cached.ToList();
+                    return cached.Select(o => o.Copy()).ToList();
             var computed = AddCombatCore(snapshot, options, cardName, previousSlots != t_boardSlots);
             lock (s_combatCache)
             {
@@ -85,7 +85,8 @@ public sealed partial class RecommendationEngine
                     s_combatCache.Clear();
                 s_combatCache[key] = computed;
             }
-            return computed.ToList();
+            // 뒤 단계(산 뒤 배치 · 승률)가 점수를 고치므로 복사본을 준다: 예전엔 저장한 것이 고쳐져, 같은 화면을 다시 계산하면 보정이 또 더해졌다(12-25).
+            return computed.Select(o => o.Copy()).ToList();
         }
         finally
         {
@@ -94,6 +95,10 @@ public sealed partial class RecommendationEngine
     }
 
     private static readonly Dictionary<string, List<OptionAdvice>> s_combatCache = new();
+
+    /// <summary>맨 앞(가장 좋은 전리품)을 뺀 것 중 나올 확률이 가장 높은 것. 같으면 맨 앞과 다른 종류(스킬이면 아이템), 그다음 전투력이 큰 것.</summary>
+    internal static (CardInfo Card, double Value, double Chance)? NextLikely(IReadOnlyList<(CardInfo Card, double Value, double Chance)> loot) =>
+        loot.Skip(1).OrderByDescending(l => Math.Round(l.Chance, 6)).ThenByDescending(l => l.Card.IsSkill != loot[0].Card.IsSkill).ThenByDescending(l => l.Value).Cast<(CardInfo, double, double)?>().FirstOrDefault();
 
     /// <summary>경험치가 한 칸만 남았다: 다음 조우 선택(경험치 +1)에 레벨업한다.</summary>
     internal static bool LevelUpSoon(GameSnapshot snapshot) =>
@@ -145,13 +150,16 @@ public sealed partial class RecommendationEngine
         var eventDetails = new Dictionary<CardInfo, string>();
         var rawGains = new Dictionary<CardInfo, double>();
         var loots = new Dictionary<CardInfo, (CardInfo Card, double Value, double Expected, int Kinds, double Chance)>();
+        var nextLoots = new Dictionary<CardInfo, (CardInfo Card, double Value, double Chance)>();
         var fights = new Dictionary<CardInfo, FightForecast>();
         var offers = new Dictionary<CardInfo, List<LikelyItem>>();
+        if (options.Any(o => !o.Card.IsItem && !o.Card.IsSkill))
+            GauntletOpponents(_simulator); // 싸워 본 몬스터의 실제 체력을 읽어 둔다.
         var optionIndex = 0;
         foreach (var option in options)
         {
             var card = option.Card;
-            AnalysisTimer.Note($"선택지 {++optionIndex}/{options.Count} · {cardName(card.Name ?? "?")}");
+            AnalysisTimer.Note(Lang.F($"선택지 {++optionIndex}/{options.Count} · {cardName(card.Name ?? "?")}"));
             if (card.Type == "CombatEncounter" &&
                 FightForecast.Predict(_simulator, _simulator.Database, snapshot, card) is { } fight)
             {
@@ -175,14 +183,14 @@ public sealed partial class RecommendationEngine
                 // 여유가 적은 싸움을 확실한 승리로 치지 않게: 이겼을 때 점수와 졌을 때 점수를 이길 확률로 섞는다.
                 var winScore = 3 + Math.Max(0, ((fight.TheirKill ?? FightForecast.Horizon) - (fight.MyKill ?? FightForecast.Horizon)) / 10) +
                                lootExpected / PowerPerPoint;
-                var fightScore = fight.Win is null ? 0 : MonsterFightScore(fight.WinChance, winScore, rewardPower / PowerPerPoint);
+                var fightScore = fight.Win is null ? 0 : MonsterFightScore(fight.WinChance, winScore, rewardPower / PowerPerPoint, LossShare(fight.MyKill, fight.TheirKill));
                 var lines = new List<string>
                 {
                     fight.Headline(),
                     fight.EnemyLine(),
                     fight.MineLine(myHp),
-                    "상대 보드: " + string.Join(", ", fight.Monster.Items.Select(i => cardName(i.DisplayName))) +
-                    (fight.Monster.Skills.Count > 0 ? " · 스킬: " + string.Join(", ", fight.Monster.Skills.Select(s => cardName(s.DisplayName))) : ""),
+                    Lang.T("상대 보드: ") + string.Join(", ", fight.Monster.Items.Select(i => cardName(i.DisplayName))) +
+                    (fight.Monster.Skills.Count > 0 ? Lang.T(" · 스킬: ") + string.Join(", ", fight.Monster.Skills.Select(s => cardName(s.DisplayName))) : ""),
                 };
                 rescored.Add((new OptionAdvice
                 {
@@ -193,13 +201,17 @@ public sealed partial class RecommendationEngine
                     Affordable = option.Affordable,
                     Reasons = Array.Empty<string>(),
                 }, option.Score + fightScore, null,
-                    fight.Short() + (fight.Win != false && rewardGold + rewardXp > 0 ? $" · 보상 {rewardGold}G · 경험치 {rewardXp} (+{rewardPower:0})" : ""),
+                    fight.Short() + (fight.Win != false && rewardGold + rewardXp > 0 ? Lang.F($" · 보상 {rewardGold}G · 경험치 {rewardXp} (+{rewardPower:0})") : ""),
                     new List<CardInfo>()));
                 // 전리품은 문장 대신 아이콘으로 보인다(마우스를 올리면 설명).
                 if (fight.Win == true && bestLoot.Card is not null && bestLoot.Value > 0)
+                {
                     loots[option.Card] = (bestLoot.Card, bestLoot.Value, lootExpected, loot.Count, LootChance(bestLoot.Card));
+                    if (NextLikely(loot.Select(l => (l.Card, l.Value, Chance: LootChance(l.Card))).ToList()) is { } next)
+                        nextLoots[option.Card] = next;
+                }
                 if (loot.Count > 0)
-                    lines.Add($"전리품(이기면 {loot.Count}가지 중 하나 무작위, 기대 +{lootExpected:0}): " + string.Join(", ", loot.Select(l =>
+                    lines.Add(Lang.F($"전리품(이기면 {loot.Count}가지 중 하나 무작위, 기대 +{lootExpected:0}): ") + string.Join(", ", loot.Select(l =>
                         $"{cardName(l.Card.DisplayName)} {LootChance(l.Card):P0} {(l.Value >= 0 ? "+" : "−")}{Math.Abs(l.Value):0}")));
                 details[option.Card] = string.Join("\n", lines);
                 continue;
@@ -215,7 +227,12 @@ public sealed partial class RecommendationEngine
                 {
                     var stepGain = step.Gain;
                     var stepText = step.Text;
-                    var full = $"전투력 {(stepGain >= 0 ? "+" : "−")}{Math.Abs(stepGain):0} ({stepText})";
+                    if (GumballShare(stepEntry.Name, snapshot) is var fits && fits < 1)
+                    {
+                        stepGain *= fits;
+                        stepText += fits <= 0 ? Lang.T(" · 보관함이 꽉 차 못 받음") : Lang.T(" · 보관함 자리만큼만 받음");
+                    }
+                    var full = Lang.F($"전투력 {(stepGain >= 0 ? "+" : "−")}{Math.Abs(stepGain):0} ({stepText})");
                     rescored.Add((option, option.Score + PowerScore(stepGain), stepGain, full, new List<CardInfo>()));
                     continue;
                 }
@@ -225,7 +242,7 @@ public sealed partial class RecommendationEngine
                 var upgraded = _simulator.Run(board, skills, upgrade: card);
                 var upGain = upgraded.Power - baseline.Power;
                 var upText = Math.Abs(upGain) < 0.5
-                    ? "지금 보드에는 강화 받을 아이템이 없음"
+                    ? Lang.T("지금 보드에는 강화 받을 아이템이 없음")
                     : PowerText(baseline, upgraded, new List<CardInfo>(), cardName);
                 rescored.Add((option, option.Score + PowerScore(upGain), upGain, upText, new List<CardInfo>()));
                 continue;
@@ -245,29 +262,29 @@ public sealed partial class RecommendationEngine
                         .ToList();
                     valuer.ResetRules();
                     var how = ev.Pick > 1 && ev.Pick == ev.PoolSize && ev.Best.Count > 0
-                        ? $"선택지 {ev.PoolSize}개 중 가장 좋은 것: {cardName(ev.Best[0].Entry.Name ?? "?")}"
+                        ? Lang.F($"선택지 {ev.PoolSize}개 중 가장 좋은 것: {cardName(ev.Best[0].Entry.Name ?? "?")}")
                         : ev.Pick <= 1
-                        ? $"후보 {ev.PoolSize}개 중 무작위 1개"
-                        : $"후보 {ev.PoolSize}개 중 {ev.Pick}개를 보고 골라서" +
-                          (multi ? $" · 여러 개 구매" : "") + (IsPaid(eventEntry) ? $" · 가진 골드 {snapshot.Gold}G" : "") +
-                          (rerolls > 0 ? $" · 리롤 {rerolls}회" : "");
+                        ? Lang.F($"후보 {ev.PoolSize}개 중 무작위 1개")
+                        : Lang.F($"후보 {ev.PoolSize}개 중 {ev.Pick}개를 보고 골라서") +
+                          (multi ? Lang.F($" · 여러 개 구매") : "") + (IsPaid(eventEntry) ? Lang.F($" · 가진 골드 {snapshot.Gold}G") : "") +
+                          (rerolls > 0 ? Lang.F($" · 리롤 {rerolls}회") : "");
                     // 이 이벤트를 전에 골랐을 때 실제로 늘어난 전투력으로 예측을 고친다(높게만 잡던 것, 사용자 지적).
-                    var (factor, feedback) = EventFeedback.Correction(card.TemplateId, IsShop);
+                    var (factor, feedback) = EventFeedback.Correction(card.TemplateId, IsShop, snapshot.Day, ev.Expected);
                     rawGains[option.Card] = ev.Expected;
                     var expected = ev.Expected > 0 ? ev.Expected * factor : ev.Expected;
-                    var evText = $"기대 전투력 {(expected >= 0 ? "+" : "−")}{Math.Abs(expected):0} ({how})" + (feedback is null ? "" : $" · {feedback}");
+                    var evText = Lang.F($"기대 전투력 {(expected >= 0 ? "+" : "−")}{Math.Abs(expected):0} ({how})") + (feedback is null ? "" : $" · {feedback}");
                     // 고르는 즉시 같이 받는 것(골드 · 경험치 · 아이템 …). 기록 보정은 카드 부분에만.
                     if (valuer.Immediate(eventEntry, card.Tier, cardName) is { } extra)
                     {
                         expected += extra.Gain;
                         if (extra.Text.Length > 0)
-                            evText += $" · 바로 받는 것 {(extra.Gain >= 0 ? "+" : "−")}{Math.Abs(extra.Gain):0}({extra.Text})";
+                            evText += Lang.F($" · 바로 받는 것 {(extra.Gain >= 0 ? "+" : "−")}{Math.Abs(extra.Gain):0}({extra.Text})");
                     }
                     // 이곳에 들르는 것이 퀘스트인 아이템(우상 3단계 "조시마 방문").
                     foreach (var q in quests.Where(q => q.Gain > 0 && VisitAdvances(q.Quest, eventEntry.Id)))
                     {
                         expected += q.Gain;
-                        evText += $" · {cardName(q.Card.DisplayName)} 퀘스트 완료(+{q.Gain:0})";
+                        evText += Lang.F($" · {cardName(q.Card.DisplayName)} 퀘스트 완료(+{q.Gain:0})");
                     }
                     // 비싸게 사 주는 상인: 보관함에 노는(목표 빌드 재료가 아닌) 아이템을 팔면 더 받는 골드.
                     var sellable = snapshot.Stash.Where(c => c.IsItem && (_targetPull?.Invoke(c).Item1 ?? 0) <= 0)
@@ -276,11 +293,11 @@ public sealed partial class RecommendationEngine
                     {
                         var bonus = sellable.Sum(x => x.Bonus);
                         expected += valuer.GoldValue(bonus);
-                        evText += $" · 여기서 팔면 +{bonus}G 더 받음({string.Join(", ", sellable.Take(3).Select(x => cardName(x.Card.DisplayName)))}{(sellable.Count > 3 ? " …" : "")})";
+                        evText += Lang.F($" · 여기서 팔면 +{bonus}G 더 받음({string.Join(", ", sellable.Take(3).Select(x => cardName(x.Card.DisplayName)))}{(sellable.Count > 3 ? " …" : "")})");
                     }
                     var bestText = "";
                     if (ev.Best.Count > 0)
-                        bestText = (ev.Pick <= 1 ? "운 좋으면: " : "나오면 좋은 것: ") + string.Join(", ", ev.Best.Select(b =>
+                        bestText = (ev.Pick <= 1 ? Lang.T("운 좋으면: ") : Lang.T("나오면 좋은 것: ")) + string.Join(", ", ev.Best.Select(b =>
                             $"{cardName(b.Entry.Name)} {(b.Value >= 0 ? "+" : "−")}{Math.Abs(b.Value):0}"));
                     eventDetails[option.Card] = bestText;
                     // 빌드 맞춤: 나올 수 있는 아이템이 지금 가는 빌드의 핵심 · 지원 카드면 그 확률만큼 더한다(전투력만 보면 당장 약한 빌드 재료를 놓친다). 많아야: MerchantFit.
@@ -306,28 +323,28 @@ public sealed partial class RecommendationEngine
                     if (fitChance > 0)
                         fit = MerchantFit(snapshot.Day, Math.Min(1, fitChance), fit / fitChance, snapshot.Gold, IsPaid(eventEntry) ? _coreReserve : 0);
                     if (fit >= 0.05 && fitBuilds.Count > 0)
-                        evText += $" · 빌드 맞춤 +{fit:0.0} ({string.Join(", ", fitBuilds.OrderByDescending(k => k.Value).Take(2).Select(k => k.Key.Split(" (")[0]))} 재료 나올 확률 {Math.Min(1, fitChance):P0})";
+                        evText += Lang.F($" · 빌드 맞춤 +{fit:0.0} ({string.Join(", ", fitBuilds.OrderByDescending(k => k.Value).Take(2).Select(k => k.Key.Split(" (")[0]))} 재료 나올 확률 {Math.Min(1, fitChance):P0})");
                     // 빌드가 아직 애매하면 공짜 빙결 아이템으로 빙결 빌드가 열릴 수 있다(사용자 "애매 할 때는 냉동고로 템 받아보는 것도 괜찮은데").
                     if (OpensFreeze(eventEntry.Name, snapshot.Day, _planChance))
                     {
                         fit += 0.6;
-                        evText += " · 빌드가 애매할 때 빙결 빌드가 열릴 수 있음 +0.6점";
+                        evText += Lang.T(" · 빌드가 애매할 때 빙결 빌드가 열릴 수 있음 +0.6점");
                     }
                     var broke = IsPaid(eventEntry) && offered.Count > 0 && offered.All(o => valuer.ShopPrice(eventEntry, o.Entry, o.Tier) > snapshot.Gold);
                     if (broke)
-                        evText += " · 살 골드가 없음 — 시간만 씀";
+                        evText += Lang.T(" · 살 골드가 없음 — 시간만 씀");
                     rescored.Add((option, option.Score + PowerScore(expected) + fit, expected, evText, new List<CardInfo>()));
                     continue;
                 }
                 if (valuer.Pedestal(eventEntry, cardName) is { } pedestal)
                 {
-                    var pedText = $"전투력 {(pedestal.Gain >= 0 ? "+" : "−")}{Math.Abs(pedestal.Gain):0} ({pedestal.Text})";
+                    var pedText = Lang.F($"전투력 {(pedestal.Gain >= 0 ? "+" : "−")}{Math.Abs(pedestal.Gain):0} ({pedestal.Text})");
                     rescored.Add((option, option.Score + PowerScore(pedestal.Gain), pedestal.Gain, pedText, new List<CardInfo>()));
                     continue;
                 }
                 if (valuer.StatChange(eventEntry) is { } stat)
                 {
-                    var statText = $"전투력 {(stat.Gain >= 0 ? "+" : "−")}{Math.Abs(stat.Gain):0} ({stat.Text})";
+                    var statText = Lang.F($"전투력 {(stat.Gain >= 0 ? "+" : "−")}{Math.Abs(stat.Gain):0} ({stat.Text})");
                     rescored.Add((option, option.Score + PowerScore(stat.Gain), stat.Gain, statText, new List<CardInfo>()));
                     continue;
                 }
@@ -337,7 +354,7 @@ public sealed partial class RecommendationEngine
                 // 하는 일이 없는 것(계속 · 떠나기)은 0, 할 줄 모르는 것은 "모름"으로 남긴다(0 과 섞이지 않게).
                 var plain = _simulator.Database.FindById(card.TemplateId) is { } e0 && e0.SelectionContext is null && e0.Behavior is null &&
                             (e0.Abilities is not { ValueKind: JsonValueKind.Object } a0 || !a0.EnumerateObject().Any());
-                rescored.Add((option, option.Score, plain ? 0 : null, plain ? "바로 얻는 것 없음" : UnknownEffect, new List<CardInfo>()));
+                rescored.Add((option, option.Score, plain ? 0 : null, plain ? Lang.T("바로 얻는 것 없음") : UnknownEffect, new List<CardInfo>()));
                 continue;
             }
 
@@ -396,17 +413,17 @@ public sealed partial class RecommendationEngine
                 gain = floor + Math.Max(0, gain);
             var text = PowerText(baseline, best, replaces, cardName) + spot;
             if (levelUp && !card.IsSkill)
-                text += $" · 곧 레벨업: {BoardSlots}칸 기준" + (filledText.Length > 0 ? $"(늘어난 칸에 보관함 {filledText} 넣은 보드와 비교)" : "");
+                text += Lang.F($" · 곧 레벨업: {BoardSlots}칸 기준") + (filledText.Length > 0 ? Lang.F($"(늘어난 칸에 보관함 {filledText} 넣은 보드와 비교)") : "");
             if (card.IsSkill)
-                text = (best.Power - baseline.Power >= 0.5 ? text : "지금 보드에서는 바로 쓰이지 않음") +
-                       (leans ? " · 목표 빌드에 없는 카드에만 듣는 효과라 절반만" : "") + (inert ? " · 효과 없는 표시용 스킬" : $" · 스킬 기본 가치 +{floor:0}");
+                text = (best.Power - baseline.Power >= 0.5 ? text : Lang.T("지금 보드에서는 바로 쓰이지 않음")) +
+                       (leans ? Lang.T(" · 목표 빌드에 없는 카드에만 듣는 효과라 절반만") : "") + (inert ? Lang.T(" · 효과 없는 표시용 스킬") : Lang.F($" · 스킬 기본 가치 +{floor:0}"));
             // 지금 보드에선 못 써도 며칠 뒤 보드에서 쓰일 스킬(포수 "최대 탄약 +" → 물약 빌드)의 몫.
             if (card.IsSkill && !inert && SkillLater(snapshot, card) is { } later &&
                 later.Share * baseline.Power - Math.Max(0, best.Power - baseline.Power) is var more && more >= 1)
             {
                 laters[card] = more;
                 gain += more;
-                text += $" · 지난 판 {later.From}~{later.To}일차 보드 {later.Count}개에서 전투력 +{later.Share:P1}({later.Used:P0}에서 쓰임) → 나중 몫 +{more:0}";
+                text += Lang.F($" · 지난 판 {later.From}~{later.To}일차 보드 {later.Count}개에서 전투력 +{later.Share:P1}({later.Used:P0}에서 쓰임) → 나중 몫 +{more:0}");
                 idleSkill = false;
             }
             // 사면 내 아이템 퀘스트가 진행된다(예: 감속 아이템 → 영혼석 2/3 → 3/3). 완료 가치를 남은 개수로 나눠 더한다.
@@ -415,25 +432,30 @@ public sealed partial class RecommendationEngine
                 var left = Math.Max(1, q.Quest.Target - q.Progress);
                 var share = q.Gain / left;
                 gain += share;
-                text += $" · {cardName(q.Card.DisplayName)} 퀘스트 {q.Progress}/{q.Quest.Target}→{q.Progress + 1}/{q.Quest.Target}" +
-                        (left == 1 ? $" 완료(+{q.Gain:0})" : $" (+{share:0})");
+                text += Lang.F($" · {cardName(q.Card.DisplayName)} 퀘스트 {q.Progress}/{q.Quest.Target}→{q.Progress + 1}/{q.Quest.Target}") +
+                        (left == 1 ? Lang.F($" 완료(+{q.Gain:0})") : $" (+{share:0})");
             }
             // 새 퀘스트 아이템: 깨기 전엔 약하니, 깼을 때 세지는 만큼을 깰 가망만큼만 더한다(사용자 "우상은 퀘스트를 깨야 쎄져").
             if (card.IsItem && NewQuestWorth(snapshot, board, skills, card) is { } prospect && prospect.Worth >= 1)
             {
                 gain += prospect.Worth;
-                text += $" · 퀘스트를 깨면 +{prospect.Gain:0}(깰 가망 {prospect.Chance:P0}) → +{prospect.Worth:0}";
+                text += Lang.F($" · 퀘스트를 깨면 +{prospect.Gain:0}(깰 가망 {prospect.Chance:P0}) → +{prospect.Worth:0}");
             }
             if (card.IsSkill && (valuer ??= new EventValuer(_simulator!, snapshot, board, skills, baseline) { QuestShare = QuestShare }).DailyItemWorth(card) is var dailyItem && dailyItem >= 1)
             {
                 gain += dailyItem;
-                text += $" · 날마다 아이템 하나(쓰거나 팔기) +{dailyItem:0}";
+                text += Lang.F($" · 날마다 아이템 하나(쓰거나 팔기) +{dailyItem:0}");
             }
             // 촉매 · 납을 주는 아이템(막자사발, 레토르트 …): 앞으로 받을 것의 몫.
-            if ((valuer ??= new EventValuer(_simulator!, snapshot, board, skills, baseline) { QuestShare = QuestShare }).GiverWorth(card) is var gifts && gifts >= 1)
+            var gifts = (valuer ??= new EventValuer(_simulator!, snapshot, board, skills, baseline) { QuestShare = QuestShare }).GiverWorth(card);
+            // 돈 내고 사는 것이면 매일 받는 몫이 되파는 값보다 커야 친다. 이미 가진 것과 합치면 매일 몫은 처음부터 0이다.
+            if (card.IsItem && gifts > 0 && !snapshot.SelectionIsFree && snapshot.State != "Loot" &&
+                !snapshot.Stash.Concat(board).Any(c => c.TemplateId == card.TemplateId))
+                gifts = PaidGifts(gifts, valuer.GiverWorth(card, owned: true), valuer.SellWorth(card));
+            if (gifts >= 1)
             {
                 gain += gifts;
-                text += $" · 촉매 · 납을 줌 +{gifts:0}";
+                text += Lang.F($" · 촉매 · 납을 줌 +{gifts:0}");
             }
             // 앞으로 들어올 아이템과의 시너지(예: 주입된 팔 보호구 + 나중에 독 아이템).
             if (boardWith is not null && FuturePotential(snapshot, board, skills, card, boardWith, best.Power - baseline.Power, cardName) is { } future)
@@ -445,14 +467,14 @@ public sealed partial class RecommendationEngine
             if (card.IsItem && boardWith is not null && TypeGrowth(board, skills, boardWith, best.Power - baseline.Power) is { } kindsLater)
             {
                 gain += kindsLater.Value;
-                text += $" · 새 종류 {kindsLater.New}개, {cardName(kindsLater.Counter)} 등급이 오르면 +{kindsLater.Value:0}";
+                text += Lang.F($" · 새 종류 {kindsLater.New}개, {cardName(kindsLater.Counter)} 등급이 오르면 +{kindsLater.Value:0}");
             }
             // 촉매 · 시약: 사서 바로 쓰는 값보다 바꿔서 얻는 값이 크면 그쪽으로 본다(사용자 "막은 촉매로 시약을 변화시킬 수 있는데").
             if (card.IsItem && (valuer ??= new EventValuer(_simulator!, snapshot, board, skills, baseline) { QuestShare = QuestShare }).TransformWorth(card) is var changed && changed > Math.Max(0, gain))
             {
                 gain = changed;
                 transforms.Add(card);
-                text = $"변화시켜 쓰면 기대 전투력 +{changed:0} (보드에 놓는 것보다 나음)";
+                text = Lang.F($"변화시켜 쓰면 기대 전투력 +{changed:0} (보드에 놓는 것보다 나음)");
             }
             // 안 쓸 물건(목표 재료도, 바꿔 쓸 시약도 아님)이 차지한 칸은 비울 수 있는 자리로 친다.
             bool Junk(CardInfo c) => (_targetPull?.Invoke(c).Item1 ?? 0) < 0.5 && valuer!.TransformWorth(c) < 50 && valuer.DailySkillWorth(c) < 50 && valuer.GiverWorth(c, owned: true) < 50;
@@ -462,7 +484,7 @@ public sealed partial class RecommendationEngine
             {
                 gain = daily;
                 transforms.Add(card);
-                text = $"보관함에 두면 매일 스킬 하나 → 기대 전투력 +{daily:0}";
+                text = Lang.F($"보관함에 두면 매일 스킬 하나 → 기대 전투력 +{daily:0}");
             }
             // 촉매 · 납을 주는 것(증류기 …)도 보관함에 두면 된다(사용자 "공간을 확보 해놔야 증류기 같은 납 촉매 주는걸 사놓지").
             // 배치에 안 들어가면 납의 몫(+200)까지 0점이 되던 것은 StashWorth 로 남긴다.
@@ -474,7 +496,7 @@ public sealed partial class RecommendationEngine
             {
                 gain = gifts;
                 transforms.Add(card);
-                text = $"보관함에 두고 촉매 · 납을 받음 → 기대 전투력 +{gifts:0}";
+                text = Lang.F($"보관함에 두고 촉매 · 납을 받음 → 기대 전투력 +{gifts:0}");
             }
             // 공짜(전리품 · 이벤트 선물)면 보드에 못 써도 팔아서 골드로 남는다: 예전엔 금괴도 −1.4점 "사지 마세요"였다.
             if (card.IsItem && (snapshot.SelectionIsFree || snapshot.State == "Loot") && valuer.SellWorth(card) is var sold && sold > 0)
@@ -484,7 +506,7 @@ public sealed partial class RecommendationEngine
                 {
                     gain = sold;
                     transforms.Remove(card);
-                    text = $"공짜 — 보드엔 안 쓰고 팔면 골드로 전투력 +{sold:0} 몫";
+                    text = Lang.F($"공짜 — 보드엔 안 쓰고 팔면 골드로 전투력 +{sold:0} 몫");
                 }
             }
             // 가이드 빌드 가산점: 지금 보드에서 안 쓰이는 스킬이면 그 빌드로 갈 때만 쓸모 있으니 30%만.
@@ -492,27 +514,28 @@ public sealed partial class RecommendationEngine
             if (card.IsSkill && WantedSkillBonus(card, snapshot.Day, snapshot.Skills) is > 0 and var wanted)
             {
                 score += wanted;
-                text += $" · 웬만하면 집는 스킬 +{wanted:0.0}";
+                text += Lang.F($" · 웬만하면 집는 스킬 +{wanted:0.0}");
             }
             var (pull, pullBuild) = _targetPull?.Invoke(card) ?? (0, null);
-            if (!card.IsSkill && gain < -0.5 && pull >= 0.5)
+            var collect = snapshot.SelectionIsFree || snapshot.State == "Loot" || CollectNow(snapshot.Day, snapshot.Gold, card.BuyPrice ?? 0);
+            if (!card.IsSkill && gain < -0.5 && pull >= 0.5 && collect)
             {
                 // 지금은 약해져도 목표 빌드 재료: 보관함에 모아 두면 지금 전투력은 그대로(0)이고 빌드는 가까워진다.
-                text += $" · 지금 보드엔 안 맞지만 목표 빌드 {pullBuild} 재료 — 보관함에 모아 두기 (+{pull:0.0})";
+                text += Lang.F($" · 지금 보드엔 안 맞지만 목표 빌드 {pullBuild} 재료 — 보관함에 모아 두기 (+{pull:0.0})");
                 score = pull;
             }
             else if (!card.IsSkill && gain < -0.5)
             {
-                text += " · 어디에 넣어도 지금 보드보다 약해짐 — 사지 마세요";
+                text += Lang.T(" · 어디에 넣어도 지금 보드보다 약해짐 — 사지 마세요");
                 // 가이드 빌드 가산점(핵심 · 초반 아이템 …)이 커도 지금 싸움에서 약해지면 추천하지 않는다(목표는 이기기).
                 score = Math.Min(score, PowerScore(gain));
             }
             else if (!card.IsSkill && pull > 0)
             {
-                text += $" · 목표 빌드 {pullBuild} 재료 +{pull:0.0}";
+                text += Lang.F($" · 목표 빌드 {pullBuild} 재료 +{pull:0.0}");
                 score += pull;
             }
-            pulls[card] = pull;
+            pulls[card] = collect ? pull : 0;
             rescored.Add((option, score, gain, text, replaces));
         }
 
@@ -534,10 +557,10 @@ public sealed partial class RecommendationEngine
                 Affordable = r.Advice.Affordable,
                 // 전투 이유를 맨 앞에. "가이드에 없는 카드"는 전투력이 있으면 뺀다(헷갈림).
                 IsGuess = r.Gain is not null ? false : r.Advice.IsGuess,
-                Reasons = (!r.Advice.Affordable ? new[] { $"골드 부족 — {r.Advice.Card.BuyPrice}G 필요, 가진 돈 {snapshot.Gold}G" } : Array.Empty<string>())
+                Reasons = (!r.Advice.Affordable ? new[] { Lang.F($"골드 부족 — {r.Advice.Card.BuyPrice}G 필요, 가진 돈 {snapshot.Gold}G") } : Array.Empty<string>())
                     .Concat(r.Text.Length > 0 ? new[] { r.Text } : Array.Empty<string>())
                     .Concat(r.Text.Length > 0
-                        ? r.Advice.Reasons.Where(x => x is not ("가이드에 없는 카드" or "이름으로는 판단할 근거가 없음"))
+                        ? r.Advice.Reasons.Where(x => x != Lang.T("가이드에 없는 카드") && x != Lang.T("이름으로는 판단할 근거가 없음"))
                         : r.Advice.Reasons)
                     .ToList(),
                 PowerGain = r.Gain,
@@ -556,6 +579,7 @@ public sealed partial class RecommendationEngine
                 LootExpected = loots.TryGetValue(r.Advice.Card, out var le) ? le.Expected : 0,
                 LootChance = loots.TryGetValue(r.Advice.Card, out var lc) ? lc.Chance : 0,
                 LootKinds = loots.TryGetValue(r.Advice.Card, out var lk) ? lk.Kinds : 0,
+                NextLoot = nextLoots.TryGetValue(r.Advice.Card, out var nl) ? nl : null,
                 Fight = fights.TryGetValue(r.Advice.Card, out var fg) ? fg : r.Advice.Fight,
             })
             .ToList();
@@ -646,7 +670,7 @@ public sealed partial class RecommendationEngine
             return null;
         var top = extras.MaxBy(x => x.Extra);
         var kindText = string.Join("·", kinds.Select(KindName));
-        return (value, $" · 나중에 {kindText} 아이템이 들어오면 +{value:0}(평균 × {FutureChance:P0}, 예: {cardName(top.Entry.Name)} +{top.Extra:0})");
+        return (value, Lang.F($" · 나중에 {kindText} 아이템이 들어오면 +{value:0}(평균 × {FutureChance:P0}, 예: {cardName(top.Entry.Name)} +{top.Extra:0})"));
     }
 
     /// <summary>
@@ -657,11 +681,11 @@ public sealed partial class RecommendationEngine
 
     private static string KindName(string kind) => kind switch
     {
-        "Poison" => "독", "Burn" => "화상", "Crit" => "극대화", "Freeze" => "빙결", "Slow" => "감속", "Haste" => "가속",
-        "Shield" => "보호막", "Heal" => "회복", "Regen" => "재생", "Charge" => "충전", "Lifesteal" => "흡혈", "Ammo" => "탄약",
-        "Flying" => "비행", "Multicast" => "다중 발동", "Weapon" => "무기", "Potion" => "물약", "Damage" => "피해", "Reagent" => "시약",
-        "Tool" => "도구", "Relic" => "유물", "Friend" => "친구", "Property" => "부동산", "Aquatic" => "수생", "Rage" or "Enrage" => "격노",
-        "Cooldown" => "재사용 대기", "Tempo" => "템포", _ => kind,
+        "Poison" => Lang.T("독"), "Burn" => Lang.T("화상"), "Crit" => Lang.T("극대화"), "Freeze" => Lang.T("빙결"), "Slow" => Lang.T("감속"), "Haste" => Lang.T("가속"),
+        "Shield" => Lang.T("보호막"), "Heal" => Lang.T("회복"), "Regen" => Lang.T("재생"), "Charge" => Lang.T("충전"), "Lifesteal" => Lang.T("흡혈"), "Ammo" => Lang.T("탄약"),
+        "Flying" => Lang.T("비행"), "Multicast" => Lang.T("다중 발동"), "Weapon" => Lang.T("무기"), "Potion" => Lang.T("물약"), "Damage" => Lang.T("피해"), "Reagent" => Lang.T("시약"),
+        "Tool" => Lang.T("도구"), "Relic" => Lang.T("유물"), "Friend" => Lang.T("친구"), "Property" => Lang.T("부동산"), "Aquatic" => Lang.T("수생"), "Rage" or "Enrage" => Lang.T("격노"),
+        "Cooldown" => Lang.T("재사용 대기"), "Tempo" => Lang.T("템포"), _ => kind,
     };
 
     /// <summary>
@@ -671,9 +695,24 @@ public sealed partial class RecommendationEngine
     private readonly HashSet<string> _shopSeen = new();
     private string? _shopVisit;
 
-    /// <summary>몬스터 싸움 점수: 져도 골드 · 경험치는 그대로 받고 명망도 안 깎인다(기록에서 진 3번 모두, 12-23) → 전리품과 이긴 몫만 확률로.
-    /// 예전엔 지면 -6, 질 것 같으면 많아야 -3 이라 싸움을 주는 곳을 피했다.</summary>
-    internal static double MonsterFightScore(double winChance, double winScore, double reward) => reward + winChance * winScore;
+    /// <summary>껌볼 뽑기에서 실제로 받는 몫: 보관함이 꽉 차면 골드만 나가고 안 들어온다(53판 9일차, 다섯 번에 5골드. 51판 마지막 날에도).</summary>
+    internal static double GumballShare(string name, GameSnapshot snapshot)
+    {
+        if (!name.StartsWith("Get ", StringComparison.Ordinal) || !name.Contains("Gumball", StringComparison.Ordinal))
+            return 1;
+        var free = StashSlots - snapshot.Stash.Where(c => c.IsItem).Sum(c => Width(c.Size));
+        return Math.Clamp(free / (name.Contains('5') && name.Contains("Gumballs", StringComparison.Ordinal) ? 5.0 : 1.0), 0, 1);
+    }
+
+    /// <summary>몬스터 싸움 점수: 져도 명망은 안 깎이고 골드 · 경험치를 일부 받는다 → 이긴 몫은 확률로, 진 몫은 LossShare 만큼.
+    /// 진 3번만 보고(12-23) 다 받는다고 쳐서, 53판 7일차에 진다고 본 폭력배(5골드 · 경험치 4)를 1순위로 골라 지고 경험치 1 을 받았다.</summary>
+    internal static double MonsterFightScore(double winChance, double winScore, double reward, double lossShare) =>
+        winChance * (reward + winScore) + (1 - winChance) * lossShare * reward;
+
+    /// <summary>졌을 때 받는 보상의 몫: 상대를 많이 깎았을수록 크다. 진 31판(12-23~25)에서 골드 평균 62% · 경험치 55%, 폭력배에게 크게 진 다섯 번은 경험치 0~25%.
+    /// 내가 이기는 데 드는 시각에 견줘 버티는 시각 × 0.7 이 기록과 가장 가까웠다(제곱 오차 0.28 → 0.06). 이긴 565판은 다 받았다.</summary>
+    internal static double LossShare(double? myKill, double? theirKill) =>
+        0.7 * Math.Clamp((theirKill ?? FightForecast.Horizon) / Math.Max(1, myKill ?? FightForecast.Horizon), 0, 1);
 
     /// <summary>리롤하면 버리게 되는 가장 좋은 것의 값(추천 점수를 전투력으로, 값은 뺀다).</summary>
     internal static double KeepFloor(IEnumerable<(double Score, double Price)> shown) =>
@@ -694,6 +733,22 @@ public sealed partial class RecommendationEngine
     /// </summary>
     internal static bool RichEnoughToBuyFirst(double score, int gold, int price, int rerollCost) =>
         score >= 1.5 && gold - price - rerollCost >= 24;
+
+    /// <summary>
+    /// 이길 확률을 4%p 이상 올리는 것은, 사고도 리롤할 골드가 남으면 리롤보다 먼저 산다. 지난 자동 진행에서 그런 것을 두고 돌린 14번이
+    /// 모두 그냥 산 것보다 못했다(1~3일차 평균 +8.4%p 를 두고 돌려 +2.4%p). 2~4%p 는 돌린 쪽이 오히려 나아 그대로 둔다(12-25).
+    /// </summary>
+    internal static bool OddsBeforeReroll(double oddsGain, double score, int gold, int price, int rerollCost) =>
+        oddsGain >= OddsBuyFirst && score > 0.5 && gold - price >= rerollCost;
+    internal const double OddsBuyFirst = 0.04;
+
+    /// <summary>
+    /// 리롤한 뒤 살 수 있는 것이 거의 안 나온다: 돈이 모자랄 때(리롤 뒤 12골드 미만)만 막는다. 골드가 넉넉하면 확률이 낮아도 기대 이득이 남으면 돌린다:
+    /// 12-24 30판 11~13일차에 54~107골드를 쥐고 살 것 없는 상점 다섯 곳에서 2~3골드 리롤을 한 번도 안 하고 나갔다.
+    /// 24골드로 두던 때는 23판에서 14번, 12~24골드가 남는데 2골드 남짓 리롤을 막았다. 리롤 891번 기록에서 15~24골드가 남은 리롤은
+    /// 5일차부터 이길 확률을 평균 2%p 올렸다(24골드 넘게 남은 리롤보다 낮지 않다).
+    /// </summary>
+    internal static bool TooPoorToReroll(int gold, int cost, double buyChance) => gold - cost < 12 && buyChance < 0.25;
 
     /// <summary>스킬 기본 가치: 전투력을 3% 넘게 올리면 다(150), 그 아래는 올리는 만큼(최소 ⅓).</summary>
     internal static double SkillFloorFor(double gain, double power) => SkillFloor * (1 + 2 * Math.Clamp(gain / Math.Max(1, power * 0.03), 0, 1)) / 3;
@@ -746,7 +801,7 @@ public sealed partial class RecommendationEngine
         if (!snapshot.SelectionIsFree)
             foreach (var o in options.Where(o => o.Card.IsItem && o.Affordable && o.Score > 0))
             {
-                buyFirst |= o.Card.BuyPrice is { } cardPrice && RichEnoughToBuyFirst(o.Score, gold, cardPrice, cost);
+                buyFirst |= o.Card.BuyPrice is { } cardPrice && (RichEnoughToBuyFirst(o.Score, gold, cardPrice, cost) || OddsBeforeReroll(o.OddsGain, o.Score, gold, cardPrice, cost));
                 var pull = _targetPull?.Invoke(o.Card).Pull ?? 0;
                 if (pull <= 0)
                     continue;
@@ -756,7 +811,7 @@ public sealed partial class RecommendationEngine
                 buyFirst |= pull >= 0.5 && gold - price >= cost;
             }
         // 돌리고 나면 살 수 있는 것이 거의 안 나오는 골드면 권하지 않는다.
-        if (!snapshot.SelectionIsFree && valuer.RerollOdds.Buy < 0.25)
+        if (!snapshot.SelectionIsFree && TooPoorToReroll(gold, cost, valuer.RerollOdds.Buy))
             expected = Math.Min(expected, -1);
         // 리롤하면 나올 수 있는 것(볼 확률 순, 같으면 이득 순): 리롤 버튼 옆 그림 줄.
         var offers = valuer.RerollOffers
@@ -796,7 +851,7 @@ public sealed partial class RecommendationEngine
                 };
         }
         var wins = new Dictionary<CardInfo, int>();
-        var keep = mutate is null ? null : AnalysisTimer.Measure("받침대 · 과거 상대와 붙여 보기", () => GauntletWins(_simulator, snapshot, board, "지금 보드"));
+        var keep = mutate is null ? null : AnalysisTimer.Measure(Lang.T("받침대 · 과거 상대와 붙여 보기"), () => GauntletWins(_simulator, snapshot, board, Lang.T("지금 보드")));
         if (keep is { } baseWins)
             foreach (var (item, _, _) in all.Where(x => board.Contains(x.Item)))
             {
@@ -810,7 +865,7 @@ public sealed partial class RecommendationEngine
                     mutate!(copy);
                     return copy;
                 }).ToList();
-                if (AnalysisTimer.Measure("받침대 · 과거 상대와 붙여 보기", () => GauntletWins(_simulator, snapshot, changed, cardName(item.DisplayName ?? "?"))) is { } w)
+                if (AnalysisTimer.Measure(Lang.T("받침대 · 과거 상대와 붙여 보기"), () => GauntletWins(_simulator, snapshot, changed, cardName(item.DisplayName ?? "?"))) is { } w)
                     wins[item] = w.Wins;
             }
         var rank = 0;
@@ -818,8 +873,8 @@ public sealed partial class RecommendationEngine
         foreach (var (item, gain, text) in all.OrderByDescending(x => wins.TryGetValue(x.Item, out var w) ? w : keep?.Wins ?? 0).ThenByDescending(x => x.Gain))
         {
             rank++;
-            var where = board.Contains(item) ? "" : " · 보관함 아이템(보드에 넣었을 때 기준)";
-            var winText = keep is { } kw && wins.TryGetValue(item, out var iw) ? $" · 과거 상대 {kw.Count}명: {kw.Wins}승 → {iw}승" : "";
+            var where = board.Contains(item) ? "" : Lang.T(" · 보관함 아이템(보드에 넣었을 때 기준)");
+            var winText = keep is { } kw && wins.TryGetValue(item, out var iw) ? Lang.F($" · 과거 상대 {kw.Count}명: {kw.Wins}승 → {iw}승") : "";
             var winGain = keep is { } kw2 && wins.TryGetValue(item, out var iw2) ? iw2 - kw2.Wins : 0;
             result.Add(new OptionAdvice
             {
@@ -828,7 +883,7 @@ public sealed partial class RecommendationEngine
                 Score = Math.Round(gain / PowerPerPoint + winGain * 2, 1),
                 PowerGain = gain,
                 Verdict = rank == 1 && (gain > 0.5 || winGain > 0) ? OptionVerdict.Best : gain > 0.5 || winGain > 0 ? OptionVerdict.Good : OptionVerdict.Low,
-                Reasons = new[] { $"전투력 {(gain >= 0 ? "+" : "−")}{Math.Abs(gain):0}{winText} · {text}{where}" },
+                Reasons = new[] { Lang.F($"전투력 {(gain >= 0 ? "+" : "−")}{Math.Abs(gain):0}{winText} · {text}{where}") },
             });
         }
         return result;
@@ -891,6 +946,12 @@ public sealed partial class RecommendationEngine
     /// 다음 단계(빙결)의 이득이 0 으로 나와 보호가 풀려 6골드에 팔았다(사용자 "고대인의 무덤 퀘스트 깨면 쎄질 가능성 있는데").
     /// </summary>
     internal static bool GrowingQuest(int day, CardInfo card, QuestEntry next) => day <= 9 && next.Group > 0 && !next.Done(card);
+
+    /// <summary>
+    /// 못 깬 퀘스트를 아직 지킬 만한지: 9일차까지, 그 뒤로는 한 걸음 남은 것만. 10일차 뒤 보관함의 퀘스트 아이템 88개 중 다시 보드에 오른 것은 10개뿐인데
+    /// 평균 두 칸을 막았다(53판 12일차: 웨이스톤 · 우상이 네 칸을 차지해 공짜 전리품 16골드짜리를 두고 갔다).
+    /// </summary>
+    internal static bool QuestStillOpen(int day, int left) => day <= 9 || left <= 1;
 
     /// <summary>이 상인 · 이벤트를 고르면 끝나는 퀘스트인지.</summary>
     internal static bool VisitAdvances(QuestEntry quest, string? encounterId) =>
@@ -981,17 +1042,17 @@ public sealed partial class RecommendationEngine
         var notes = new List<string>();
         foreach (var byCard in QuestOutlook(snapshot).GroupBy(q => q.Card))
         {
-            var parts = byCard.Select(q => $"{QuestText(q.Quest.Text)} {q.Progress}/{q.Quest.Target} → 끝내면 전투력 {(q.Gain >= 0 ? "+" : "−")}{Math.Abs(q.Gain):0}");
-            notes.Add($"{cardName(byCard.Key.DisplayName)} 퀘스트: {string.Join(" 또는 ", parts)}");
+            var parts = byCard.Select(q => Lang.F($"{QuestText(q.Quest.Text)} {q.Progress}/{q.Quest.Target} → 끝내면 전투력 {(q.Gain >= 0 ? "+" : "−")}{Math.Abs(q.Gain):0}"));
+            notes.Add(Lang.F($"{cardName(byCard.Key.DisplayName)} 퀘스트: {string.Join(Lang.T(" 또는 "), parts)}"));
         }
         return notes;
     }
 
     private static readonly Dictionary<string, string> QuestWords = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["Poison"] = "독", ["Burn"] = "화상", ["Slow"] = "감속", ["Freeze"] = "빙결", ["Haste"] = "가속",
-        ["Shield"] = "보호막", ["Heal"] = "치유", ["Regen"] = "재생", ["Charge"] = "충전", ["Damage"] = "피해",
-        ["Weapon"] = "무기", ["Tool"] = "도구", ["Potion"] = "물약", ["Food"] = "음식", ["Reagent"] = "시약",
+        ["Poison"] = Lang.T("독"), ["Burn"] = Lang.T("화상"), ["Slow"] = Lang.T("감속"), ["Freeze"] = Lang.T("빙결"), ["Haste"] = Lang.T("가속"),
+        ["Shield"] = Lang.T("보호막"), ["Heal"] = Lang.T("치유"), ["Regen"] = Lang.T("재생"), ["Charge"] = Lang.T("충전"), ["Damage"] = Lang.T("피해"),
+        ["Weapon"] = Lang.T("무기"), ["Tool"] = Lang.T("도구"), ["Potion"] = Lang.T("물약"), ["Food"] = Lang.T("음식"), ["Reagent"] = Lang.T("시약"),
     };
 
     /// <summary>"Buy 3 Slow items" → "감속 아이템 3개 사기". 모르는 문장은 그대로.</summary>
@@ -999,7 +1060,7 @@ public sealed partial class RecommendationEngine
     {
         var m = System.Text.RegularExpressions.Regex.Match(text, @"^Buy (\d+) (\w+) items?$");
         if (m.Success)
-            return $"{(QuestWords.TryGetValue(m.Groups[2].Value, out var w) ? w : m.Groups[2].Value)} 아이템 {m.Groups[1].Value}개 사기";
+            return Lang.F($"{(QuestWords.TryGetValue(m.Groups[2].Value, out var w) ? w : m.Groups[2].Value)} 아이템 {m.Groups[1].Value}개 사기");
         return text;
     }
 
@@ -1031,15 +1092,94 @@ public sealed partial class RecommendationEngine
     /// <summary>팔아서 골드로 쓰는 것 말고는 쓸모가 없는 아이템.</summary>
     private static readonly HashSet<string> s_cashItems = new(StringComparer.OrdinalIgnoreCase) { "Chunk of Gold", "Bar of Gold", "Bag of Jewels", "Spare Change" };
 
+    /// <summary>
+    /// 맨 왼쪽 아이템과 상관없이 팔기만 하면 얻는 전리품: 빨리 팔수록 이득이다(사용자 "스킬 상품권도 바로 팔아야지").
+    /// 맨 왼쪽을 강하게 하는 것(달빛 백합 · 추출물 …)은 <see cref="SellBuffPlans"/> 가 맞는 아이템이 있을 때 판다.
+    /// </summary>
+    private static readonly Dictionary<string, string> s_giftItems = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Skill Voucher"] = Lang.T("스킬 하나를 배움"), ["Learning Crystal"] = Lang.T("다른 영웅의 스킬 하나를 배움"), ["Vial of Blood"] = Lang.T("경험치를 얻음"),
+        ["Raffle Ticket"] = Lang.T("강화된 소형 아이템을 얻음"), ["Mysterious Gift"] = Lang.T("강화된 소형 아이템을 얻음"), ["Gland"] = Lang.T("재생이 오름"),
+    };
+
     /// <summary>바로 팔 돈 아이템(납을 바꿔 얻은 금 덩어리 …). 들고 있으면 핵심을 살 때 골드로 못 쓴다. 팔 때 맨 왼쪽은 그대로 둔다.</summary>
     public static SellPlan? CashPlan(GameSnapshot snapshot, Func<string, string> cardName)
     {
         var left = snapshot.Board.Where(c => c.IsItem).OrderBy(c => c.Socket ?? 99).FirstOrDefault();
         var cash = snapshot.Stash.Concat(snapshot.Board).FirstOrDefault(c => c.IsItem && c != left && c.Id is not null && s_cashItems.Contains(c.InternalName ?? c.Name ?? ""));
+        cash ??= snapshot.Stash.Concat(snapshot.Board).FirstOrDefault(c => c.IsItem && c != left && c.Id is not null && s_giftItems.ContainsKey(c.InternalName ?? c.Name ?? ""));
         // 잔돈은 카드 자료에 판매가가 비어 있어 0으로 온다: 값이 0이어도 판다(사용자 "잔돈 들어오면 바로 팔아야돼").
         var gold = cash is null ? 0 : Math.Max(cash.Attributes.GetValueOrDefault("SellPrice"), cash.SellPrice ?? 0);
         return cash is null || left?.Id is null || snapshot.InCombat ? null
-            : new SellPlan($"{cardName(cash.DisplayName)} 팔기 추천: {(gold > 0 ? $"팔면 {gold:0}골드" : "바로 팔아 골드로")}", cash.Id, left.Id);
+            : new SellPlan(Lang.F($"{cardName(cash.DisplayName)} 팔기 추천: {(s_giftItems.GetValueOrDefault(cash.InternalName ?? cash.Name ?? "") is { } gift ? Lang.F($"팔면 {gift}") : gold > 0 ? Lang.F($"팔면 {gold:0}골드") : Lang.T("바로 팔아 골드로"))}"), cash.Id, left.Id);
+    }
+
+    /// <summary>
+    /// 이날부터 검 지팡이를 뺀 빌드로 갈아탄다(사용자 "지팡이는 6일되면 파는걸로 해 너무 오래들고 있는다" → "6일차에 빌드를 바꾸라는거지
+    /// 질게 뻔한데 팔아버리라는게 아니고"). 무지개 · 독사 지팡이는 아니다("무지개 지팡이 말고 검지팡이").
+    /// </summary>
+    internal const int CaneSwitchDay = 6;
+
+    /// <summary>검 지팡이를 뺀 보드의 이길 확률이 이만큼까지 낮은 것은 받아들이고 갈아탄다.</summary>
+    internal const double CaneOddsSlack = 0.03;
+
+    /// <summary>날이 지나 다른 것으로 바꿀 검 지팡이인지.</summary>
+    internal static bool IsOldCane(int day, CardInfo card) =>
+        day >= CaneSwitchDay && card.IsItem && string.Equals(card.InternalName ?? card.Name, "Sword Cane", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>바꿀 검 지팡이를 뺀 스냅숏. 없거나 전투 중이거나 다른 아이템이 하나도 없으면 받은 것 그대로.</summary>
+    internal static GameSnapshot WithoutOldCane(GameSnapshot snapshot)
+    {
+        if (snapshot.InCombat || !snapshot.Board.Concat(snapshot.Stash).Any(c => IsOldCane(snapshot.Day, c)) ||
+            !snapshot.Board.Any(c => c.IsItem && !IsOldCane(snapshot.Day, c)))
+            return snapshot;
+        var copy = snapshot.WithOwnLists();
+        copy.Board.RemoveAll(c => IsOldCane(snapshot.Day, c));
+        copy.Stash.RemoveAll(c => IsOldCane(snapshot.Day, c));
+        return copy;
+    }
+
+    /// <summary>검 지팡이를 빼고 가진 것으로 짠 보드가 지금 최선의 보드만큼 이기는지(이길 확률을 모르면 전투력 97%).</summary>
+    private bool CaneReady(GameSnapshot real, PlacementPlan actual, PlacementPlan without)
+    {
+        if (!actual.Board.Any(p => IsOldCane(real.Day, p.Card)))
+            return true;
+        if (_simulator is null || without.Board.Count == 0)
+            return false;
+        double? Chance(PlacementPlan plan) => Rate(_simulator, real, plan.Board.Select(p => p.Card).ToList(), real.Skills)?.Chance;
+        double Power(PlacementPlan plan) => (plan.Planned ?? plan.Current)?.Power ?? 0;
+        return CanSwitch(Chance(actual), Chance(without), Power(actual), Power(without));
+    }
+
+    internal static bool CanSwitch(double? oddsNow, double? oddsThen, double powerNow, double powerThen) =>
+        oddsNow is { } now && oddsThen is { } then ? then >= now - CaneOddsSlack : powerThen >= powerNow * 0.97;
+
+    /// <summary>대신할 보드가 갖춰진 검 지팡이를 판다(<see cref="AdvisorResult.CaneReady"/>). 자리는 팔고 난 뒤의 배치 추천이 채운다.</summary>
+    public static SellPlan? CanePlan(GameSnapshot snapshot, bool ready, Func<string, string> cardName)
+    {
+        var cane = snapshot.Stash.Concat(snapshot.Board).FirstOrDefault(c => c.Id is not null && IsOldCane(snapshot.Day, c));
+        var left = snapshot.Board.Where(c => c.IsItem && c != cane).OrderBy(c => c.Socket ?? 99).FirstOrDefault();
+        return !ready || cane is null || left?.Id is null || snapshot.InCombat ? null
+            : new SellPlan(Lang.F($"{cardName(cane.DisplayName)} 팔기 추천: 대신할 보드가 갖춰짐 — 팔면 {cane.SellPrice ?? 0}골드"), cane.Id, left.Id);
+    }
+
+    /// <summary>갈아타는 날부터 검 지팡이는 사지 않는다. 갈아타는 중이면 살 것마다 그 점수가 무엇을 기준으로 한 것인지 알린다.</summary>
+    internal static void SkipOldCane(int day, List<OptionAdvice> options, bool switching = false)
+    {
+        if (switching)
+            foreach (var o in options.Where(o => o.Card.IsItem && o.Score > 0 && !IsOldCane(day, o.Card)))
+                o.Reasons = o.Reasons.Append(Lang.T("검 지팡이를 뺀 다음 빌드 기준 점수")).ToList();
+        var canes = options.Where(o => IsOldCane(day, o.Card)).ToList();
+        if (canes.Count == 0)
+            return;
+        foreach (var o in canes)
+        {
+            o.Score = Math.Min(o.Score, -1);
+            o.Reasons = o.Reasons.Prepend(Lang.F($"검 지팡이는 {CaneSwitchDay}일차부터 사지 않음")).ToList();
+        }
+        Rerank(options);
+        foreach (var o in canes)
+            o.Verdict = OptionVerdict.Skip;
     }
 
     /// <summary>
@@ -1052,7 +1192,7 @@ public sealed partial class RecommendationEngine
         var junk = owned.Where(o => o.InStash && o.SellCandidate && o.Card.IsItem && o.Card.Id is not null && (o.Card.SellPrice ?? 0) > 0)
             .OrderBy(o => o.KeepMargin).FirstOrDefault();
         return junk is null || left?.Id is null || snapshot.InCombat ? null
-            : new SellPlan($"{cardName(junk.Card.DisplayName)} 팔기 추천: 지금 보드 · 목표 빌드에 안 쓰임, 빈칸 확보 — 팔면 {junk.Card.SellPrice}골드", junk.Card.Id, left.Id);
+            : new SellPlan(Lang.F($"{cardName(junk.Card.DisplayName)} 팔기 추천: 지금 보드 · 목표 빌드에 안 쓰임, 빈칸 확보 — 팔면 {junk.Card.SellPrice}골드"), junk.Card.Id, left.Id);
     }
 
     /// <summary>팔아서 바꾸기 메모와, 추천이면 팔 카드 · 맨 왼쪽에 둘 카드(이 스냅숏의 InstanceId).</summary>
@@ -1060,7 +1200,9 @@ public sealed partial class RecommendationEngine
     /// <param name="WinAfter">바꾼 뒤(결과 다섯 경우 평균) 이길 확률.</param>
     public sealed record SellPlan(string Note, string? SellerId, string? TargetId, double? WinNow = null, double? WinAfter = null)
     {
-        private const string Changes = "팔면 같은 크기 무작위 아이템으로 바뀜", Forever = "팔면 영구히 ";
+        private static string Changes => Lang.T("팔면 같은 크기 무작위 아이템으로 바뀜");
+
+        private static string Forever => Lang.T("팔면 영구히 ");
 
         /// <summary>팔 때 맨 왼쪽 카드가 바뀌거나 강해진다(돈 · 안 쓰는 것 팔기는 맨 왼쪽과 상관없다).</summary>
         public bool TouchesTarget => Note.Contains(Changes) || Note.Contains(Forever);
@@ -1079,7 +1221,7 @@ public sealed partial class RecommendationEngine
                     var rest = After(Changes);
                     return rest.StartsWith(" — ", StringComparison.Ordinal) ? rest[3..] : rest.Trim();
                 }
-                return Note.Contains(Forever) ? After(Forever) : Note.Contains("팔기 추천: ") ? After("팔기 추천: ") : Note;
+                return Note.Contains(Forever) ? After(Forever) : Note.Contains(Lang.T("팔기 추천: ")) ? After(Lang.T("팔기 추천: ")) : Note;
             }
         }
     }
@@ -1119,8 +1261,8 @@ public sealed partial class RecommendationEngine
 
     private static readonly Dictionary<string, string> s_buffWords = new()
     {
-        ["PoisonApplyAmount"] = "독", ["BurnApplyAmount"] = "화상", ["ShieldApplyAmount"] = "보호막", ["HealAmount"] = "회복", ["RegenApplyAmount"] = "재생",
-        ["DamageAmount"] = "피해", ["AmmoMax"] = "최대 탄약", ["CritChance"] = "극대화 확률",
+        ["PoisonApplyAmount"] = Lang.T("독"), ["BurnApplyAmount"] = Lang.T("화상"), ["ShieldApplyAmount"] = Lang.T("보호막"), ["HealAmount"] = Lang.T("회복"), ["RegenApplyAmount"] = Lang.T("재생"),
+        ["DamageAmount"] = Lang.T("피해"), ["AmmoMax"] = Lang.T("최대 탄약"), ["CritChance"] = Lang.T("극대화 확률"),
     };
 
     /// <summary>보관함에서 노는 "팔면 맨 왼쪽 아이템이 영구히 +N" 전리품(추출물 · 재 · 고철 · 화약 · 숫돌 …).</summary>
@@ -1130,7 +1272,20 @@ public sealed partial class RecommendationEngine
 
     /// <summary>파는 추천을 기다려야 하는지(자동 진행이 계산 전에 지나가지 않게).</summary>
     public bool HasSellBuff(GameSnapshot snapshot) =>
-        _simulator is { } sim && !snapshot.InCombat && snapshot.Stash.Any(c => IsSellBuff(c, sim.Database.FindById(c.TemplateId)));
+        _simulator is { } sim && !snapshot.InCombat && snapshot.Stash.Any(c => sim.Database.FindById(c.TemplateId) is var e && (IsSellBuff(c, e) || IsSellGift(c, e)));
+
+    /// <summary>
+    /// 팔기만 하면 내 아이템 전부 · 나에게 붙는 것(음식). 맨 왼쪽과 상관없다. 껌볼 · 초콜릿 바 · 코코넛은 영구히, 차 · 스무디 · 펀치 · 술은 그날 하루.
+    /// 들고 있는 동안엔 아무 일도 안 한다: 12-23~25 에 받은 하루짜리 250장을 평균 하루 들고 있었고 98장은 끝까지 안 팔았다.
+    /// </summary>
+    internal static bool IsSellGift(CardInfo card, CardEntry? entry) =>
+        card.IsItem && card.Id is not null && entry?.Abilities is { ValueKind: JsonValueKind.Object } abilities && abilities.EnumerateObject().Any() &&
+        abilities.EnumerateObject().All(a => a.Value.ValueKind == JsonValueKind.Object &&
+            a.Value.TryGetProperty("Trigger", out var t) && Str(t, "$type") == "TTriggerOnCardSold" &&
+            t.TryGetProperty("Subject", out var s) && s.ValueKind == JsonValueKind.Object && Str(s, "$type") == "TTargetCardSelf" &&
+            a.Value.TryGetProperty("Action", out var act) && act.TryGetProperty("Target", out var to) && to.ValueKind == JsonValueKind.Object &&
+            (Str(act, "$type") == "TActionPlayerModifyAttribute" && Str(act, "AttributeType") is "HealthMax" or "HealthRegen" ||
+             Str(act, "$type") == "TActionCardModifyAttribute" && Str(to, "$type") == "TTargetCardSection"));
 
     /// <summary>
     /// 영구히 오르는 것은 일찍 팔수록 이득인데 살 때만 값을 치고 판 적이 없었다: 추출물 17개를 평균 2.4일 들고 있었다
@@ -1146,6 +1301,13 @@ public sealed partial class RecommendationEngine
         var valuer = new EventValuer(_simulator, snapshot, board, snapshot.Skills, _simulator.Run(board, snapshot.Skills));
         foreach (var seller in snapshot.Stash)
         {
+            if (IsSellGift(seller, _simulator.Database.FindById(seller.TemplateId)))
+            {
+                // 보드에 맞는 아이템이 없으면(화상이 없는데 차) 들고 있는다.
+                if (valuer.SellWorth(seller) is var worth && worth >= 1)
+                    plans.Add((worth, new SellPlan(Lang.F($"{cardName(seller.DisplayName)} 팔기 추천: 팔면 바로 효과가 붙음(들고 있으면 아무 일도 안 함) — 전투력 +{worth:0}"), seller.Id, board[0].Id)));
+                continue;
+            }
             if (_simulator.Database.FindById(seller.TemplateId) is not { } entry || !IsSellBuff(seller, entry) ||
                 valuer.SellBuff(entry, seller.Tier, moveFirst: true) is not { } buff || buff.Target.Id is null)
                 continue;
@@ -1153,9 +1315,9 @@ public sealed partial class RecommendationEngine
             if (gain < 1)
                 continue;
             var name = cardName(seller.DisplayName);
-            var where = board[0] == buff.Target ? "(이미 맨 왼쪽)" : "맨 왼쪽으로 옮긴 뒤";
-            plans.Add((gain, new SellPlan($"{name} 팔기 추천: {cardName(buff.Target.DisplayName)}을(를) {where} {name}을(를) 팔면 영구히 " +
-                $"{s_buffWords.GetValueOrDefault(buff.Attribute, buff.Attribute)} +{buff.Amount:0.#} — 전투력 +{gain:0}", seller.Id, buff.Target.Id)));
+            var where = board[0] == buff.Target ? Lang.T("(이미 맨 왼쪽)") : Lang.T("맨 왼쪽으로 옮긴 뒤");
+            plans.Add((gain, new SellPlan(Lang.F($"{name} 팔기 추천: {cardName(buff.Target.DisplayName)}을(를) {where} {name}을(를) 팔면 영구히 ") +
+                Lang.F($"{s_buffWords.GetValueOrDefault(buff.Attribute, buff.Attribute)} +{buff.Amount:0.#} — 전투력 +{gain:0}"), seller.Id, buff.Target.Id)));
         }
         return plans.OrderByDescending(p => p.Gain).Select(p => p.Plan).ToList();
     }
@@ -1183,29 +1345,29 @@ public sealed partial class RecommendationEngine
             var tryIt = TryOnStash(t.Expected, t.Chance, !board.Contains(t.Target), snapshot.Stash.Concat(snapshot.Board).Count(c => c.TemplateId == seller.TemplateId));
             double? winNow = null, winAfter = null;
             if (t.Expected > 0 && valuer.LastOutcomes is { Count: > 0 } outcomes &&
-                Gauntlet(_simulator, snapshot, board, snapshot.Skills, "변화 전 승률", playersOnly: true) is { } before)
+                Gauntlet(_simulator, snapshot, board, snapshot.Skills, Lang.T("변화 전 승률"), playersOnly: true) is { } before)
             {
                 winNow = before.Average(f => f?.WinChance ?? 0.5);
-                var each = outcomes.Select(o => Gauntlet(_simulator, snapshot, o, snapshot.Skills, "변화 뒤 승률", playersOnly: true)!.Average(f => f?.WinChance ?? 0.5)).ToList();
+                var each = outcomes.Select(o => Gauntlet(_simulator, snapshot, o, snapshot.Skills, Lang.T("변화 뒤 승률"), playersOnly: true)!.Average(f => f?.WinChance ?? 0.5)).ToList();
                 winAfter = AfterChange(winNow.Value, each, fromStash: !board.Contains(t.Target));
             }
             var name = cardName(seller.DisplayName);
             var target = cardName(t.Target.DisplayName);
-            var leftmost = board.FirstOrDefault() == t.Target ? "(이미 맨 왼쪽)"
-                : board.Contains(t.Target) ? "맨 왼쪽으로 옮긴 뒤"
-                : "보관함에서 보드 맨 왼쪽에 올린 뒤(자리가 없으면 잠깐 하나를 보관함으로)";
-            var upside = t.BestEntry is null ? "" : $", 최고 {cardName(t.BestEntry.Name)} {(t.Upside >= 0 ? "+" : "−")}{Math.Abs(t.Upside):0}";
-            var bonus = t.Bonus is null ? "" : t.Bonus.Contains(" 획득") ? $" + {cardName(t.Bonus.Split(" 획득")[0])}{t.Bonus[t.Bonus.IndexOf(" 획득", StringComparison.Ordinal)..]}" : $" + {t.Bonus}";
+            var leftmost = board.FirstOrDefault() == t.Target ? Lang.T("(이미 맨 왼쪽)")
+                : board.Contains(t.Target) ? Lang.T("맨 왼쪽으로 옮긴 뒤")
+                : Lang.T("보관함에서 보드 맨 왼쪽에 올린 뒤(자리가 없으면 잠깐 하나를 보관함으로)");
+            var upside = t.BestEntry is null ? "" : Lang.F($", 최고 {cardName(t.BestEntry.Name)} {(t.Upside >= 0 ? "+" : "−")}{Math.Abs(t.Upside):0}");
+            var bonus = t.Bonus is null ? "" : t.Bonus.Contains(Lang.T(" 획득")) ? $" + {cardName(t.Bonus.Split(Lang.T(" 획득"))[0])}{t.Bonus[t.Bonus.IndexOf(Lang.T(" 획득"), StringComparison.Ordinal)..]}" : $" + {t.Bonus}";
             // 촉매는 쓸 만한 대상(납 …)이 올 때까지 들고 있는다(사용자 "촉매주는것도 집어서 가지고 있는 편"). 두 개째부터, 또는 보관함이 차면 쓴다.
             if (t.Expected is > 0 and < CatalystHoldPower && HoldCatalyst(snapshot, seller))
             {
-                notes.Add(($"{name}: 납처럼 좋은 대상이 올 때까지 들고 있기 — 지금 가장 나은 대상 {target}은 기대 전투력 +{t.Expected:0}뿐", null, null, null, null));
+                notes.Add((Lang.F($"{name}: 납처럼 좋은 대상이 올 때까지 들고 있기 — 지금 가장 나은 대상 {target}은 기대 전투력 +{t.Expected:0}뿐"), null, null, null, null));
                 continue;
             }
             notes.Add(t.Expected > 0 || tryIt
-                ? ($"{name} 팔기 추천: {target}을(를) {leftmost} {name}을(를) 팔면 같은 크기 무작위 아이템으로 바뀜{bonus} — {(tryIt ? "촉매가 여러 개라 시도해 볼 만 · " : "")}기대 전투력 {(t.Expected >= 0 ? "+" : "−")}{Math.Abs(t.Expected):0} (좋아질 확률 {t.Chance:P0}{upside}, 후보 {t.PoolSize}개)",
+                ? (Lang.F($"{name} 팔기 추천: {target}을(를) {leftmost} {name}을(를) 팔면 같은 크기 무작위 아이템으로 바뀜{bonus} — {(tryIt ? Lang.T("촉매가 여러 개라 시도해 볼 만 · ") : "")}기대 전투력 {(t.Expected >= 0 ? "+" : "−")}{Math.Abs(t.Expected):0} (좋아질 확률 {t.Chance:P0}{upside}, 후보 {t.PoolSize}개)"),
                    seller.TemplateId, t.Target.TemplateId, winNow, winAfter)
-                : ($"{name}: 지금은 팔아서 바꿔도 손해 — 가장 나은 대상 {target}도 기대 전투력 −{Math.Abs(t.Expected):0} (좋아질 확률 {t.Chance:P0}{upside})", null, null, null, null));
+                : (Lang.F($"{name}: 지금은 팔아서 바꿔도 손해 — 가장 나은 대상 {target}도 기대 전투력 −{Math.Abs(t.Expected):0} (좋아질 확률 {t.Chance:P0}{upside})"), null, null, null, null));
         }
         return notes;
     }
@@ -1250,11 +1412,11 @@ public sealed partial class RecommendationEngine
         {
             var (result, _, _) = BestWithItem(board, skills, copy);
             after = result;
-            where = " · 보관함 것을 올려 보드에";
+            where = Lang.T(" · 보관함 것을 올려 보드에");
         }
         var gain = after.Power - baseline.Power;
-        var label = copy.Tier switch { "Silver" => "실버", "Gold" => "골드", "Diamond" => "다이아", _ => copy.Tier };
-        var text = $"합치면 {cardName(owned.DisplayName)} {label} 업그레이드{where} · " + PowerText(baseline, after, new List<CardInfo>(), cardName);
+        var label = copy.Tier switch { "Silver" => Lang.T("실버"), "Gold" => Lang.T("골드"), "Diamond" => Lang.T("다이아"), _ => copy.Tier };
+        var text = Lang.F($"합치면 {cardName(owned.DisplayName)} {label} 업그레이드{where} · ") + PowerText(baseline, after, new List<CardInfo>(), cardName);
         return (gain, text);
     }
 
@@ -1384,9 +1546,9 @@ public sealed partial class RecommendationEngine
         var right = at + 1 < board.Count ? cardName(board[at + 1].DisplayName) : null;
         return (left, right) switch
         {
-            ({ } l, { } r) => $" · 놓을 자리: {l} ↔ {r} 사이",
-            ({ } l, null) => $" · 놓을 자리: 맨 오른쪽({l} 옆)",
-            (null, { } r) => $" · 놓을 자리: 맨 왼쪽({r} 옆)",
+            ({ } l, { } r) => Lang.F($" · 놓을 자리: {l} ↔ {r} 사이"),
+            ({ } l, null) => Lang.F($" · 놓을 자리: 맨 오른쪽({l} 옆)"),
+            (null, { } r) => Lang.F($" · 놓을 자리: 맨 왼쪽({r} 옆)"),
             _ => "",
         };
     }
@@ -1400,16 +1562,16 @@ public sealed partial class RecommendationEngine
             if (Math.Abs(delta) >= 0.5)
                 parts.Add($"{label} {(delta > 0 ? "+" : "−")}{Math.Abs(delta):0}");
         }
-        Part("총 피해", after.TotalDamage - before.TotalDamage);
-        Part("버티기", after.Sustain - before.Sustain);
+        Part(Lang.T("총 피해"), after.TotalDamage - before.TotalDamage);
+        Part(Lang.T("버티기"), after.Sustain - before.Sustain);
         if (Math.Abs(after.Control - before.Control) >= 0.05)
-            parts.Add($"묶기 {(after.Control > before.Control ? "+" : "−")}{Math.Abs(after.Control - before.Control):0.#}초");
+            parts.Add(Lang.F($"묶기 {(after.Control > before.Control ? "+" : "−")}{Math.Abs(after.Control - before.Control):0.#}초"));
 
         var head = Math.Abs(gain) < 0.5
-            ? $"전투력 변화 없음 ({BattleSimulator.DefaultSeconds:0}초 시뮬레이션)"
-            : $"전투력 {(gain > 0 ? "+" : "−")}{Math.Abs(gain):0}" + (parts.Count > 0 ? $" ({string.Join(", ", parts)})" : "");
+            ? Lang.F($"전투력 변화 없음 ({BattleSimulator.DefaultSeconds:0}초 시뮬레이션)")
+            : Lang.F($"전투력 {(gain > 0 ? "+" : "−")}{Math.Abs(gain):0}") + (parts.Count > 0 ? $" ({string.Join(", ", parts)})" : "");
         if (replaces.Count > 0)
-            head += $" · {string.Join(", ", replaces.Select(c => cardName(c.DisplayName)))} 대신";
+            head += Lang.F($" · {string.Join(", ", replaces.Select(c => cardName(c.DisplayName)))} 대신");
         return head;
     }
 
